@@ -24,6 +24,7 @@ import { SCOUT_DEFAULT } from '../state.generated.ts';
 import type { ScoutLocal } from '../state.generated.ts';
 import { clone, createResult, currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty, local, midApply, notNull, setLocal, setupPhaseHandler } from '../base.ts';
 import type { Dict } from '../base.ts';
+import { oneGroup } from '../../rules/coherency.ts';
 import { baseRadius, checkUnitCoherency, coercePos, modelsOverlapPx, shapeWhollyInPolygon, zonePolyPx } from './placement.ts';
 import { enemyModelPositions, scoutDistance, scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasScout, unitSkipsCollision } from './queries.ts';
 
@@ -149,7 +150,7 @@ function validateConfirm(ctx: EngineContext, state: State, unitId: string): Vali
       else if (hasKey(original, mid)) fm.position = original[mid];
       return fm;
     });
-    const r = checkUnitCoherency(fms);
+    const r = checkUnitCoherency(fms, oneGroup(state));
     if (!r.coherent) {
       return { valid: false, errors: [`Unit coherency broken: ${r.offenders.length} model(s) out of coherency — every model must be within 2" of a mate AND within 9" of every other model in the unit`] };
     }

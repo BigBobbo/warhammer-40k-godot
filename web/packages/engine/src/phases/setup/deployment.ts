@@ -27,6 +27,7 @@ import { createResult, currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty,
 import type { Dict } from '../base.ts';
 import { servicesOf } from '../services.ts';
 import { godotDefect } from '../../engine/defects.ts';
+import { oneGroup } from '../../rules/coherency.ts';
 import { hasDatasheetAbility } from '../../rules/unit-abilities.ts';
 import { ORK11E_SPLIT_UNIT, splitBlockReason, splitDiffs } from '../../codex/orks/split.ts';
 import {
@@ -182,7 +183,7 @@ export function validateInfiltratorsPosition(ctx: EngineContext, state: State, p
 }
 
 /** DeploymentPhase._check_deployment_coherency (11e 03.03 via AttackSequence.check_unit_coherency). */
-function checkDeploymentCoherency(positions: Array<V | null>, rotations: unknown[], unit: Dict): string[] {
+function checkDeploymentCoherency(state: State, positions: Array<V | null>, rotations: unknown[], unit: Dict): string[] {
   const models = (unit.models ?? []) as Dict[];
   const placed: Dict[] = [];
   for (let i = 0; i < positions.length; i++) {
@@ -193,7 +194,7 @@ function checkDeploymentCoherency(positions: Array<V | null>, rotations: unknown
     placed.push(m);
   }
   if (placed.length <= 1) return [];
-  const r = checkUnitCoherency(placed);
+  const r = checkUnitCoherency(placed, oneGroup(state));
   if (r.coherent) return [];
   const reason = 'every model must be within 2" of at least one other model AND within 9" of every other model in the unit';
   return [`Unit coherency broken: ${reason} (${r.offenders.length} model(s) out of coherency).`];
@@ -243,7 +244,7 @@ function validateDeployUnit(ctx: EngineContext, state: State, action: Action): V
       }
     }
   }
-  if (!isEmpty(unit) && positions.length > 1) errors.push(...checkDeploymentCoherency(positions, rotations, unit));
+  if (!isEmpty(unit) && positions.length > 1) errors.push(...checkDeploymentCoherency(state, positions, rotations, unit));
   if (errors.length === 0) errors.push(...validateDeployedCharacters(ctx, state, action, unit, positions, rotations, zone));
   return { valid: errors.length === 0, errors };
 }
@@ -276,7 +277,7 @@ function validateDeployedCharacters(ctx: EngineContext, state: State, action: Ac
       all.push({ p, rot, m: models[i] });
     });
   }
-  if (all.length > 1) errors.push(...checkDeploymentCoherency(all.map((a) => a.p), all.map((a) => a.rot), { ...unit, models: all.map((a) => a.m) }));
+  if (all.length > 1) errors.push(...checkDeploymentCoherency(state, all.map((a) => a.p), all.map((a) => a.rot), { ...unit, models: all.map((a) => a.m) }));
   return errors;
 }
 

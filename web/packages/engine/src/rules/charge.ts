@@ -42,7 +42,7 @@ import { shapesOverlapPx } from '../geometry/bases.ts';
 import { pxToPoint } from '../phases/setup/placement.ts';
 // Perf (not in Godot): the state's converted terrain reused while it cannot have changed (rules/wall-overlap.ts).
 import { modelOverlapsAnyWallMemo, terrainFeaturesMemo } from './wall-overlap.ts';
-import { checkUnitCoherency } from './coherency.ts';
+import { checkUnitCoherency, oneGroup } from './coherency.ts';
 import { canMoveThrough11e } from '../geometry/terrain.ts';
 import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
 import { unitSkipsCollision } from '../phases/setup/queries.ts';
@@ -449,7 +449,7 @@ export function validateUnitCoherencyForCharge(unitId: string, paths: Dict, boar
     finals.push(m);
   }
   if (finals.length < 2) return { valid: true, errors: [] };
-  const res = checkUnitCoherency({ models: finals });
+  const res = checkUnitCoherency({ models: finals }, oneGroup(board));
   if (res.coherent) return { valid: true, errors: [] };
   return {
     valid: false,
@@ -959,7 +959,7 @@ function phaseUnitCoherency(board: Dict, unitId: string, paths: Dict): Validatio
     }
   }
   if (finals.length < 2) return { valid: true, errors: [] };
-  const res = checkUnitCoherency({ models: finals });
+  const res = checkUnitCoherency({ models: finals }, oneGroup(board));
   if (res.coherent) return { valid: true, errors: [] };
   return {
     valid: false,

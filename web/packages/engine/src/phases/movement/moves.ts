@@ -38,6 +38,8 @@ import { unitIsAircraft } from '../setup/queries.ts';
 import { geomModel } from '../setup/placement.ts';
 import { result, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
+import { modelsOverlapPx } from '../setup/placement.ts';
+import { checkUnitCoherency, oneGroup } from '../../rules/coherency.ts';
 import {
   alive,
   checkDenseTerrainGate,
@@ -841,6 +843,23 @@ function buildFinalOccupancy(state: State, pending: readonly Change[]): Map<stri
   return occ;
 }
 
+/** Not in Godot: `at`, or when the unit would not be in coherency there, the nearest free spot where it is (else `at`). */
+function inReachOfUnit(m: MCtx, model: Dict, at: V, bodyguardId: string, occ: ReadonlyMap<string, Dict>, key: string): V {
+  const unit = [...occ].filter(([k]) => k !== key && k.startsWith(`${bodyguardId}:`)).map(([, v]) => v);
+  const others = [...occ].filter(([k]) => k !== key).map(([, v]) => v);
+  const kws = keywordsOf(getUnit(m.state, bodyguardId)).map(gdStr);
+  const joins = (p: V): boolean => checkUnitCoherency({ models: [...unit, { ...model, position: posDict(p) }] }, true).coherent;
+  if (unit.length === 0 || joins(at) || !checkUnitCoherency({ models: unit }, true).coherent) return at;
+  for (let r = 10; r <= 400; r += 10) {
+    for (let i = 0; i < 24; i++) {
+      const p = vec(at.x + Math.cos((i * Math.PI) / 12) * r, at.y + Math.sin((i * Math.PI) / 12) * r);
+      const there = { ...model, position: posDict(p) };
+      if (joins(p) && !others.some((o) => modelsOverlapPx(there, o)) && !positionOutsideBoardBounds(m.state, p, there) && !overlapsWallAt(m.ctx, m.state, model, p, kws)) return p;
+    }
+  }
+  return at;
+}
+
 /** MovementPhase._move_attached_characters. */
 function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: readonly unknown[], explicitlyMoved: Dict, pending: readonly Change[]): Change[] {
   const changes: Change[] = [];
@@ -877,7 +896,9 @@ function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: reado
       const ideal = vec(p.x + delta.x, p.y + delta.y);
       const others = [...occ.entries()].filter(([k]) => k !== key).map(([, v]) => geomModel(v));
       const found = toPx(nearestFreeSpot(geomModel(mo), toIn(ideal), others));
-      const newPos = found.x === ideal.x && found.y === ideal.y ? ideal : found;
+      let newPos = found.x === ideal.x && found.y === ideal.y ? ideal : found;
+      // GODOT DEFECT COHERENCY-ONE-GROUP: Godot leaves the leader there even out of reach of its unit
+      if (oneGroup(m.state)) newPos = inReachOfUnit(m, mo, newPos, bodyguardId, occ, key);
       occ.set(key, { ...cloneStructured(mo), position: posDict(newPos) });
       changes.push({ op: 'set', path: `units.${cid}.models.${i}.position`, value: owned(posDict(newPos)) });
     }

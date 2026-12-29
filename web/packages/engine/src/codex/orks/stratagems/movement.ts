@@ -35,7 +35,7 @@ import { roundi } from '../../../compat/math.ts';
 import { add, distSq, f, mulS, vec } from '../../../compat/f32.ts';
 import type { V } from '../../../compat/f32.ts';
 import { cloneValue } from '../../../core/diff.ts';
-import { attachedCoherencyOffenders } from '../../../rules/coherency.ts';
+import { attachedCoherencyOffenders, oneGroup } from '../../../rules/coherency.ts';
 import { inEngagementRange, isWithinCoherency, overlapsAny } from '../../../geometry/measure.ts';
 import { modelOutsideBoard, modelOverlapsAnyWall } from '../../../phases/setup/placement.ts';
 import { geomModel } from '../../../missions/util.ts';
@@ -817,7 +817,7 @@ function revivePosition(env: HookEnv, group: readonly string[], uid: string, idx
       if (gid === uid) ms[idx] = test;
       components.push({ unit_id: gid, models: ms });
     }
-    if (!attachedCoherencyOffenders(components).coherent) continue;
+    if (!attachedCoherencyOffenders(components, oneGroup(env.state)).coherent) continue;
     return cand;
   }
   return null;

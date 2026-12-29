@@ -24,7 +24,7 @@ import { placement } from '@w40k/engine/phases/setup';
 import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
 import { godotDefect } from '@w40k/engine/engine';
 import { attachedCharacterIds } from '@w40k/engine/rules';
-import { checkUnitCoherency } from '@w40k/engine/rules/coherency';
+import { checkUnitCoherency, oneGroup } from '@w40k/engine/rules/coherency';
 
 const BASE_MARGIN_PX: number = AI_CONSTS.BASE_MARGIN_PX.value;
 
@@ -54,6 +54,8 @@ interface CmCtx {
    * checkUnitCoherency, as ChargePhase validates it. false = Godot's own-models 2"-mate check.
    */
   full_coherency: boolean;
+  /** The engine's oneGroup for this game (03.03: a unit is a single group). */
+  one_group: boolean;
 }
 
 /** AI2-C1 fixed: every endpoint within 9" (less a margin for the edge-measure difference) of every placed model. */
@@ -323,7 +325,7 @@ function cmUpdateCoverage(ctx: CmCtx, placed: Dict, covered: Map<string, boolean
  */
 /** The final coherency test: Godot's (cmUnitCoherent), or with AI2-C1 fixed the engine's 11e check over the attached unit. */
 function cmFormationCoherent(ctx: CmCtx, placed: Dict[]): boolean {
-  return ctx.full_coherency ? checkUnitCoherency({ models: placed }).coherent : cmUnitCoherent(ctx.g, placed);
+  return ctx.full_coherency ? checkUnitCoherency({ models: placed }, ctx.one_group).coherent : cmUnitCoherent(ctx.g, placed);
 }
 
 function cmUnitCoherent(g: CfGeometry, placed: Dict[]): boolean {
@@ -424,6 +426,7 @@ function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, ro
     // CHARACTERs, which then ride the first model's delta); the charge phase applies 03.03 to the attached unit.
     // GODOT DEFECT AI2-HI-COHERENCY: the Heroic Intervention move has the same weak pre-check (AI2-C1's, on the HI path).
     full_coherency: actionType === 'APPLY_CHARGE_MOVE' ? !godotDefect(c.engine, 'AI2-C1') : !godotDefect(c.engine, 'AI2-HI-COHERENCY'),
+    one_group: oneGroup(snapshot),
   };
   // AI2-C1 fixed: the attached CHARACTERs charge with the unit (11e 04.01), placed like its own models under
   // their charge path keys "<character unit>:<model>" (the phase then skips their auto-ride).

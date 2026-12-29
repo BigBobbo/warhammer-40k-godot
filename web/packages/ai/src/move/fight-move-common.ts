@@ -18,7 +18,7 @@ import { getModelPosition } from '../eval/damage.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { BOARD_HEIGHT_PX, BOARD_WIDTH_PX, PIXELS_PER_INCH, positionCollidesWithDeployed, type Obstacle } from '../util.ts';
 import { EDITION } from '../eval/melee.ts';
-import { checkUnitCoherency } from '@w40k/engine/rules/coherency';
+import { checkUnitCoherency, oneGroup } from '@w40k/engine/rules/coherency';
 import { fightPorts, type FightAiContext } from '../phases/fight-ports.ts';
 
 export const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
@@ -214,7 +214,7 @@ export function repairFightMoveCoherency(c: AiContext, snapshot: Dict, unitId: s
         models.push({ ...m, id: key, position: mv[key] ?? get(m, 'position', null) });
       });
     }
-    return checkUnitCoherency({ models }).offenders;
+    return checkUnitCoherency({ models }, oneGroup(snapshot)).offenders;
   };
   const out: Movements = { ...movements };
   while (Object.keys(out).length > 0) {

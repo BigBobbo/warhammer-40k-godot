@@ -14,7 +14,7 @@ import { stateTerrainPieces } from '../../missions/util.ts';
 import { BaseMoveType, baseAfterMovingConditions, gdArrayStr } from './basic.ts';
 import { alive, anyAlive, distPx, flag, get, inArr, isEmpty, modelsOf, ownerOf, positioned, unitOf, unitsOf, withPosition, PX_PER_INCH } from './common.ts';
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng } from './common.ts';
-import { checkUnitCoherency } from '../coherency.ts';
+import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 
 export const PILE_IN_TARGET_SELECT_RANGE_INCHES = 5.0;
 export const CONSOLIDATION_ENGAGING_RANGE_INCHES = 3.0;
@@ -248,7 +248,7 @@ export class ConsolidationMove extends PileInMove {
   }
 
   override afterMovingConditions(env: MoveEnv, unitId: string, board: Dict, context: Dict): EndConditions {
-    const coh = checkUnitCoherency(unitOf(board, unitId));
+    const coh = checkUnitCoherency(unitOf(board, unitId), oneGroup(board));
     const violations: string[] = [];
     if (!coh.coherent) violations.push(`unit not in coherency: ${gdArrayStr(coh.offenders)}`);
     const unit = unitOf(board, unitId);

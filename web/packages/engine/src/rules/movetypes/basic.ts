@@ -14,14 +14,14 @@
 import type { Change } from '../../core/diff.ts';
 import { truthy } from '../../core/queries.ts';
 import { str } from '../../compat/format.ts';
-import { checkUnitCoherency } from '../coherency.ts';
+import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 import { hazardRolls } from '../battleshock.ts';
 import { flag, get, isEmpty, modelsOf, alive, onBattlefield, setFlag, unitOf } from './common.ts';
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng, MoveType } from './common.ts';
 
 /** MoveType.after_moving_conditions: the universal 03.01 end condition (coherency). */
 export function baseAfterMovingConditions(board: Dict, unitId: string): EndConditions {
-  const coh = checkUnitCoherency(unitOf(board, unitId));
+  const coh = checkUnitCoherency(unitOf(board, unitId), oneGroup(board));
   if (!coh.coherent) return { ok: false, violations: [`unit not in coherency: ${gdArrayStr(coh.offenders)}`] };
   return { ok: true, violations: [] };
 }

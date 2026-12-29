@@ -13,6 +13,7 @@ import { canUseStratagem } from '../../stratagems/validate.ts';
 import { profileOf } from '../../attack/env.ts';
 import { getUnitMeleeWeapons } from '../../weapons/catalog.ts';
 import { stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
+import { oneGroup } from '../../rules/coherency.ts';
 import { checkUnitCoherency, geomModel, coercePos } from '../setup/placement.ts';
 // Perf (not in Godot): the state's converted terrain reused while it cannot have changed.
 import { modelOverlapsAnyWallMemo } from '../../rules/wall-overlap.ts';
@@ -232,7 +233,7 @@ function validateCoherency(rt: FightRt, unitId: string, movements: Dict): string
     }
   }
   if (all.length <= 1) return [];
-  const r = checkUnitCoherency(all);
+  const r = checkUnitCoherency(all, oneGroup(rt.state));
   if (r.coherent) return [];
   return [`Unit coherency broken: ${r.offenders.length} model(s) out of coherency — every model must be within 2" of a mate AND within 9" of every other model in the unit`];
 }

@@ -9,7 +9,7 @@ import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State, TurnEndingHook } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { UnitStatus } from '../../state/schema.ts';
-import { enforceCoherency11e } from '../../rules/coherency.ts';
+import { enforceCoherency11e, oneGroup } from '../../rules/coherency.ts';
 import { recordUnitDestroyed } from '../../missions/kills.ts';
 import { checkAndReportUnitDestroyedTx } from '../../missions/secondary/events.ts';
 import { completeActions11e } from '../../missions/primary/index.ts';
@@ -22,7 +22,7 @@ const flagsOf = (u: Dict): Dict => (u.flags !== null && typeof u.flags === 'obje
 
 /** PhaseManager._enforce_coherency_11e (ISS-042): auto-remove the most isolated offenders, no on-death triggers. */
 export function enforceCoherencyHook(ctx: EngineContext, state: State, _player: number, tx: Tx): void {
-  const r = enforceCoherency11e(units(state));
+  const r = enforceCoherency11e(units(state), oneGroup(state));
   // Godot applies one batch per removal; the net state is the same.
   tx.apply('turn_ending_hook', r.diffs);
   for (const u of r.removed) {

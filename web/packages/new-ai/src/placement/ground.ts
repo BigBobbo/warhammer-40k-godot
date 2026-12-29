@@ -92,6 +92,20 @@ export class Ground {
     return canMoveThrough11e(this.kws, { x: from.x / PX, y: from.y / PX }, { x: to.x / PX, y: to.y / PX }, this.features, [], geo as never, 11).allowed;
   }
 
+  /** Does this way brush a wall? The engine only samples a leg every inch or so, which misses a cut corner. */
+  brushes(m: Model, path: readonly Spot[]): boolean {
+    if (this.walks) return false;
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = [path[i - 1], path[i]];
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4);
+      for (let k = i === 1 ? 1 : 0; k <= steps; k++) {
+        const at = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
+        if (enginePlacement.modelOverlapsAnyWall(this.rules.ctx, this.rules.state, this.dict(m), at, b.rot, this.kws)) return true;
+      }
+    }
+    return false;
+  }
+
   private sweeps(m: Model, from: Spot, to: Spot, o: Base): boolean {
     const len = Math.hypot(to.x - from.x, to.y - from.y);
     const steps = Math.max(1, Math.ceil(len / 8));

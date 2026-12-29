@@ -59,6 +59,7 @@ import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measurin
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { aiChargeMoveActions, compactChargeMoveActions, withInferredTargets } from './charge-fallback.ts';
 import { attachedCharacterIds } from '@w40k/engine/rules';
+import { oneGroup } from '@w40k/engine/rules/coherency';
 import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
 import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, shootingAidsUnderSvg, shotEffectSvg, shotLines } from './shooting-aids.ts';
@@ -2012,7 +2013,7 @@ export class BoardUI {
       // Confirm refuses an arrival out of coherency (DeploymentController.confirm), which the phase's validator does not
       // check: neither does a formation the board calls legal
       const ms = (this.state.units[this.placing].models ?? []) as Dict[];
-      const coh = placement.checkUnitCoherency(ms.map((m, i) => ({ ...m, position: pos[i], rotation: rot, alive: true })) as never);
+      const coh = placement.checkUnitCoherency(ms.map((m, i) => ({ ...m, position: pos[i], rotation: rot, alive: true })) as never, oneGroup(this.state));
       return coh.coherent ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: `out of coherency: ${coh.offenders.length} model(s) not within 2" of another model or 9" of every other model`, failedAt: 0 };
     }
     return this.session.trial([deployAction(this.state, this.placing, x, y)]);

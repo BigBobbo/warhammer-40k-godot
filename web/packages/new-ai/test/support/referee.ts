@@ -38,11 +38,14 @@ export class Referee {
   private readonly walls: { pts: P[]; low: boolean }[];
   private readonly zones: Record<number, P[]>;
 
+  private readonly detachments: Record<number, string[]>;
+
   constructor(state: Dict) {
     this.walls = ((state.board.terrain_features ?? []) as Dict[])
       .filter((f) => f.piece_class === 'feature' && f.category === 'dense')
       .map((f) => ({ pts: ((f.polygon?.data ?? f.polygon) as Dict[]).map((p) => at(p)), low: Number(f.height_inches) <= 2 }));
     this.zones = Object.fromEntries((state.board.deployment_zones as Dict[]).map((z) => [Number(z.player), (z.poly as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }))]));
+    this.detachments = Object.fromEntries([1, 2].map((p) => [p, (state.factions?.[p]?.detachments ?? []) as string[]]));
     this.remember(state);
   }
 
@@ -292,7 +295,9 @@ export class Referee {
         this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
         const rush = before.parts.some((u) => u.flags?.effect_advance_and_charge);
         this.ok('11.02 no charge after advancing', !r.advanced || rush, a, () => 'advanced');
-        this.ok('11.02 no charge after falling back', !r.fellBack, a, () => 'fell back');
+        // the Solar Watch detachment's Talon Sortie lets ADEPTUS CUSTODES charge after falling back
+        const talon = this.detachments[before.owner].includes('Solar Watch') && before.words.has('ADEPTUS CUSTODES');
+        this.ok('11.02 no charge after falling back', !r.fellBack || talon, a, () => 'fell back');
         this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
         this.ok('23.04 AIRCRAFT do not charge', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT');
         this.ok('11.02 one charge a phase', !r.charged, a, () => 'already charged');

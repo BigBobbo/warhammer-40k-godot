@@ -109,8 +109,10 @@ function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind:
         for (const i of order) {
           const m = b.models[i];
           const p = at.spots[i];
-          if (dist(m.base, p) < 1 && Math.abs(p.rot - m.base.rot) < 1e-6) continue;
-          acts.push(...stage(look, b, m.unit, m.id, at.paths[i].slice(1), p.rot));
+          const stays = dist(m.base, p) < 1 && Math.abs(p.rot - m.base.rot) < 1e-6;
+          // the engine moves a leader along with its unit unless it is told where to stand
+          if (stays && m.unit !== b.id) acts.push(...stage(look, b, m.unit, m.id, [m.base], m.base.rot));
+          else if (!stays) acts.push(...stage(look, b, m.unit, m.id, at.paths[i].slice(1), p.rot));
         }
         return make(placed(b, at.spots, flags), [...acts, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: b.id, player: look.seat }]);
       } });

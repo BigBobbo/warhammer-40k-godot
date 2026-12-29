@@ -725,7 +725,8 @@ export function overlapsWallAt(ctx: EngineContext, state: State, model: Dict, po
 /** MovementPhase._check_models_coherency(final_models): 11e 03.03 via AttackSequence.check_unit_coherency. */
 export function checkModelsCoherency(ctx: EngineContext, finalModels: Dict[]): { valid: boolean; errors: string[] } {
   if (finalModels.length <= 1) return { valid: true, errors: [] };
-  const r = checkUnitCoherency(finalModels);
+  // GODOT DEFECT COHERENCY-ONE-GROUP: two separate groups pass
+  const r = checkUnitCoherency(finalModels, !godotDefect(ctx, 'COHERENCY-ONE-GROUP'));
   if (r.coherent) return { valid: true, errors: [] };
   ctx.logger.info(`[7][INFO] Coherency check failed: ${r.offenders.length} model(s) out of coherency (${r.offenders.join(', ')})`);
   return { valid: false, errors: [`Unit coherency broken: ${r.offenders.length} model(s) out of coherency — every model must be within 2" of a mate AND within 9" of every other model in the unit`] };

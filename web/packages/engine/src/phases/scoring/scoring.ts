@@ -24,7 +24,7 @@ import type { Tx } from '../../core/tx.ts';
 import { runTurnEndingHooks } from '../../core/hooks.ts';
 import { firstTurnPlayer } from '../../core/queries.ts';
 import { MAX_BATTLE_ROUNDS, Phase, UnitStatus } from '../../state/schema.ts';
-import { checkAttachedUnitCoherency } from '../../rules/coherency.ts';
+import { checkAttachedUnitCoherency, oneGroup } from '../../rules/coherency.ts';
 import { modelDistanceInches } from '../../rules/transports.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
@@ -407,7 +407,7 @@ export function incoherentHumanUnits(ctx: EngineContext, state: State): Dict[] {
     const owner = Math.trunc(Number(unit.owner ?? 0));
     if (String(gc[`player${owner}_type`] ?? 'HUMAN').toUpperCase() !== 'HUMAN') continue;
     if (ctx.seats.isAi(owner)) continue;
-    const coh = checkAttachedUnitCoherency(String(unitId), units);
+    const coh = checkAttachedUnitCoherency(String(unitId), units, oneGroup(state));
     if (coh.merged_offenders.length !== coh.solo_offenders.length) {
       ctx.logger.info(`ScoringPhase: 03.03 readings differ for ${unitId} — attached-unit(19.03) flags ${JSON.stringify(coh.merged_offenders)}, standalone flags ${JSON.stringify(coh.solo_offenders)}; only the intersection is treated as out of coherency`);
     }

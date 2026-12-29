@@ -35,6 +35,7 @@ import { inchesToPx, pxToInches } from '../geometry/bases.ts';
 import { isWithinCoherency, modelDistance as modelToModelDistanceInches } from '../geometry/measure.ts';
 import { movementDragBudget, unitMove } from '../rules/movement.ts';
 import type { DragBudget } from '../rules/movement.ts';
+import { oneGroup } from '../rules/coherency.ts';
 import { checkUnitCoherency, geomModel } from '../phases/setup/placement.ts';
 import { activeMoves } from '../phases/movement/local.ts';
 import { movementTerrainPenaltyMp, overlapsWallAt, positionOutsideBoardBounds, positionOverlapsOtherModels, terrainRuleKeywords } from '../phases/movement/geometry.ts';
@@ -313,7 +314,7 @@ export function coherencyPreview(state: State, unitId: string, modelId: string, 
     distance_inches: modelToModelDistanceInches(geomModel(ghost), geomModel(o)),
     in_coherency: isWithinCoherency(geomModel(ghost), geomModel(o)),
   }));
-  const res = checkUnitCoherency([...others, ghost]);
+  const res = checkUnitCoherency([...others, ghost], oneGroup(state));
   const coherent = !res.offenders.includes(String(ghost.id ?? '__ghost__'));
   return { lines, coherent, status: coherent ? 'Coherent' : 'Out of coherency' };
 }

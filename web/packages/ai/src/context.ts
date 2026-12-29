@@ -20,6 +20,7 @@
 
 import { isTrackedState, stateEpoch, type EngineContext, type State } from '@w40k/engine/core';
 import { setupQueries, placement } from '@w40k/engine/phases/setup';
+import { oneGroup } from '@w40k/engine/rules/coherency';
 import { modelOverlapsAnyWallMemo } from '@w40k/engine/rules/wall-overlap';
 import { makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
@@ -309,7 +310,7 @@ export function engineMeasurement(engine: EngineContext, state: State): Measurem
     modelOutsideBoard: (pos, model) => placement.modelOutsideBoard(pos, model),
     shapesOverlap: (posA, modelA, rotA, posB, modelB, rotB) =>
       shapesOverlapPx(makeShape(modelA as GeomModel), posA, rotA, makeShape(modelB as GeomModel), posB, rotB),
-    checkUnitCoherency: (models) => placement.checkUnitCoherency(models),
+    checkUnitCoherency: (models) => placement.checkUnitCoherency(models, oneGroup(state)),
     isInEngagementRangeShapeAware: () => notPorted('R (movement / terrain movement / engagement)', 'Measurement.is_in_engagement_range_shape_aware (EngagementDeps, checklist 2.2 / 2.7)'),
     modelToModelDistanceInches: () => notPorted('R (movement / terrain movement / engagement)', 'Measurement.model_to_model_distance_inches'),
   };

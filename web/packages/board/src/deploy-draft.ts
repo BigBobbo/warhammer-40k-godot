@@ -15,6 +15,7 @@
 
 import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance, shapeContains } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
+import { oneGroup } from '@w40k/engine/rules/coherency';
 import { isPositionWithinDisembarkRange } from '@w40k/engine/rules/transports';
 import type { Dict } from './flows.ts';
 import { baseView } from './view.ts';
@@ -544,7 +545,7 @@ export function coherencyStatus(state: Dict, d: DeployDraft): CoherencyStatus {
   const st: CoherencyStatus = { placed: placed.length, total: d.positions.length, incoherent: [], spread: false, isolation: false };
   if (placed.length < 2) return st;
   const synth = placed.map((i) => ({ ...ms[i], position: d.positions[i], rotation: d.rotations[i], alive: true, id: `coh_${i}` }));
-  const r = placement.checkUnitCoherency(synth);
+  const r = placement.checkUnitCoherency(synth, oneGroup(state));
   for (const o of r.offenders) {
     const m = /^coh_(\d+)$/.exec(o);
     if (m) st.incoherent.push(Number(m[1]));

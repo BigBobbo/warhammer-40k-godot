@@ -143,8 +143,8 @@ function prepFromState(m: Dict): PxModel {
 }
 
 /** AttackSequence.check_unit_coherency({models}) for state model dicts (px positions). */
-export function checkUnitCoherency(models: Dict[]): { coherent: boolean; offenders: string[] } {
-  return unitCoherency(models.map((m) => geomModel(m)), 11);
+export function checkUnitCoherency(models: Dict[], oneGroup = false): { coherent: boolean; offenders: string[] } {
+  return unitCoherency(models.map((m) => geomModel(m)), 11, oneGroup);
 }
 
 /** Measurement.point_to_line_distance (px). */

@@ -17,6 +17,8 @@ import { truthy } from '../core/queries.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from './attached.ts';
+import { largestGroup } from '../geometry/coherency.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { cloneStructured } from '../core/structured-clone.ts';
 
 type Dict = { [key: string]: any };
@@ -38,11 +40,21 @@ export interface Coherency {
 }
 
 /**
+ * GODOT DEFECT COHERENCY-ONE-GROUP: Godot only asks that each model has a mate within 2" (and every other within 9"), so
+ * two pairs 5" apart pass; and an attached character out of reach of its unit passes because it is coherent on its own.
+ * 03.03 (FAQ): "it must be in a single contiguous group"; 19.01: an Attached unit is one unit. True = play the rule.
+ */
+export function oneGroup(board: unknown): boolean {
+  return !godotDefectOn(board, 'COHERENCY-ONE-GROUP');
+}
+
+/**
  * AttackSequence.check_unit_coherency(unit): alive, positioned models; each
  * needs a neighbour within 2.05" and every other model within 9.05"
  * (model_to_model_distance_px). Horizontal only. 1 model: coherent.
+ * `single`: the models must also form one group (oneGroup below).
  */
-export function checkUnitCoherency(unit: Dict): Coherency {
+export function checkUnitCoherency(unit: Dict, single = false): Coherency {
   const models: Dict[] = [];
   for (const m of (get(unit, 'models', []) ?? []) as Dict[]) {
     if (truthy(get(m, 'alive', true)) && get(m, 'position', null) !== null) models.push(m);
@@ -52,16 +64,25 @@ export function checkUnitCoherency(unit: Dict): Coherency {
   const envelopePx = (COHERENCY_ENVELOPE_INCHES + TOL_IN) * 40.0;
   const prepped = models.map(pxModelFromState);
   const offenders: string[] = [];
+  const near: number[][] = models.map(() => []);
   for (let i = 0; i < models.length; i++) {
     let neighbours = 0;
     let envelopeOk = true;
     for (let j = 0; j < models.length; j++) {
       if (i === j) continue;
       const d = modelDistancePxPrepared(prepped[i], prepped[j]);
-      if (d <= cohPx) neighbours++;
+      if (d <= cohPx) {
+        neighbours++;
+        near[i].push(j);
+      }
       if (envelopePx > 0.0 && d > envelopePx) envelopeOk = false;
     }
     if (neighbours < 1 || !envelopeOk) offenders.push(str(get(models[i], 'id', i)));
+  }
+  if (single) {
+    const inside = largestGroup(near);
+    const out = models.map((m, i) => ({ id: str(get(m, 'id', i)), i })).filter((m) => offenders.includes(m.id) || !inside.has(m.i)).map((m) => m.id);
+    return { coherent: out.length === 0, offenders: out };
   }
   return { coherent: offenders.length === 0, offenders };
 }
@@ -123,8 +144,9 @@ export interface AttachedCoherency {
  * AttackSequence.attached_coherency_offenders(components): an offender fails
  * BOTH the 19.03 merged reading (all components' models as one unit, ids
  * "<unit>|<model>") and the standalone reading (its own component alone).
+ * `single` (oneGroup): the merged reading alone, in one group.
  */
-export function attachedCoherencyOffenders(components: readonly { unit_id: unknown; models: unknown }[]): AttachedCoherency {
+export function attachedCoherencyOffenders(components: readonly { unit_id: unknown; models: unknown }[], single = false): AttachedCoherency {
   const merged: Dict[] = [];
   const ownerByKey = new Map<string, AttachedOffender>();
   for (const comp of components) {
@@ -136,7 +158,7 @@ export function attachedCoherencyOffenders(components: readonly { unit_id: unkno
       ownerByKey.set(key, { unit_id: gid, model_id: str(get(m, 'id', '')) });
     }
   }
-  const mergedRes = checkUnitCoherency({ models: merged });
+  const mergedRes = checkUnitCoherency({ models: merged }, single);
   // Dictionary keys: insertion order, duplicates collapse (GDScript dict).
   const mergedOffenders: string[] = [];
   for (const key of mergedRes.offenders) if (!mergedOffenders.includes(str(key))) mergedOffenders.push(str(key));
@@ -149,15 +171,15 @@ export function attachedCoherencyOffenders(components: readonly { unit_id: unkno
     }
   }
   const offenders: AttachedOffender[] = [];
-  for (const key of mergedOffenders) if (solo.includes(key) && ownerByKey.has(key)) offenders.push(ownerByKey.get(key)!);
+  for (const key of mergedOffenders) if ((single || solo.includes(key)) && ownerByKey.has(key)) offenders.push(ownerByKey.get(key)!);
   return { coherent: offenders.length === 0, offenders, group_ids: [], model_count: merged.length, merged_offenders: mergedOffenders, solo_offenders: solo };
 }
 
 /** AttackSequence.check_attached_unit_coherency(unit_id, units): the End of Turn 03.03 verdict for the Attached unit. */
-export function checkAttachedUnitCoherency(unitId: string, units: Dict): AttachedCoherency {
+export function checkAttachedUnitCoherency(unitId: string, units: Dict, single = false): AttachedCoherency {
   const group = coherencyGroupIds(unitId, units);
   const components = group.map((gid) => ({ unit_id: gid, models: get(get(units, gid, {}), 'models', []) }));
-  const verdict = attachedCoherencyOffenders(components);
+  const verdict = attachedCoherencyOffenders(components, single);
   verdict.group_ids = group;
   return verdict;
 }
@@ -204,7 +226,7 @@ export interface CoherencyEnforcement {
  * is coherent (at most model_count removals). `units` is not mutated; the
  * returned diffs reproduce Godot's in-place writes.
  */
-export function enforceCoherency11e(units: Dict): CoherencyEnforcement {
+export function enforceCoherency11e(units: Dict, single = false): CoherencyEnforcement {
   const work: Dict = cloneStructured(units); // structuredClone's result, without its serialisation
   const diffs: Change[] = [];
   const removedAll: { unit_id: string; removed: string[] }[] = [];
@@ -212,7 +234,7 @@ export function enforceCoherency11e(units: Dict): CoherencyEnforcement {
     const unit = work[unitId];
     if (get(unit, 'attached_to', null) !== null || get(unit, 'embarked_in', null) !== null) continue;
     const removed: string[] = [];
-    let coh = checkAttachedUnitCoherency(str(unitId), work);
+    let coh = checkAttachedUnitCoherency(str(unitId), work, single);
     const n = Math.trunc(Number(coh.model_count));
     for (let i = 0; i < n; i++) {
       if (coh.coherent) break;
@@ -233,7 +255,7 @@ export function enforceCoherency11e(units: Dict): CoherencyEnforcement {
       if (changes.length === 0) break;
       diffs.push(...changes);
       removed.push(`${offUnit}/${offModel}`);
-      coh = checkAttachedUnitCoherency(str(unitId), work);
+      coh = checkAttachedUnitCoherency(str(unitId), work, single);
     }
     if (removed.length > 0) removedAll.push({ unit_id: str(unitId), removed });
   }

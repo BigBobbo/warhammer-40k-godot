@@ -28,7 +28,7 @@ import { modelGapToObjectiveRangePx, modelInObjectiveRange } from '../missions/o
 import { stateTerrainPieces } from '../missions/util.ts';
 import { modelOutsideBoard, modelOverlapsAnyWall } from '../phases/setup/placement.ts';
 import { attachedUnitModels, attachedUnitTargetId } from './attached.ts';
-import { checkUnitCoherency } from './coherency.ts';
+import { checkUnitCoherency, oneGroup } from './coherency.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { getMoveType } from './movetypes/registry.ts';
 import { surgeTarget as templateSurgeTarget } from './movetypes/arrival-moves.ts';
@@ -127,7 +127,7 @@ export function foldedGroup(board: Dict, unitId: string): Dict {
 
 /** ReactiveMove11e.group_coherent */
 export function groupCoherent(unitId: string, board: Dict): boolean {
-  return checkUnitCoherency(foldedGroup(board, unitId)).coherent;
+  return checkUnitCoherency(foldedGroup(board, unitId), oneGroup(board)).coherent;
 }
 
 /** ReactiveMove11e.model_label: "<display name> model <n>". */
@@ -260,7 +260,7 @@ export function validateReactiveMove(env: MoveEnv, kind: string, unitId: string,
     }
   }
   if (violations.length > 0) return { ok: false, violations };
-  if (!checkUnitCoherency(foldedGroup(hypo, unitId)).coherent) violations.push('the unit would not be in coherency');
+  if (!checkUnitCoherency(foldedGroup(hypo, unitId), oneGroup(board)).coherent) violations.push('the unit would not be in coherency');
   if (kind === 'normal') {
     for (const gid of group) {
       if (env.eng.isUnitEngaged(gid, hypo)) {
