@@ -1,7 +1,7 @@
 // The AI's own copy of the rules engine, used to check and to rehearse. It works on a redacted copy of
 // the game with the AI's own dice, so nothing tried here can touch, or foresee, the real game.
 import { createEngineContext } from '@w40k/engine/engine-context';
-import type { EngineData } from '@w40k/engine/engine';
+import type { EngineData, EngineSettings } from '@w40k/engine/engine';
 import { SeedSource } from '@w40k/engine/rng';
 import { dispatch, undo } from '@w40k/engine/core';
 import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
@@ -13,8 +13,8 @@ export class Rules {
   readonly ctx: EngineContext;
   state: State;
 
-  constructor(data: EngineData, state: State) {
-    this.ctx = createEngineContext(data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: 40000n, counter: 0 }), seats: { isAi: () => false, networked: false } });
+  constructor(data: EngineData, state: State, settings: Partial<EngineSettings> = {}) {
+    this.ctx = createEngineContext(data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: 40000n, counter: 0 }), seats: { isAi: () => false, networked: false }, settings });
     this.state = state;
   }
 

@@ -74,7 +74,7 @@ export function sweeps(model: any, from: P, to: P, rot: number, poly: readonly P
   const n = Math.max(1, Math.ceil(dist(from, to) / 0.1));
   for (let i = 0; i <= n; i++) {
     const s = shapeOf(model, { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }, rot);
-    if (!poly.some((p) => dist(p, s.c) < s.r + 0.5) && !edges(poly).some(([a, b]) => toSegment(s.c, a, b) < s.r)) continue;
+    if (!inside(s.c, poly) && !poly.some((p) => dist(p, s.c) < s.r + 0.5) && !edges(poly).some(([a, b]) => toSegment(s.c, a, b) < s.r)) continue;
     const k = 1 - slack / s.r;
     if (polygonGap(s.pts.map((p) => ({ x: s.c.x + (p.x - s.c.x) * k, y: s.c.y + (p.y - s.c.y) * k })), poly) <= 0) return true;
   }

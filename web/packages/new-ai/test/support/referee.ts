@@ -46,6 +46,8 @@ export class Referee {
       .map((f) => ({ pts: ((f.polygon?.data ?? f.polygon) as Dict[]).map((p) => at(p)), low: Number(f.height_inches) <= 2 }));
     this.zones = Object.fromEntries((state.board.deployment_zones as Dict[]).map((z) => [Number(z.player), (z.poly as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }))]));
     this.detachments = Object.fromEntries([1, 2].map((p) => [p, (state.factions?.[p]?.detachments ?? []) as string[]]));
+    this.turn = `${state.meta.battle_round}:${state.meta.active_player}`;
+    this.phase = state.meta.phase;
     this.remember(state);
   }
 
@@ -98,7 +100,7 @@ export class Referee {
       if (!root || !DEPLOYED(root)) continue;
       const men = (u.models as Dict[]).filter((m) => m.alive !== false && m.position && !(m.position.x === 0 && m.position.y === 0)).map((m) => ({ unit: u.id, id: String(m.id), model: m, s: shapeOf(m) }));
       const q = out.get(root.id);
-      if (q) { q.parts.push(u); q.men.push(...men); (q.words as Set<string>).add(''); for (const k of u.meta.keywords) (q.words as Set<string>).add(k); }
+      if (q) { q.parts.push(u); q.men.push(...men); for (const k of u.meta.keywords) (q.words as Set<string>).add(k); }
       else out.set(root.id, { id: root.id, parts: [u], owner: root.owner, men, words: new Set(u.meta.keywords as string[]) });
     }
     for (const [k, q] of out) if (q.men.length === 0) out.delete(k);
@@ -307,7 +309,7 @@ export class Referee {
       case 'APPLY_CHARGE_MOVE':
       case 'APPLY_HEROIC_INTERVENTION_MOVE': this.charge(a, id, was, is, this.hero); break;
       case 'PILE_IN':
-      case 'CONSOLIDATE': this.shuffle(a, id, was, is, state); break;
+      case 'CONSOLIDATE': this.shuffle(a, id, was, is); break;
       default: break;
     }
   }
@@ -340,18 +342,19 @@ export class Referee {
       const t = was.get(this.rootOf(String(x.target_unit_id)));
       if (!t) { this.breach(a, `10.02 target ${x.target_unit_id} is not on the table`); continue; }
       this.ok('10.02 shoots an enemy', t.owner !== q.owner, a, () => t.id);
-      const guns = q.parts.flatMap((u) => (u.meta.weapons ?? []) as Dict[]).filter((w) => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(String(x.weapon_id)));
-      const gun = guns[0];
+      const isIt = (w: Dict): boolean => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(String(x.weapon_id));
+      const armed = q.parts.filter((u) => ((u.meta.weapons ?? []) as Dict[]).some(isIt));
+      const gun = ((armed[0]?.meta.weapons ?? []) as Dict[]).find(isIt);
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
       const reach = Number(gun.range);
-      const shooters = q.men.filter((m) => (x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`));
+      const shooters = q.men.filter((m) => armed.some((u) => u.id === m.unit) && ((x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`)));
       this.ok('04 the shooters are alive and there', shooters.length > 0, a, () => `${x.weapon_id}: ${x.model_ids}`);
       for (const m of shooters) {
         const d = Math.min(...t.men.map((f) => gap(m.s, f.s)));
         this.ok('04.02 in range', d <= reach + E, a, () => `${x.weapon_id} ${m.id} at ${d.toFixed(1)}" of ${reach}"`);
-        const k = `${m.unit}:${m.id}:${x.weapon_id}:${x.target_unit_id}`;
-        this.ok('04.01 a weapon shoots once', !used.has(k), a, () => k);
+        const k = `${m.unit}:${m.id}:${String(gun.name).split(' – ')[0]}`;
+        this.ok('04.01 a weapon shoots once, with one of its profiles', !used.has(k), a, () => `${k} ${x.weapon_id}`);
         used.add(k);
       }
       const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted);
@@ -396,7 +399,7 @@ export class Referee {
     this.ok('03.03 coherency', this.coherent(now), a, () => 'charge: not in coherency');
   }
 
-  private shuffle(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>, state: Dict): void {
+  private shuffle(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>): void {
     const q = was.get(id);
     const now = is.get(id);
     if (!q || !now || Object.keys(a.movements ?? {}).length === 0) return;
@@ -404,7 +407,6 @@ export class Referee {
     const foes = this.foes(q, was).filter((f) => !f.words.has('AIRCRAFT') || q.words.has('FLY'));
     const start = this.engagedWith(q, was, -E);
     const max = 3;
-    void state;
     let moved = 0;
     for (const m of now.men) {
       const old = q.men.find((x) => x.unit === m.unit && x.id === m.id)!;

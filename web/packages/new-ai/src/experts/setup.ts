@@ -69,7 +69,7 @@ function formations(look: Look): Option[] {
       for (const b of mine(look)) {
         if (taken.has(b.id) || isBig(b) || isAircraft(b) || !has(b, 'INFANTRY') || b.stats.move > 6 || b.stats.melee.length === 0) continue;
         const size = b.models.length * (has(b, 'MEGA ARMOUR') || has(b, 'TERMINATOR') ? 2 : 1);
-        if (size > room) continue;
+        if (size > room || look.rules.refusal({ ...clean(a), unit_ids: [b.id], player: seat }) !== null) continue;
         say(`ride ${b.name}`, { ...a, unit_ids: [b.id] }, 3 + b.stats.points / 200 + vary());
       }
     } else if (a.type === 'CONFIRM_FORMATIONS' || a.type === 'END_FORMATIONS') say('ready', a, 0);

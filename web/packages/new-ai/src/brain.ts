@@ -1,6 +1,6 @@
 // The brain (design section 2): asks the right expert for options, lets the judge pick, commits ONE step,
 // looks at what the dice did, and decides again. It only ever sees a redacted copy of the game.
-import type { EngineData } from '@w40k/engine/engine';
+import type { EngineData, EngineSettings } from '@w40k/engine/engine';
 import { Phase } from '@w40k/engine/state';
 import { timeoutAnswer } from '@w40k/net';
 import type { Decision } from '@w40k/net';
@@ -34,6 +34,8 @@ export interface BrainOptions {
   readonly seat: Seat;
   /** Seeds the AI's own choices, not the game's dice. */
   readonly seed?: number;
+  /** The game's rules settings, so that its own checks agree with the game's. */
+  readonly settings?: Partial<EngineSettings>;
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
@@ -76,7 +78,7 @@ export class Brain {
   /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it; `avoid`: actions (as JSON) the game has just refused. */
   next(live: State, decision: Decision | null = null, avoid: ReadonlySet<string> = new Set()): Step | null {
     const state = redact(live, this.seat);
-    this.rules ??= new Rules(this.o.data, state);
+    this.rules ??= new Rules(this.o.data, state, this.o.settings);
     this.rules.state = state;
     this.table ??= new Table(state.board as Dict);
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);

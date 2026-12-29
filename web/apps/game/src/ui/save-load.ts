@@ -13,6 +13,7 @@ import { computeExtendedStateHash, computeStateHash } from '@w40k/engine/state';
 import { SaveLoadDialog, idbSaveStore, saveLoadHotkey } from '@w40k/ui-kit/save-load';
 import type { CloudSaveStore, SaveRecord } from '@w40k/ui-kit/save-load';
 import type { HotkeyBinding } from '@w40k/ui-kit';
+import { isAiPlayer } from '../core/seats.ts';
 import type { GameConfig } from './play.ts';
 
 type Dict = { [key: string]: unknown };
@@ -79,7 +80,7 @@ export interface MountedSaveLoad {
 export function configOfSave(rec: SaveRecord, state: Dict): GameConfig {
   const w = (rec.metadata as Dict).web_game as Partial<GameConfig> | undefined;
   const gc = ((state.meta as Dict | undefined)?.game_config ?? {}) as Dict;
-  const vsAi = gc.player2_type === 'AI' || w?.mode === 'vs_ai';
+  const vsAi = isAiPlayer(gc, 2) || w?.mode === 'vs_ai';
   const seed = Number.isFinite(Number(w?.seed)) ? Math.trunc(Number(w?.seed)) : 0;
   return {
     mode: vsAi ? 'vs_ai' : 'hotseat',
@@ -87,6 +88,8 @@ export function configOfSave(rec: SaveRecord, state: Dict): GameConfig {
     seed,
     aiSeed: w?.aiSeed ?? seed + 1,
     inActionSeed: w?.inActionSeed ?? seed + 2,
+    ...(vsAi && w?.aiSeat === 1 ? { aiSeat: 1 as const } : {}),
+    ...(vsAi && w?.aiKinds !== undefined ? { aiKinds: w.aiKinds } : {}),
   };
 }
 

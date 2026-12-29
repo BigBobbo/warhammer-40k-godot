@@ -8,6 +8,7 @@ import type { ServerMessage } from '@w40k/net';
 import type { LogEntry } from '@w40k/ui-kit';
 import { AiTurnTracker, REPLAY_EMPTY_TEXT, buildTurnSummary, planLine, replayNext, replayPanelView, replayPrev } from '../core/ai-turns.ts';
 import type { AiTurn, TurnSummary } from '../core/ai-turns.ts';
+import { isAiPlayer } from '../core/seats.ts';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -30,7 +31,7 @@ export interface AiTurnsHost {
 }
 
 const gc = (state: Dict): Dict => ((state.meta as Dict | undefined)?.game_config ?? {}) as Dict;
-const isAiSeat = (state: Dict, p: number): boolean => String(gc(state)[`player${p}_type`] ?? 'HUMAN') === 'AI';
+const isAiSeat = (state: Dict, p: number): boolean => isAiPlayer(gc(state), p);
 
 export class AiTurnsView {
   readonly h: AiTurnsHost;

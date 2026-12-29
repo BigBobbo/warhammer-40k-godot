@@ -10,7 +10,7 @@ import { bestVolley, bodyGap, ENGAGED, hidden } from '../facts/threat.ts';
 import { asTarget, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
-import { enemies, outcomesOf, Prices, step } from './shared.ts';
+import { enemies, flag, outcomesOf, Prices, step } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
 
@@ -58,6 +58,7 @@ function aims(look: Look, b: Body): Aim[] {
   const targets = getEligibleTargets(b.id, rules.state as Dict, deps) as Dict;
   const byId = new Map<string, Weapon>();
   for (const c of b.stats.ranged) byId.set(c.weapon.id, c.weapon);
+  const running = flag(b, 'advanced') && !flag(b, 'effect_advance_and_shoot'); // 09.06: [ASSAULT] weapons only
   const out: Aim[] = [];
   for (const [tid, t] of Object.entries(targets)) {
     const d = look.world.bodies.get(tid);
@@ -65,7 +66,7 @@ function aims(look: Look, b: Body): Aim[] {
     const cover = hidden(d, look.world.table);
     for (const wid of (t.weapons_in_range ?? []) as string[]) {
       const weapon = byId.get(wid);
-      if (!weapon || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
+      if (!weapon || (running && !weapon.assault) || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
       // 10.06, 24.05: no [BLAST] at a unit any of ours is locked with, this one included
       if (weapon.blast > 0 && [...look.world.bodies.values()].some((f) => f.owner === b.owner && onTable(f) && bodyGap(f, d) <= ENGAGED)) continue;
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String);

@@ -35,6 +35,7 @@ on:
       - 'web/packages/board/**'
       - 'web/packages/ui-kit/**'
       - 'web/packages/net/**'
+      - 'web/packages/new-ai/**'
       - 'web/packages/tutorial/**'
       - 'web/packages/*/package.json'
       - 'web/packages/*/tsconfig.json'

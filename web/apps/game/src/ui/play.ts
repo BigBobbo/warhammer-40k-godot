@@ -11,7 +11,8 @@ import { KvRoomStore, LOST_ACTION_REASONS, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
-import { aiSeatsOf, humanSeatsOf, seatDisplayName } from '../core/seats.ts';
+import { aiSeatsOf, humanSeatsOf, isAiPlayer, newAiSeatsOf, seatDisplayName } from '../core/seats.ts';
+import type { AiKinds } from '../core/seats.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, OpponentDecidingView, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
@@ -62,6 +63,8 @@ export interface GameConfig {
   origin?: string;
   /** vs AI: the seat the AI plays (default 2; 1 puts the human on P2, e.g. a what-if branch whose side to move is P2). */
   aiSeat?: 1 | 2;
+  /** Which AI plays an AI seat: 'new' = @w40k/new-ai, absent = the game's own. */
+  aiKinds?: AiKinds;
   /** AI seats' plans (AIPlayer.set_player_plan per seat; watch mode). Stored with the game: a resume keeps them. */
   plans?: { [seat: number]: Dict };
   /** game_config.ai_speed (AIPlayer.AISpeedPreset: 0 Fast, 1 Normal, 2 Slow, 3 Step-by-step; default Normal). */
@@ -119,11 +122,14 @@ export interface PlayHooks {
 /** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; watch: both AI; core/seats.ts). */
 const humanSeats = (cfg: GameConfig): number[] => humanSeatsOf(cfg.mode, cfg.aiSeat);
 const aiSeats = (cfg: GameConfig): number[] => aiSeatsOf(cfg.mode, cfg.aiSeat);
+const newAiSeats = (cfg: GameConfig): number[] => newAiSeatsOf(cfg.mode, cfg.aiSeat, cfg.aiKinds);
+/** The seats the engine and the game's own AI treat as players: humans and the new AI. */
+const playerSeats = (cfg: GameConfig): number[] => [...humanSeats(cfg), ...newAiSeats(cfg)];
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string, settings: Settings): Promise<ContextFor> {
   // the player's own plans join the AI's search path (the worker gets the same ones: attachAi)
-  const ai = aiSeats(cfg).length > 0 ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
+  const ai = playerSeats(cfg).length < 2 && aiSeats(cfg).length > 0 ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
   return (config: Dict) => {
     const c = { ...cfg, ...config } as GameConfig;
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
@@ -131,7 +137,7 @@ async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roo
     const rng = { testModeSeed: String(c.seed), counter: 0 };
     // the rules-changing settings (auto_allocate_wounds, disable_vehicle_collision): the room's, and every AI replica's
     const engineSettings = engineSettingsOf(settings, c.mode);
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}), engineSettings }, humanSeats(c));
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}), engineSettings }, playerSeats(c));
     return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' }, settings: engineSettings });
   };
 }
@@ -268,13 +274,14 @@ export class PlayScreen {
     const aiSeed = this.cfg.aiSeed ?? this.cfg.seed + 1;
     for (const seat of aiSeats(this.cfg)) {
       const ai = new WorkerAiSeat({
+        ...(newAiSeats(this.cfg).includes(seat) ? { makeWorker: () => new Worker(new URL('./new-ai-worker.ts', import.meta.url), { type: 'module', name: `new-ai-seat-${seat}` }) } : {}),
         roomId: this.roomId,
         seat,
         token: `local-${seat}`,
         // vs AI's seat (P2, or P1 on a what-if branch) keeps vs AI's seed; watch mode's seat 1 gets its own
         aiSeed: this.cfg.mode !== 'watch' || seat === 2 ? aiSeed : aiSeed + 7919,
         inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
-        humanSeats: humanSeats(this.cfg),
+        humanSeats: playerSeats(this.cfg),
         started: this.local.started,
         ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
         // the room's lockstepContext has every seat's plan: the seat's replica must build the same context
@@ -563,7 +570,7 @@ export class PlayScreen {
       this.d.log(`roll-off offers: ${String(e)}`);
       return null;
     }
-    return rollOffStepForAi(phase, offered, aiSeats(this.cfg));
+    return rollOffStepForAi(phase, offered, aiSeats(this.cfg).filter((p) => !newAiSeats(this.cfg).includes(p))); // the new AI rolls for itself
   }
 
   private awake: { sync(): Promise<void> } | null = null;
@@ -969,7 +976,7 @@ export class PlayScreen {
     const game = this.d.root.querySelector('#game') as HTMLElement | null;
     const st = (this.local?.room.state ?? this.client()?.state) as Dict | undefined;
     const gc = ((st?.meta as Dict | undefined)?.game_config ?? {}) as Dict;
-    if (game === null || this.mounted === null || this.aiTurns !== null || ![1, 2].some((p) => gc[`player${p}_type`] === 'AI')) return;
+    if (game === null || this.mounted === null || this.aiTurns !== null || ![1, 2].some((p) => isAiPlayer(gc, p))) return;
     const mounted = this.mounted;
     const view = new AiTurnsView({
       root: game,

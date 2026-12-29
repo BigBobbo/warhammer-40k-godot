@@ -63,6 +63,7 @@
     "@w40k/board": "*",
     "@w40k/engine": "*",
     "@w40k/net": "*",
+    "@w40k/new-ai": "*",
     "@w40k/sim": "*",
     "@w40k/tutorial": "*",
     "@w40k/ui-kit": "*"

@@ -9,7 +9,7 @@ import { bodyGap, brawl, ENGAGED } from '../facts/threat.ts';
 import { centre, hurt, isAircraft, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
-import { enemies, Prices, step } from './shared.ts';
+import { enemies, flag, Prices, step } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option, Outcome } from './types.ts';
 
@@ -149,12 +149,12 @@ function heroic(look: Look, d: Decision): Option[] {
     const id = typeof u === 'string' ? u : String(u.unit_id);
     const b = look.world.bodies.get(id);
     if (!b) continue;
-    for (const e of enemies(look)) {
-      const g = bodyGap(b, e) / PX;
-      if (isAircraft(e) || g > 7 || g <= 2) continue;
-      const gain = value(look, fought(look, b, shifted(b, beside(b, e)), [e])) - prices.now;
-      out.push(step(look, NAME, `Heroic Intervention: ${b.name}`, [say('USE_HEROIC_INTERVENTION', { unit_id: id })], look.world, gain * twoD6(g - 1) * 0.85 - prices.command()));
-    }
+    // "Leap to Defend": only a unit that charged this turn may be the target, and the game takes the nearest
+    const e = enemies(look).filter((x) => flag(x, 'charged_this_turn')).sort((x, y) => bodyGap(b, x) - bodyGap(b, y))[0];
+    const g = e ? bodyGap(b, e) / PX : 99;
+    if (!e || isAircraft(e) || g > 7 || g <= 2) continue;
+    const gain = value(look, fought(look, b, shifted(b, beside(b, e)), [e])) - prices.now;
+    out.push(step(look, NAME, `Heroic Intervention: ${b.name}`, [say('USE_HEROIC_INTERVENTION', { unit_id: id, mode: 'leap_to_defend' })], look.world, gain * twoD6(g - 1) * 0.85 - prices.command()));
   }
   return out;
 }

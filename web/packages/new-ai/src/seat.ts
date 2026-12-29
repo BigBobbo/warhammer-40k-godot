@@ -5,16 +5,16 @@ import type { State } from '@w40k/engine/core';
 import type { Brain, Step } from './brain.ts';
 import type { Dict } from './position.ts';
 
-/** The table as a seat sees it: the room itself in tests, the network client in the web game. */
+/** The table as a seat sees it: the room itself in tests, the network client in the web game (null: the reply comes later, tell it to heard()). */
 export interface Host {
   state(): State;
   /** Whose go it is (0: nobody). */
   waitingOn(): number;
   /** Open questions for this seat. */
   questions(): readonly Decision[];
-  send(action: Dict): Reply;
+  send(action: Dict): Reply | null;
   /** Answers an open question (the action may belong to the other player's turn). */
-  answer(question: Decision, action: Dict): Reply;
+  answer(question: Decision, action: Dict): Reply | null;
 }
 
 export interface Reply { ok: boolean; reason?: string }
@@ -48,12 +48,15 @@ export class NewAiSeat {
     this.stats.actions++;
     this.stats.last = JSON.stringify(action);
     const r = mine && mine.responses.length > 0 ? host.answer(mine, action) : host.send(action);
-    if (r.ok) this.avoid.clear();
-    else {
-      this.avoid.add(JSON.stringify(action));
-      this.stats.refused.push(`${String(action.type)}: ${r.reason ?? ''}`);
-      this.plan = [];
-    }
+    if (r) this.heard(r);
     return true;
+  }
+
+  /** The game's reply to the last action sent. */
+  heard(r: Reply): void {
+    if (r.ok) { this.avoid.clear(); return; }
+    this.avoid.add(this.stats.last);
+    this.stats.refused.push(`${String((JSON.parse(this.stats.last) as Dict).type)}: ${r.reason ?? ''}`);
+    this.plan = [];
   }
 }

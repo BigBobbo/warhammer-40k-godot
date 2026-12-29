@@ -9,6 +9,7 @@ import { armyList, armyText } from './data.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig, PlayDeps } from './play.ts';
 import { randomToken } from '../core/lobby.ts';
+import type { AiKinds } from '../core/seats.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -37,6 +38,8 @@ export interface WatchSetup {
   gameConfig?: Dict;
   /** AI plans per seat (an AiPlan dict, as AIPlayer.set_player_plan takes it). */
   plans?: { 1?: Dict; 2?: Dict };
+  /** Which AI plays each seat ('new' = @w40k/new-ai; absent = the game's own). */
+  aiKinds?: AiKinds;
   /** The AI speed preset (0 Fast, 1 Normal (default), 2 Slow, 3 Step-by-step: game_config.ai_speed). */
   aiSpeed?: number;
   /** A custom delay, ms each AI waits after an action, instead of the preset's (Normal: 200). */
@@ -79,8 +82,9 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     seed,
     gameId: `watch-${Date.now()}`,
     createdAt: Date.now(),
-    playerTypes: { 1: 'AI', 2: 'AI' },
+    playerTypes: { 1: s.aiKinds?.[1] === 'new' ? 'HUMAN' : 'AI', 2: s.aiKinds?.[2] === 'new' ? 'HUMAN' : 'AI' },
   });
+  for (const p of [1, 2] as const) if (s.aiKinds?.[p] === 'new') (state.meta as { game_config: Dict }).game_config[`player${p}_ai`] = 'new';
   if (s.gameConfig !== undefined) {
     const meta = ((state as Dict).meta ??= {}) as Dict;
     meta.game_config = { ...((meta.game_config ?? {}) as Dict), ...s.gameConfig };
@@ -95,6 +99,7 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     aiSeed: s.aiSeed ?? seed + 1,
     inActionSeed: s.inActionSeed ?? seed + 2,
     ...(Object.keys(plans).length > 0 ? { plans } : {}),
+    ...(s.aiKinds !== undefined ? { aiKinds: s.aiKinds } : {}),
     ...(s.aiSpeed !== undefined ? { aiSpeed: s.aiSpeed } : {}),
     ...(s.speedMs !== undefined ? { watchDelayMs: s.speedMs } : {}),
     ...(s.paused === true ? { watchPaused: true } : {}),

@@ -1,7 +1,7 @@
 export { Brain, createBrain } from './brain.ts';
 export type { BrainOptions, Step } from './brain.ts';
 export { NewAiSeat } from './seat.ts';
-export type { Host, SeatStats } from './seat.ts';
+export type { Host, Reply, SeatStats } from './seat.ts';
 export { FIRST_TEAM } from './experts/index.ts';
 export type { Expert, ExpertTeam, Look, Option, Outcome } from './experts/index.ts';
 export { createJudge, WEIGHTS } from './judge/index.ts';
