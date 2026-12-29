@@ -112,6 +112,12 @@ function atLeast(p: readonly number[], min: number): number {
   return ways.slice(min).reduce((s, x) => s + x, 0);
 }
 
+/** Chance that a count expected to be about `c` lies between `min` and `max`. */
+function between(c: number, min: number, max: number): number {
+  const low = Math.floor(c);
+  return (low >= min && low <= max ? 1 - (c - low) : 0) + (low + 1 >= min && low + 1 <= max ? c - low : 0);
+}
+
 /** How often a unit in place takes the card's action and completes it, rather than shooting or being driven off. */
 const ACTS = 0.6;
 
@@ -187,6 +193,72 @@ function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly
         break;
       case 'destroyed_from_objective':
         break; // the same points as destroyed_started_on_objective, one or the other
+      case 'triangulated_count':
+      case 'consecrated_count': {
+        const marks = (w.progress[seat][rule.type === 'triangulated_count' ? 'triangulated' : 'consecrated'] ?? []) as string[];
+        const open = atLeast(hold.filter((_x, i) => w.table.objectives[i].home === 0 && !marks.includes(w.table.objectives[i].id)), 1);
+        const more = rule.type === 'triangulated_count' ? ACTS * open : killChance * ACTS;
+        ahead.forEach((j) => { vp += Number(rule.vp) * between(marks.length + more * (mine ? j : j + 1), Number(rule.count_min ?? 1), Number(rule.count_max ?? 9)) * fade(j); });
+        break;
+      }
+      case 'consecrated_enemy_home': {
+        const i = w.table.objectives.findIndex((o) => o.home === other(seat));
+        const done = i >= 0 && ((w.progress[seat].consecrated ?? []) as string[]).includes(w.table.objectives[i].id);
+        vp += Number(rule.vp) * (done ? 1 : i >= 0 ? hold[i] * killChance * k.fade ** Math.max(0, LAST - w.round) : 0);
+        break;
+      }
+      case 'decoyed_score':
+      case 'decoyed_total_eog': {
+        const marks = (w.progress[seat].decoyed ?? []) as string[];
+        const open = w.table.objectives.reduce((s, o, i) => s + (o.home === seat || marks.includes(o.id) ? 0 : hold[i]), 0) * ACTS;
+        const at = (j: number): number => marks.length * 0.85 ** j + Math.min(open * (mine ? j : j + 1), 4 - Math.min(4, marks.length));
+        if (rule.type === 'decoyed_total_eog') vp += Number(rule.vp) * between(at(Math.max(0, turns - 1)), Number(rule.min ?? 4), 9);
+        else for (const j of ahead) vp += Math.min(15, (Number(rule.vp_per) + 1) * at(j)) * fade(j);
+        break;
+      }
+      case 'central_operation_markers': {
+        const centrals = w.table.objectives.flatMap((o, i) => (o.central ? [i] : []));
+        const later = 1 - centrals.reduce((none, i) => none * (1 - hold[i]), 1);
+        const markers = Number(w.progress[seat].operation_markers ?? 0);
+        for (const j of ahead) vp += (Number(rule.vp) + Number(rule.vp_per_marker ?? 1) * (markers + ACTS * later * (mine ? j : j + 1))) * (mine && j === 0 ? (centrals.some((i) => now[i] === seat) ? 1 : 0) : later) * fade(j);
+        break;
+      }
+      case 'sensor_sweep_vp': {
+        const central = 1 - w.table.objectives.reduce((none, o, i) => none * (o.central ? 1 - hold[i] : 1), 1);
+        for (const j of ahead) if (!(mine && j === 0) && w.markers.length - j > 1) vp += Number(rule.vp) * ACTS * central * fade(j);
+        break;
+      }
+      case 'relic_final_marker': {
+        // the last marker: nobody knows yet where, but the side that holds more of the table is more likely to stand there
+        const share = count({ exclude_home: false }, hold) / Math.max(1, w.table.objectives.length);
+        if (rule.when === 'eog') vp += Number(rule.vp) * share * (w.markers.length - 1 < turns * 2 ? 0.6 : 0.2);
+        else for (const j of ahead) if (w.markers.length - 1 <= j * 2) vp += Number(rule.vp) * share * 0.6 * fade(j);
+        break;
+      }
+      case 'trapped_score': {
+        // 5VP for an objective's area, once each
+        let left = Math.max(0, count({ exclude_home: true }, hold) - ((w.progress[seat].trapped ?? []) as string[]).length * 0.7) * ACTS;
+        for (const j of ahead) if (!(mine && j === 0)) { vp += Math.min(15, (Number(rule.vp_per) + Number(rule.objective_bonus ?? 3)) * left) * fade(j); left *= 1 - ACTS; }
+        break;
+      }
+      case 'destroyed_in_terrain_area': {
+        const trapped = rule.trapped_only ? Math.min(0.8, ((w.progress[seat].trapped ?? []) as string[]).length * 0.2) : 0.7;
+        for (const j of ahead) if (!(mine && j === 0)) vp += Number(rule.vp) * killChance * trapped * fade(j);
+        break;
+      }
+      case 'condemned_left':
+        for (const j of ahead) vp += Number(rule.vp) * killChance * 0.8 * fade(j);
+        break;
+      case 'destroyed_per_unit':
+        for (const j of ahead) vp += Number(rule.vp_per) * (mine && j === 0 ? w.kills[seat] : killChance * 1.3 * fade(j));
+        break;
+      case 'hold_central_plus_expansion': {
+        const any = (f: (o: Objective) => boolean, p: readonly number[]): number => 1 - w.table.objectives.reduce((none, o, i) => none * (f(o) ? 1 - p[i] : 1), 1);
+        const both = (p: readonly number[]): number => any((o) => o.central, p) * any((o) => o.noMansLand && !o.central, p);
+        const real = both(now.map((c) => (c === seat ? 1 : 0)));
+        for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? real : both(hold) * fade(j));
+        break;
+      }
       default:
         for (const j of ahead) vp += 2 * count({ exclude_home: false }, hold) * fade(j) * 0.4;
     }

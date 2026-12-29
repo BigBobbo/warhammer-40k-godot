@@ -189,6 +189,10 @@ function validate(_ctx: EngineContext, state: State, action: Action): Validation
     case 'RESOLVE_CARD_ACTION':
       if (!s._awaiting_card_action) errors.push('No card action choice is pending');
       else if (!Array.isArray(action.targets)) errors.push('RESOLVE_CARD_ACTION requires a targets array');
+      else {
+        const problem = pri.cardActionProblem(state, currentPlayer(state), action.targets);
+        if (problem !== '') errors.push(problem);
+      }
       break;
     case 'SKIP_CARD_ACTION':
       if (!s._awaiting_card_action) errors.push('No card action choice is pending');

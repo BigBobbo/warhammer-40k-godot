@@ -36,7 +36,7 @@ import {
   vanguardAreaHeld11e,
 } from './helpers.ts';
 import type { MmRead } from './helpers.ts';
-import { objectivesInRange, surveilPays } from './published.ts';
+import { holdsCentralAndExpansion, killsThisTurnPublished, objectivesInRange, publishedMissions, surveilPays, trappedObjective } from './published.ts';
 import type { MmWork } from './state.ts';
 
 /** `rule.get(key, dflt)` returning Godot's stored value (ints stay ints). */
@@ -139,6 +139,8 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
   },
   killed_more_than_opponent_last_turn(v, player, rule, battleRound) {
     const myKills = killsThisTurn(v.state, player);
+    // GODOT DEFECT MISSION-CARDS fixed: "than friendly units were destroyed in the previous turn"
+    if (killsThisTurnPublished(v.state, player) !== null) return vpIf(rule, myKills > gdIntOf(get(pstOf(v, player), 'lost_last_turn', 0)));
     const oppRound = isLastTurnOfRound(v.state, player) ? battleRound : battleRound - 1;
     const oppKills = gdIntOf(get(dictOf(get(v.d.kills_per_round, String(oppRound), {})), String(3 - player), 0));
     return vpIf(rule, myKills > oppKills);
@@ -210,14 +212,15 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
   decoyed_score(v, player, rule) {
     let total = 0;
     const st = pstOf(v, player);
-    for (const objId of arrOf(get(st, 'decoyed_ever', get(st, 'decoyed', [])))) {
+    // GODOT DEFECT MISSION-CARDS fixed: the objectives that are decoyed, not every one that ever was
+    for (const objId of arrOf(publishedMissions(v.state) ? get(st, 'decoyed', []) : get(st, 'decoyed_ever', get(st, 'decoyed', [])))) {
       total += gdIntOf(rv(rule, 'vp_per', 2));
       if (objectiveInEnemyTerritory11e(v.state, str(objId), player)) total += gdIntOf(rv(rule, 'enemy_territory_bonus', 2));
     }
     return total;
   },
   decoyed_total_eog(v, player, rule) {
-    const ever = arrOf(get(pstOf(v, player), 'decoyed_ever', [])).length;
+    const ever = arrOf(get(pstOf(v, player), publishedMissions(v.state) ? 'decoyed' : 'decoyed_ever', [])).length; // GODOT DEFECT MISSION-CARDS
     return vpIf(rule, ever >= gdIntOf(rv(rule, 'min', 4)));
   },
   no_enemy_markers(v, player, rule) {
@@ -243,7 +246,8 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
     let total = 0;
     for (const fid of arrOf(get(st, 'trapped_this_turn', get(st, 'trapped', [])))) {
       total += gdIntOf(rv(rule, 'vp_per', 2));
-      if (terrainContainsObjective11e(v.state, str(fid))) total += gdIntOf(rv(rule, 'objective_bonus', 3));
+      const objective = publishedMissions(v.state) ? trappedObjective(v.state, str(fid)) : null; // GODOT DEFECT MISSION-CARDS fixed: joined bases are one area
+      if (objective ?? terrainContainsObjective11e(v.state, str(fid))) total += gdIntOf(rv(rule, 'objective_bonus', 3));
     }
     return total;
   },
@@ -257,6 +261,9 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
     return vpIf(rule, !enemyWhollyInMyDz11e(v.state, player));
   },
   // GODOT DEFECT MISSION-CARDS fixed: the published cards' own rules (./published.ts)
+  hold_central_plus_expansion(v, player, rule) {
+    return vpIf(rule, holdsCentralAndExpansion(v, player));
+  },
   asset_secured(v, player, rule) {
     return vpIf(rule, truthy(get(pstOf(v, player), 'asset_secured_this_turn', false)));
   },

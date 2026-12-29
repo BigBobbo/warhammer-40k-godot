@@ -25,7 +25,7 @@ import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { arrOf, dictOf, gdIntOf, get, isAlive, isDict, polygonPx, posPx, stateTerrainPieces } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { boardTerritoryPx, deploymentZonePolygonPx, isUnitWhollyInZone } from '../zones.ts';
-import { startedOnObjective } from './published.ts';
+import { condemnable, destroyedUnitIds, killsThisTurnPublished, publishedMissions, startedInArea, startedOnObjective } from './published.ts';
 import type { MmDump } from './state.ts';
 
 /** What the read helpers need: the state and the (working or live) manager dump. */
@@ -228,6 +228,7 @@ export function unitWithinOfAnyObjective11e(state: State, unitId: string): boole
 
 /** MissionManager._condemn_eligible_units_11e: enemy units on the battlefield in range of an objective. */
 export function condemnEligibleUnits11e(state: State, player: number): string[] {
+  if (publishedMissions(state)) return condemnable(state, player).ids; // GODOT DEFECT MISSION-CARDS fixed: Punishment as printed
   const opponent = 3 - player;
   const out: string[] = [];
   const units = unitsOf(state);
@@ -526,6 +527,8 @@ export function findKey(d: { [k: string]: unknown }, value: unknown): string | n
 
 /** MissionManager._destroyed_enemy_units_this_turn_11e: units in the active player's turn-start snapshot owned by the enemy, now wiped. */
 export function destroyedEnemyUnitsThisTurn11e(v: MmRead, player: number): string[] {
+  // GODOT DEFECT MISSION-CARDS fixed: an Attached unit is destroyed with its last model (19.02)
+  if (killsThisTurnPublished(v.state, player) !== null) return destroyedUnitIds(v.state, 3 - player);
   const out: string[] = [];
   const snapshot = dictOf(get(v.d.alive_at_turn_start_11e, str(activePlayer(v.state)), {}));
   const units = unitsOf(v.state);
@@ -572,6 +575,8 @@ export function destroyedEnemyNearAnyObjective11e(v: MmRead, player: number): bo
 /** MissionManager._destroyed_enemy_in_terrain_11e(player, trapped_only). */
 export function destroyedEnemyInTerrain11e(v: MmRead, player: number, trappedOnly: boolean): boolean {
   const trapped = trappedOnly ? arrOf(get(dictOf(get(v.d.primary_state_11e, str(player), {})), 'trapped', [])) : [];
+  const noted = startedInArea(v, player, destroyedEnemyUnitsThisTurn11e(v, player), trappedOnly);
+  if (noted !== null) return noted; // GODOT DEFECT MISSION-CARDS fixed: where it started the turn, not where it died
   const units = unitsOf(v.state);
   const areas = officialAreas(v.state)?.filter((a) => !trappedOnly || trapped.includes(a.id));
   for (const unitId of destroyedEnemyUnitsThisTurn11e(v, player)) {
@@ -647,7 +652,8 @@ export function relicEligibleFeatures11e(state: State, diPlayer: number): string
 
 /** MissionManager._kills_this_turn_11e (missions/kills.ts). */
 export function killsThisTurn(state: State, player: number): number {
-  return killsThisTurn11e(state, player);
+  // GODOT DEFECT MISSION-CARDS fixed: this turn's, where Godot counts the whole battle round's
+  return killsThisTurnPublished(state, player) ?? killsThisTurn11e(state, player);
 }
 
 /** MissionManager._get_objective_by_id. */

@@ -50,7 +50,7 @@ import {
   unitTerrainAreaInEnemyTerritory11e,
   unitsOf,
 } from './helpers.ts';
-import { actionCompletes, actionTargets, actionVp, applyActionEffect, noteActionStarted, publishedActionDefinitions, publishedMissions } from './published.ts';
+import { actionCompletes, actionTargets, actionVp, actionVpLater, applyActionEffect, noteActionStarted, publishedActionDefinitions, publishedMissions } from './published.ts';
 import type { ActionTarget } from './published.ts';
 import { refreshCardActionVisuals11e } from './lifecycle.ts';
 import { ACTION_USE_COUNTS_KEY, withMm } from './state.ts';
@@ -303,7 +303,8 @@ export interface StartableAction {
   name: unknown;
   description: unknown;
   /** Games with the published cards: what the unit may name, the VP it earns and whether it would complete as things stand. */
-  targets?: (ActionTarget & { vp_value: number; on_track: boolean })[];
+  /** vp_later: what it goes on earning in each later turn. */
+  targets?: (ActionTarget & { vp_value: number; vp_later: number; on_track: boolean })[];
 }
 
 /** ActionsManager.get_startable_actions(unit_id, board, player = -1, turn = -1). */
@@ -336,7 +337,7 @@ export function getStartableActions(
     if (publishedMissions(board) && get<unknown>(def, 'mission_check', '') !== '') {
       const check = str(def.mission_check);
       const owner = gdIntOf(get(unit, 'owner', player));
-      entry.targets = actionTargets(ctx, board, check, unitId, owner).map((t) => ({ ...t, vp_value: actionVp(board, check, unitId, owner, t.id), on_track: actionCompletes(ctx, board, check, unitId, owner, t.id) }));
+      entry.targets = actionTargets(ctx, board, check, unitId, owner).map((t) => ({ ...t, vp_value: actionVp(board, check, unitId, owner, t.id), vp_later: actionVpLater(board, check, unitId, owner, t.id), on_track: actionCompletes(ctx, board, check, unitId, owner, t.id) }));
     }
     out.push(entry);
   }

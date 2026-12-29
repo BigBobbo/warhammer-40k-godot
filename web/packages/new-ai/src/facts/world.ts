@@ -2,6 +2,7 @@
 // what they can do. Bodies and worlds are never changed; an imagined move makes a new one, so the
 // judge can compare "after this" with "after that" quickly.
 import { getUnitMeleeWeapons, getUnitWeapons, getWeaponProfile } from '@w40k/engine/weapons';
+import { killsThisTurn } from '@w40k/engine/missions/primary';
 import { UnitStatus } from '@w40k/engine/state';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { weaponFrom } from './attack.ts';
@@ -80,6 +81,8 @@ export interface World {
   readonly heldAtStart: Readonly<Record<Seat, readonly string[]>>;
   /** What each seat's primary mission has on the table: markers placed, actions done this turn (open to both players). */
   readonly progress: Readonly<Record<Seat, Dict>>;
+  /** The terrain areas that hold an operation marker (Locate and Deny, Extract Relic). */
+  readonly markers: readonly string[];
 }
 
 const n = (v: unknown, d = 0): number => { const x = Number(v); return Number.isFinite(x) ? x : d; };
@@ -206,11 +209,12 @@ export function readWorld(ctx: EngineContext, state: State, table: Table, before
     bodies,
     vp: both((s) => n(p[String(s)]?.vp)),
     cp: both((s) => n(p[String(s)]?.cp)),
-    kills: both((s) => n(mm.kills_this_round?.[String(s)])),
+    kills: both((s) => killsThisTurn(state, s)),
     primary: both((s) => (mm.player_primary_missions?.[String(s)]?.rules ?? []) as Dict[]),
     cards: both((s) => (sm.player_state?.[String(s)]?.active ?? []) as Dict[]),
     heldAtStart: both((s) => ((mm.control_at_turn_start?.[String(s)] ?? []) as unknown[]).map(String)),
     progress: both((s) => (mm.primary_state_11e?.[String(s)] ?? {}) as Dict),
+    markers: ((mm.relic_markers_11e ?? []) as unknown[]).map(String),
   };
 }
 

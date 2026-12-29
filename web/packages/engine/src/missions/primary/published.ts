@@ -10,6 +10,17 @@
 //   Sabotage                only the Sabotage action, paid per unit; the unit must control its objective
 //   Vanguard Operation      only the Vanguard Operation action
 //   Gather Intel            only the Extract Intelligence action, on any objective but your own home
+//   Triangulation           only the Triangulate action (from round 2), never by merely controlling an objective
+//   Smoke and Mirrors       only the Decoy action; objectives count while they are decoyed, also at the end of the battle
+//   Vital Link              only the Maintain Control action places an operation marker
+//   Extract Relic, Locate and Deny   only the Sensor Sweep action removes a marker, which its player picks
+//   Death Trap              the Booby Trap action, at once; a kill pays for where the destroyed unit started the turn
+//   Consecrate              the units that destroyed a unit consecrate what they are within range of; no control needed
+//   Delaying Action         a central and an expansion objective; no home objective counts, the opponent's included
+//   Punishment              units that destroyed a friendly unit last turn may be condemned; one at least
+//
+// "Destroyed this turn" is this turn's, not this battle round's, and an Attached unit is destroyed once, with its last
+// model (19.02): every card that counts destroyed units reads it from destroyedRoots below.
 
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
@@ -24,19 +35,24 @@ import { Phase } from '../../state/schema.ts';
 import { areaInTerritory, areaObjective, officialAreas, unitsWithinArea, unitWithinArea } from '../areas.ts';
 import { modelInRangeOfHosts, objectiveHostAreas11e, objectivePosPx } from '../objectiveRange.ts';
 import { unitOcInRange } from '../oc.ts';
-import { objectiveById, stateObjectives } from '../objectives.ts';
+import { objectiveById, objectiveIdsByDesignation, stateObjectives } from '../objectives.ts';
 import { MM } from '../state.ts';
-import { arrOf, dictOf, gdIntOf, get, isAlive, stateTerrainPieces, truthy } from '../util.ts';
+import { arrOf, dictOf, gdIntOf, get, hasAliveModel, isAlive, posPx, stateTerrainPieces, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
 import {
   activePlayer,
   battleRound,
+  boobyTrapCandidates11e,
+  centralObjectiveIds11e,
   controllerOf,
   eqInt,
+  featurePoly,
+  homeObjectiveId11e,
   isHomeObjective11e,
   mmView,
   objectiveInEnemyTerritory11e,
   playerModelInTerrain11e,
+  terrainContainsObjective11e,
   terrainFeatures,
   unitOnBattlefield11e,
   unitsOf,
@@ -64,6 +80,7 @@ const PUBLISHED: { readonly [id: string]: { readonly rules: (old: Dict[]) => Dic
   sabotage: { rules: (old) => [{ when: 'eot', type: 'sabotage_per_unit', vp_per: 3, enemy_territory_bonus: 2 }, ...old.slice(1)] },
   vanguard_operation: { rules: (old) => [{ when: 'eot', type: 'vanguard_completed', vp: 4 }, ...old.slice(1)] },
   gather_intel: { rules: (old) => old.map((r) => (r.type === 'intel_tokens_placed' ? { ...r, type: 'intel_completed' } : r)) },
+  delaying_action: { rules: (old) => old.map((r) => (r.type === 'hold_central_plus_nml' ? { ...r, type: 'hold_central_plus_expansion' } : r.type === 'hold_min' ? { ...r, zone: 'nml' } : r)) },
 };
 
 /** The card as published (the generated card itself for the ones Godot scores right). */
@@ -135,12 +152,35 @@ export function publishedActionDefinitions(cardId: string, pk: string): Dict[] {
       return [{ ...base, id: `mission_secure_asset_p${pk}`, name: 'Secure Asset', use_limit: 'once_per_turn', completes: 'end_of_turn', effect: 'mission:secure_asset', mission_check: 'secure_asset', description: 'Secure the asset at the objective this unit is within range of (not your home). Completes at the end of your turn if this unit controls it: 4 VP. Once per turn.' }];
     case 'surveil_the_foe':
       return [{ ...base, id: `mission_surveil_p${pk}`, name: 'Surveil the Foe', use_limit: '', completes: 'immediately', effect: 'mission:surveil', mission_check: 'surveil', description: 'Surveil one enemy unit within 18" that this unit can see. Completes at once: 4 VP at the end of your turn, unless every unit you surveilled is within range of an objective with an operation marker.' }];
+    case 'triangulation':
+      return [{ ...base, id: `mission_triangulate_p${pk}`, name: 'Triangulate', use_limit: 'once_per_turn', completes: 'end_of_turn', effect: 'mission:triangulate', mission_check: 'triangulate', description: 'Triangulate the objective this unit is within range of (from Round 2; not your home). Completes at the end of your turn if this unit controls it. Your triangulated objectives score at the end of each of your turns: 3 VP for one, 6 for two, 10 for three or more. Once per turn.' }];
+    case 'smoke_and_mirrors':
+      return [{ ...base, id: `mission_decoy_p${pk}`, name: 'Decoy', use_limit: '', completes: 'end_of_turn', effect: 'mission:decoy', mission_check: 'decoy', description: "Decoy the objective this unit is within range of (not your home, and none that is decoyed). Completes at the end of your turn if this unit controls it. Every decoyed objective scores 2 VP at the end of each of your turns, +2 VP in the opponent's territory. Each unit needs its own objective." }];
+    case 'vital_link':
+      return [{ ...base, id: `mission_maintain_control_p${pk}`, name: 'Maintain Control', use_limit: 'once_per_turn', completes: 'end_of_turn', effect: 'mission:maintain_control', mission_check: 'maintain_control', description: 'Place one of your operation markers at the central objective this unit is within range of. Completes at the end of your turn if this unit controls it: +1 VP at the end of each of your turns while you control that objective. Once per turn.' }];
+    case 'extract_relic':
+    case 'locate_and_deny':
+      return [{ ...base, id: `mission_sensor_sweep_p${pk}`, name: 'Sensor Sweep', use_limit: 'once_per_turn', completes: 'end_of_turn', effect: 'mission:sensor_sweep', mission_check: 'sensor_sweep', description: `Sweep from the central objective this unit is within range of. Completes at the end of your turn if this unit controls it: remove one operation marker of your choice${cardId === 'extract_relic' ? ' and score 4 VP' : ''}. Once per turn, and not while only one marker is left.` }];
+    case 'death_trap':
+      return [{ ...base, id: `mission_booby_trap_p${pk}`, name: 'Booby Trap', use_limit: '', completes: 'immediately', effect: 'mission:booby_trap', mission_check: 'booby_trap', description: 'Trap the terrain area this unit is within: one with an objective (not your home), or any that is not within your deployment zone. Completes at once: 2 VP at the end of this turn, 5 VP if the area is an objective. Each area can be trapped once.' }];
     default:
       return [];
   }
 }
 
-const VP: { readonly [check: string]: number } = { sabotage: 3, vanguard: 4, gather_intel: 7, secure_asset: 4, surveil: 4 };
+const VP: { readonly [check: string]: number } = { sabotage: 3, vanguard: 4, gather_intel: 7, secure_asset: 4, surveil: 4, decoy: 2, maintain_control: 1 };
+
+/** The actions that complete at the end of the turn "if your unit controls that objective". */
+const NEEDS_CONTROL: readonly string[] = ['sabotage', 'secure_asset', 'gather_intel', 'triangulate', 'decoy', 'maintain_control', 'sensor_sweep'];
+
+const relicMarkers = (state: State): string[] => arrOf(mmView(state).d.relic_markers_11e).map(str);
+const cardIdOf = (state: State, player: number): string => str(get(dictOf(get(mmView(state).d.player_primary_missions, String(player), {})), 'id', ''));
+
+/** Death Trap: is the trapped area an objective? */
+export function trappedObjective(state: State, areaId: string): boolean | null {
+  const area = officialAreas(state)?.find((a) => a.id === areaId);
+  return area === undefined ? null : areaObjective(state, area) !== null;
+}
 
 /** What the unit may name for the action now; empty: it cannot start it. (01.04: any part of a model counts.) */
 export function actionTargets(ctx: EngineContext, state: State, check: string, unitId: string, player: number): ActionTarget[] {
@@ -155,6 +195,20 @@ export function actionTargets(ctx: EngineContext, state: State, check: string, u
       return objectives(() => true);
     case 'gather_intel':
       return battleRound(state) < 2 ? [] : objectives((id) => !taken.includes(id) && !arrOf(get(st, 'intel_tokens', [])).includes(id));
+    case 'triangulate':
+      return battleRound(state) < 2 ? [] : objectives((id) => !arrOf(get(st, 'triangulated', [])).includes(id));
+    case 'decoy':
+      return objectives((id) => !taken.includes(id) && !arrOf(get(st, 'decoyed', [])).includes(id));
+    case 'maintain_control':
+    case 'sensor_sweep': {
+      if (check === 'sensor_sweep' && relicMarkers(state).length <= 1) return [];
+      const centrals = centralObjectiveIds11e(state);
+      return objectivesInRange(state, unitId).filter((id) => centrals.includes(id)).map((id) => ({ id, label: objectiveLabel(id) }));
+    }
+    case 'booby_trap': {
+      const ids = groupIds(state, unitId);
+      return boobyTrapCandidates11e(mmView(state), player).filter((a) => a.units.some((u) => ids.includes(u))).map((a) => ({ id: a.id, label: a.label.replace(/ \(\d+ VP\)$/, '') }));
+    }
     case 'vanguard': {
       const areas = officialAreas(state);
       if (areas === null) {
@@ -190,11 +244,8 @@ export function actionTargets(ctx: EngineContext, state: State, check: string, u
 /** 16.01 COMPLETES: would the action the unit started on `target` complete if the turn ended now? */
 export function actionCompletes(ctx: EngineContext, state: State, check: string, unitId: string, player: number, target: string): boolean {
   if (!groupIds(state, unitId).some((id) => unitOnBattlefield11e(state, id))) return false;
+  if (NEEDS_CONTROL.includes(check)) return unitControlsObjective(ctx, state, unitId, player, target);
   switch (check) {
-    case 'sabotage':
-    case 'secure_asset':
-    case 'gather_intel':
-      return unitControlsObjective(ctx, state, unitId, player, target);
     case 'vanguard': {
       const area = officialAreas(state)?.find((a) => a.id === target);
       if (area !== undefined) return unitsWithinArea(state, 3 - player, area).length === 0;
@@ -208,15 +259,126 @@ export function actionCompletes(ctx: EngineContext, state: State, check: string,
 
 /** The VP the action earns if it completes, for whoever has to choose (the AIs, the button labels). 0: it adds nothing now. */
 export function actionVp(state: State, check: string, unitId: string, player: number, target: string): number {
-  if (check === 'surveil') return !surveilPays(state, player) && !shielded(state, target) ? VP.surveil : 0;
-  const bonus = check === 'sabotage' && objectivesInRange(state, unitId).some((id) => objectiveInEnemyTerritory11e(state, id, player)) ? 2 : 0;
-  return (VP[check] ?? 0) + bonus;
+  switch (check) {
+    case 'surveil':
+      return !surveilPays(state, player) && !shielded(state, target) ? VP.surveil : 0;
+    case 'triangulate': {
+      const n = arrOf(get(pstOf(state, player), 'triangulated', [])).length;
+      return tier(n + 1) - tier(n);
+    }
+    case 'decoy':
+      return VP.decoy + (objectiveInEnemyTerritory11e(state, target, player) ? 2 : 0);
+    case 'booby_trap':
+      return (trappedObjective(state, target) ?? terrainContainsObjective11e(state, target)) ? 5 : 2;
+    case 'sensor_sweep': {
+      const last = relicMarkers(state).length === 2 && relicMarkers(state).some((id) => markerStanding(state, id, player) === 2);
+      return (cardIdOf(state, player) === 'extract_relic' ? 4 : 0) + (last ? 4 : 0);
+    }
+    default: {
+      const bonus = check === 'sabotage' && objectivesInRange(state, unitId).some((id) => objectiveInEnemyTerritory11e(state, id, player)) ? 2 : 0;
+      return (VP[check] ?? 0) + bonus;
+    }
+  }
+}
+
+const tier = (n: number): number => (n >= 3 ? 10 : n === 2 ? 6 : n === 1 ? 3 : 0);
+
+/** What the action goes on earning in each later turn, on top of actionVp: its marker stays on the battlefield. */
+export function actionVpLater(state: State, check: string, unitId: string, player: number, target: string): number {
+  if (['triangulate', 'decoy', 'maintain_control'].includes(check)) return actionVp(state, check, unitId, player, target);
+  return check === 'sensor_sweep' && relicMarkers(state).length > 1 ? 1 : 0;
+}
+
+/** Who stands in the marker's terrain area: 2 only the player, -2 only the opponent, 0 nobody or both. */
+function markerStanding(state: State, markerId: string, player: number): number {
+  const feature = terrainFeatures(state).find((x) => get<unknown>(x, 'id', '') === markerId);
+  if (feature === undefined) return 0;
+  return (playerModelInTerrain11e(state, player, feature) ? 2 : 0) - (playerModelInTerrain11e(state, 3 - player, feature) ? 2 : 0);
+}
+
+/**
+ * Sensor Sweep: the operation markers from the one the player would rather lose first to the one worth keeping: the last
+ * marker pays whoever stands alone in its terrain area, so the opponent's areas go first, then the ones far from home.
+ */
+export function markersToSweep(state: State, player: number): string[] {
+  const at = (id: string): { x: number; y: number } | null => posPx(get(objectiveById(state, id), 'position', null));
+  const mine = at(homeObjectiveId11e(state, player));
+  const theirs = at(homeObjectiveId11e(state, 3 - player));
+  const keep = (id: string): number => {
+    const poly = featurePoly(terrainFeatures(state).find((x) => get<unknown>(x, 'id', '') === id) ?? {});
+    if (poly.length === 0 || mine === null || theirs === null) return markerStanding(state, id, player);
+    const c = { x: poly.reduce((s, p) => s + p.x, 0) / poly.length, y: poly.reduce((s, p) => s + p.y, 0) / poly.length };
+    const lead = Math.hypot(c.x - theirs.x, c.y - theirs.y) - Math.hypot(c.x - mine.x, c.y - mine.y);
+    return markerStanding(state, id, player) + lead / Math.max(1, Math.hypot(mine.x - theirs.x, mine.y - theirs.y));
+  };
+  return relicMarkers(state).map((id) => ({ id, k: keep(id) })).sort((a, b) => a.k - b.k || (a.id < b.id ? -1 : 1)).map((x) => x.id);
+}
+
+/** The player's unit that is performing the Sensor Sweep, if it would complete as things stand. */
+export function sweepingUnit(ctx: EngineContext | null, state: State, player: number): string {
+  if (ctx === null) return '';
+  const targets = dictOf(get(pstOf(state, player), 'action_targets', {}));
+  return Object.keys(targets).find((id) => str(get(dictOf(get(dictOf(get(unitsOf(state), id, {})), 'flags', {})), 'performing_action', '')) === `mission_sensor_sweep_p${player}`
+    && !truthy(get(dictOf(get(dictOf(unitsOf(state)[id]), 'flags', {})), 'battle_shocked', false)) && actionCompletes(ctx, state, 'sensor_sweep', id, player, str(targets[id]))) ?? '';
+}
+
+// ------------------------------------------------------------ Consecrate
+
+/** Each consecration unit and the objectives it may consecrate now: within range, not the home, not consecrated. */
+function consecrators(state: State, player: number, st: Dict): [string, string[]][] {
+  const done = arrOf(get(st, 'consecrated', []));
+  return arrOf(get(st, 'consecration_units', [])).map(str)
+    .map((id): [string, string[]] => [id, objectivesInRange(state, livingHead(state, id)).filter((o) => !isHomeObjective11e(state, o, player) && !done.includes(o))])
+    .filter(([, objs]) => objs.length > 0);
+}
+
+/** Which unit consecrates which of `wanted` (each unit one, 16.01-free): as many as there can be, the first ones first. */
+export function consecrationPlan(state: State, player: number, wanted: readonly string[] | null = null, st: Dict = pstOf(state, player)): Map<string, string> {
+  const who = consecrators(state, player, st);
+  const foeHome = homeObjectiveId11e(state, 3 - player);
+  const all = [...new Set(who.flatMap(([, objs]) => objs))].sort((a, b) => Number(b === foeHome) - Number(a === foeHome));
+  const by = new Map<string, string>();
+  const place = (obj: string, seen: Set<string>): boolean => {
+    for (const [unit, objs] of who) {
+      if (seen.has(unit) || !objs.includes(obj)) continue;
+      seen.add(unit);
+      const other = [...by].find(([, u]) => u === unit)?.[0];
+      if (other !== undefined && !place(other, seen)) continue;
+      by.set(obj, unit);
+      return true;
+    }
+    return false;
+  };
+  for (const obj of wanted ?? all) place(obj, new Set());
+  return by;
+}
+
+/** Every objective some consecration unit may consecrate now. */
+export function consecrationTargets(state: State, player: number, st: Dict = pstOf(state, player)): string[] {
+  return [...new Set(consecrators(state, player, st).flatMap(([, objs]) => objs))];
+}
+
+export function consecrate(w: MmWork, player: number, wanted: readonly string[] | null): string[] {
+  const st = w.pst(player);
+  const plan = consecrationPlan(w.state, player, wanted, st);
+  for (const [obj, unit] of plan) {
+    st.consecrated = [...arrOf(get(st, 'consecrated', [])), obj];
+    st.consecration_units = arrOf(get(st, 'consecration_units', [])).filter((id) => str(id) !== unit);
+    w.log(`11e Consecrated ${obj} by ${unit} (P${player})`);
+  }
+  return [...plan.keys()];
 }
 
 /** The unit started the action on `target`: remembered until the end of the turn. Surveil the Foe completes at once. */
 export function noteActionStarted(w: MmWork, check: string, unitId: string, player: number, target: string): void {
   const st = w.pst(player);
   st.action_targets = { ...dictOf(get(st, 'action_targets', {})), [unitId]: target };
+  if (check === 'booby_trap') {
+    st.trapped = [...arrOf(get(st, 'trapped', [])), target];
+    st.trapped_this_turn = [...arrOf(get(st, 'trapped_this_turn', [])), target];
+    w.log(`11e Booby Trapped ${target} by ${unitId} (P${player})`);
+    return;
+  }
   if (check !== 'surveil') return;
   st.surveilled_this_turn = [...arrOf(get(st, 'surveilled_this_turn', [])), target];
   w.log(`11e Surveil the Foe: ${unitId} surveilled ${target} (P${player})`);
@@ -241,6 +403,30 @@ export function applyActionEffect(w: MmWork, check: string, unitId: string, play
       st.intel_tokens = [...arrOf(get(st, 'intel_tokens', [])), target];
       st.intel_units_this_turn = gdIntOf(get(st, 'intel_units_this_turn', 0)) + 1;
       break;
+    case 'triangulate':
+      st.triangulated = [...arrOf(get(st, 'triangulated', [])), target];
+      break;
+    case 'decoy':
+      for (const key of ['decoyed', 'decoyed_this_turn']) st[key] = [...arrOf(get(st, key, [])), target];
+      break;
+    case 'maintain_control': {
+      st.operation_markers = gdIntOf(get(st, 'operation_markers', 0)) + 1;
+      const at = dictOf(get(st, 'operation_markers_at', {}));
+      st.operation_markers_at = { ...at, [target]: gdIntOf(get(at, target, 0)) + 1 };
+      break;
+    }
+    case 'sensor_sweep': {
+      const markers = arrOf(w.d.relic_markers_11e).map(str);
+      if (markers.length <= 1) return;
+      const chosen = str(get(st, 'sweep_marker', ''));
+      const gone = markers.includes(chosen) ? chosen : markersToSweep(w.state, player)[0];
+      w.d.relic_markers_11e = markers.filter((id) => id !== gone);
+      w.d.relic_setup_prompt_pending = false;
+      w.touch('relic_markers_11e', 'relic_setup_prompt_pending');
+      st.sensor_swept_this_turn = true;
+      w.log(`11e Sensor Sweep removed marker ${gone} (P${player}, ${markers.length - 1} left)`);
+      break;
+    }
     default:
       return;
   }
@@ -270,13 +456,29 @@ export function startTurn(w: MmWork, player: number): void {
     st.asset_secured_this_turn = false;
     st.saboteurs_this_turn = [];
     st.destroyed_from_objective_this_turn = false;
+    st.sweep_marker = '';
+    // the turn that just ended is "the previous turn" now
+    const turn = `${battleRound(w.state)}|${player}`;
+    if (get<unknown>(st, 'turn_noted', '') !== turn) {
+      st.turn_noted = turn;
+      st.lost_last_turn = destroyedRoots(w.state, gdIntOf(pk), st).length;
+      st.slayers_last_turn = arrOf(get(st, 'slayers_this_turn', []));
+      st.slayers_this_turn = [];
+    }
+    st.living_at_turn_start = [...new Set(Object.keys(unitsOf(w.state)).filter((id) => gdIntOf(get(unitsOf(w.state)[id], 'owner', 0)) === gdIntOf(pk) && hasAliveModel(dictOf(unitsOf(w.state)[id]))).map((id) => rootOf(w.state, id)))];
     const at: Dict = {};
+    const within: Dict = {};
+    const areas = gdIntOf(pk) === player && ['death_trap', 'search_and_scour'].includes(w.cardId(pk)) ? officialAreas(w.state) : null;
     for (const id of gdIntOf(pk) === player ? Object.keys(unitsOf(w.state)) : []) {
       if (gdIntOf(get(unitsOf(w.state)[id], 'owner', 0)) !== 3 - player || !unitOnBattlefield11e(w.state, id)) continue;
       const on = objectivesInRange(w.state, id);
       if (on.length > 0) at[id] = on;
+      const inside = (areas ?? []).filter((a) => unitWithinArea(dictOf(unitsOf(w.state)[id]), a)).map((a) => a.id);
+      if (inside.length > 0) within[id] = inside;
     }
     st.enemies_on_objectives_at_turn_start = at;
+    if (areas === null) delete st.enemies_in_areas_at_turn_start;
+    else st.enemies_in_areas_at_turn_start = within;
   }
   w.log(`11e turn start P${player} \u2014 units on objectives noted`);
 }
@@ -288,21 +490,93 @@ export function startedOnObjective(v: MmRead, player: number, destroyed: readonl
   return destroyed.some((id) => arrOf(get(at, id, [])).some((o) => objectives.includes(str(o))));
 }
 
+/** "started the turn within a terrain area", trapped by now if the card says so (null: a game without the note). */
+export function startedInArea(v: MmRead, player: number, destroyed: readonly string[], trappedOnly: boolean): boolean | null {
+  const st = dictOf(get(v.d.primary_state_11e, String(player), {}));
+  const at = get<unknown>(st, 'enemies_in_areas_at_turn_start', null);
+  if (at === null) return null;
+  return destroyed.some((id) => arrOf(get(at, id, [])).some((a) => !trappedOnly || arrOf(get(st, 'trapped', [])).includes(a)));
+}
+
+/** Delaying Action: "one or more central objectives and one or more expansion objectives". */
+export function holdsCentralAndExpansion(v: MmRead, player: number): boolean {
+  const held = (ids: readonly unknown[]): boolean => ids.some((id) => eqInt(controllerOf(v, str(id)), player));
+  return held(centralObjectiveIds11e(v.state)) && held(objectiveIdsByDesignation(v.state, 'expansion'));
+}
+
+// ------------------------------------------------------------ units destroyed (19.02: an Attached unit with its last model)
+
+/** The unit that stands for an Attached unit all battle long: its bodyguard, whether or not that still lives. */
+export function rootOf(state: State, unitId: string): string {
+  const units = unitsOf(state);
+  const back = str(get(dictOf(get(units, unitId, {})), 'attached_to', null) ?? '');
+  if (back !== '' && Object.hasOwn(units, back)) return back;
+  return Object.keys(units).find((id) => id !== unitId && arrOf(get(dictOf(get(dictOf(units[id]), 'attachment_data', {})), 'attached_characters', [])).includes(unitId)) ?? unitId;
+}
+
+/** The units of the Attached unit `root` stands for, dead or alive. */
+const members = (state: State, root: string): string[] => attachedUnitComponentIds(root, state).map(str);
+const living = (state: State, id: string): boolean => hasAliveModel(dictOf(get(unitsOf(state), id, {})));
+/** Who leads what is left of the unit (its bodyguard, else the first character alive). */
+const livingHead = (state: State, root: string): string => members(state, root).find((id) => living(state, id)) ?? root;
+
+/** The player's units destroyed since the turn began, one id for an Attached unit. */
+export function destroyedRoots(state: State, owner: number, st: Dict = pstOf(state, owner)): string[] {
+  return arrOf(get(st, 'living_at_turn_start', [])).map(str).filter((root) => !members(state, root).some((id) => living(state, id)));
+}
+
+/** The same units with everything that was attached to them. */
+export const destroyedUnitIds = (state: State, owner: number): string[] => destroyedRoots(state, owner).flatMap((root) => members(state, root));
+
+/** Enemy units destroyed this turn; null: a game without the note (Godot's round counter). */
+export function killsThisTurnPublished(state: State, player: number): number | null {
+  if (!publishedMissions(state) || get<unknown>(pstOf(state, 3 - player), 'living_at_turn_start', null) === null) return null;
+  return destroyedRoots(state, 3 - player).length;
+}
+
+// ------------------------------------------------------------ Punishment
+
+/** "on the battlefield and within range of objectives and/or that destroyed one or more friendly units in the previous turn". */
+export function condemnable(state: State, player: number): { ids: string[]; max: number } {
+  const units = unitsOf(state);
+  const there = Object.keys(units).filter((id) => gdIntOf(get(units[id], 'owner', 0)) === 3 - player && attachedUnitTargetId(id, state) === id && unitOnBattlefield11e(state, id));
+  const slayers = arrOf(get(pstOf(state, player), 'slayers_last_turn', [])).map(str);
+  const ids = there.filter((id) => slayers.includes(rootOf(state, id)) || objectivesInRange(state, id).length > 0);
+  // "If you cannot, select one enemy unit that is on the battlefield."
+  return ids.length > 0 ? { ids, max: 3 } : { ids: there, max: 1 };
+}
+
+/** The condemned unit was on the battlefield when the turn began and nothing of it is now. */
+export function condemnedGone(state: State, unitId: string, snapshot: Dict): boolean {
+  const ids = members(state, rootOf(state, unitId));
+  return ids.some((id) => Object.hasOwn(snapshot, id)) && !ids.some((id) => unitOnBattlefield11e(state, id));
+}
+
 // ------------------------------------------------------------ what happens during the turn
 
 const setPst = (player: number, key: string, value: unknown): Change => ({ op: 'set', path: `${MM}.primary_state_11e.${player}.${key}`, value });
 
 /**
- * Purge and Secure: "destroyed this turn by a friendly unit that was within range of one or more objectives". Called when
- * `unitId` is found destroyed by `destroyerId`, which stands where it made the attack.
+ * Called when `unitId` is found destroyed by `destroyerId`, which stands where it made the attack.
+ *  - Purge and Secure: "destroyed this turn by a friendly unit that was within range of one or more objectives";
+ *  - Consecrate: "each time a friendly unit destroys a unit, that friendly unit becomes a consecration unit" (in any turn);
+ *  - Punishment: the enemy units "that destroyed one or more friendly units in the previous turn".
  */
 export function noteDestroyedBy(state: State, unitId: string, destroyerId: string): Change[] {
   if (destroyerId === '' || !publishedMissions(state)) return [];
   const owner = gdIntOf(get(dictOf(get(unitsOf(state), destroyerId, {})), 'owner', 0));
-  if (owner !== activePlayer(state) || gdIntOf(get(dictOf(get(unitsOf(state), unitId, {})), 'owner', 0)) !== 3 - owner) return [];
-  const card = dictOf(get(mmView(state).d.player_primary_missions, String(owner), {}));
-  if (get<unknown>(card, 'id', '') !== 'purge_and_secure' || truthy(get(pstOf(state, owner), 'destroyed_from_objective_this_turn', false))) return [];
-  return objectivesInRange(state, destroyerId).length === 0 ? [] : [setPst(owner, 'destroyed_from_objective_this_turn', true)];
+  if (gdIntOf(get(dictOf(get(unitsOf(state), unitId, {})), 'owner', 0)) !== 3 - owner) return [];
+  if (members(state, rootOf(state, unitId)).some((id) => living(state, id))) return []; // 19.02: not before its last model
+  const out: Change[] = [];
+  const add = (player: number, key: string, id: string): void => {
+    const known = arrOf(get(pstOf(state, player), key, [])).map(str);
+    if (!known.includes(id)) out.push(setPst(player, key, [...known, id]));
+  };
+  if (cardIdOf(state, owner) === 'consecrate') add(owner, 'consecration_units', rootOf(state, destroyerId));
+  if (cardIdOf(state, 3 - owner) === 'punishment') add(3 - owner, 'slayers_this_turn', rootOf(state, destroyerId));
+  if (owner === activePlayer(state) && cardIdOf(state, owner) === 'purge_and_secure' && !truthy(get(pstOf(state, owner), 'destroyed_from_objective_this_turn', false))
+    && objectivesInRange(state, destroyerId).length > 0) out.push(setPst(owner, 'destroyed_from_objective_this_turn', true));
+  return out;
 }
 
 /** Movement-phase drags put the models down one by one: the move ends when it is confirmed. */
@@ -322,7 +596,7 @@ export function onMovesEnded(ctx: EngineContext, state: State, tx: Tx): Change[]
   if (!publishedMissions(state)) return [];
   const units = unitsOf(state);
   const busy = Object.keys(units).some((id) => str(get(dictOf(get(units[id], 'flags', {})), 'performing_action', '')) !== '');
-  const scouts = [1, 2].filter((p) => get<unknown>(dictOf(get(mmView(state).d.player_primary_missions, String(p), {})), 'id', '') === 'surveil_the_foe' && arrOf(get(pstOf(state, 3 - p), 'decoyed', [])).length > 0);
+  const scouts = [1, 2].filter((p) => cardIdOf(state, p) === 'surveil_the_foe' && arrOf(get(pstOf(state, 3 - p), 'decoyed', [])).length > 0);
   if (!busy && scouts.length === 0) return [];
   const moved = new Set<string>();
   const stayed = new Set<string>();

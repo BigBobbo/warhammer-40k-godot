@@ -210,7 +210,7 @@ function availableActionsAll(sp: ShootingPhase): Dict[] {
           actions.push({
             type: 'START_ACTION',
             actor_unit_id: unitId,
-            payload: { action_id: s.id, target_id: t.id, action_name: s.name, vp_value: t.vp_value, on_track: t.on_track },
+            payload: { action_id: s.id, target_id: t.id, action_name: s.name, vp_value: t.vp_value, vp_later: t.vp_later, on_track: t.on_track },
             description: `${displayName(unit, unitId)}: ${gdStr(s.name)} \u2014 ${gdStr(t.label)}`,
           });
         }

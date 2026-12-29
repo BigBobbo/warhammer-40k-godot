@@ -38,7 +38,7 @@ import {
   unitsOf,
 } from './helpers.ts';
 import { scorePrimary11e } from './rules.ts';
-import { publishedCard, publishedMissions, startTurn } from './published.ts';
+import { condemnable, condemnedGone, consecrate, publishedCard, publishedMissions, startTurn } from './published.ts';
 import { blankPrimaryState11e, MmWork, primaryCards, withMm } from './state.ts';
 
 /** Godot `str(Array)` for log lines. */
@@ -144,7 +144,7 @@ export function initializeDispositions11e(ctx: EngineContext, state: State, tx: 
 function autoCondemn11e(w: MmWork, player: number): void {
   const pk = String(player);
   const st = w.pst(pk);
-  const condemned = condemnEligibleUnits11e(w.state, player).slice(0, 3);
+  const condemned = condemnEligibleUnits11e(w.state, player).slice(0, publishedMissions(w.state) ? condemnable(w.state, player).max : 3);
   st.condemned = condemned;
   if (condemned.length > 0) w.log(`11e Punishment \u2014 P${pk} condemns ${strArr(condemned)}`);
 }
@@ -233,7 +233,8 @@ function updateCondemnedLeft11e(w: MmWork, cardOwner: number, turnOwner: number)
   if (Object.keys(st).length === 0 || arrOf(get(st, 'condemned', [])).length === 0) return;
   const snapshot = dictOf(get(w.d.alive_at_turn_start_11e, String(turnOwner), {}));
   for (const unitId of arrOf(st.condemned)) {
-    if (Object.hasOwn(snapshot, str(unitId)) && !unitOnBattlefield11e(w.state, str(unitId))) {
+    const gone = publishedMissions(w.state) ? condemnedGone(w.state, str(unitId), snapshot) : Object.hasOwn(snapshot, str(unitId)) && !unitOnBattlefield11e(w.state, str(unitId));
+    if (gone) {
       st.condemned_left_this_turn = true;
       w.log(`11e Condemned unit ${str(unitId)} left the battlefield`);
       return;
@@ -272,6 +273,9 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
 
   if (truthy(get(st, 'card_action_resolved_this_turn', false))) {
     w.log(`11e card action already resolved by P${pk} this turn \u2014 auto-pick skipped`);
+  } else if (publishedMissions(w.state)) {
+    // GODOT DEFECT MISSION-CARDS fixed: the cards' actions are taken in the Shooting phase; only Consecrate chooses now
+    if (cardId === 'consecrate') consecrate(w, player, null);
   } else {
     switch (cardId) {
       case 'triangulation':
@@ -331,7 +335,7 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
         break;
       }
       case 'gather_intel':
-        if (br >= 2 && !publishedMissions(w.state)) {
+        if (br >= 2) {
           for (const obj of stateObjectives(w.state)) {
             const objId = get<unknown>(obj, 'id', '');
             if (get<unknown>(obj, 'zone', '') !== 'no_mans_land' || inArr(st.intel_tokens, objId)) continue;

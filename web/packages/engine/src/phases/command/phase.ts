@@ -420,6 +420,9 @@ function validateSecondaryInteraction(ctx: EngineContext, state: State, action: 
       if (ids.length > 3) errors.push('Condemn allows at most 3 units');
       const pending = missions.get_pending_condemn_choice_11e(ctx, state, p);
       if (Object.keys(pending).length === 0) return [...errors, `No pending Condemn choice for player ${p}`];
+      const max = Number(get(pending, 'max_picks', 3));
+      if (max < 3 && ids.length > max) errors.push(`Condemn allows at most ${max} unit${max === 1 ? '' : 's'}`);
+      if (ids.length < Number(get(pending, 'min_picks', 0))) errors.push('Condemn at least one unit');
       const valid = arrOf(get(pending, 'eligible', [])).map((e) => gdStr(get(e, 'id', '')));
       for (const uid of ids) if (!valid.includes(gdStr(uid))) errors.push(`Unit ${gdStr(uid)} is not eligible for Condemn`);
       return errors;

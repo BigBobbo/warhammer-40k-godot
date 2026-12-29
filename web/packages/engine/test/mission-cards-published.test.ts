@@ -260,3 +260,245 @@ test("Forward Position: the opponent's home objective, or every expansion object
   h.add('U', 1, h.on('player2')).control();
   assert.equal(checkEnemyHomeOrEachExpansion({ state: h.s, d: {}, log() {}, warn() {} } as never, 1), true);
 });
+
+// ------------------------------------------------------------ the nine cards of the second round
+
+const pst = (g: Game, p = 1): Dict => g.s.mission_manager.primary_state_11e[String(p)];
+/** The next turn of player 1 (the next round), nobody having done anything yet. */
+function next(g: Game): Game {
+  for (const u of Object.values(g.s.units) as Dict[]) u.flags = {};
+  g.s.meta.battle_round += 1;
+  return g.turnStart();
+}
+const pending = (g: Game): Dict => P.getPendingCardAction11e(g.ctx as never, g.s as never, 1) as Dict;
+const areaMiddle = (g: Game, want: (a: Dict) => boolean): { id: string; x: number; y: number } => {
+  const a = officialAreas(g.s)!.find((x) => want(x as Dict))!;
+  const c = a.polys[0] as unknown as { x: number; y: number }[];
+  return { id: a.id, x: c.reduce((n, p) => n + p.x, 0) / c.length, y: c.reduce((n, p) => n + p.y, 0) / c.length };
+};
+
+test('Triangulation: only the action, from round 2, once per turn; the tiers pay every turn', () => {
+  const g = (fixed = true, round = 2): Game => { const x = new Game('triangulation', fixed, round); return x.add('U', 1, x.on(NML, 'central')).add('V', 1, x.on(NML, 'expansion')).add('H', 1, x.on('player1')).turnStart(); };
+  assert.equal(g().end(), 0, 'controlling an objective is not enough');
+  assert.equal(g(false).end(), 3, "Godot's reading");
+  assert.deepEqual(g(true, 1).startable('U'), [], 'round 1');
+  assert.deepEqual(g().startable('H'), [], 'the home objective');
+  const a = g();
+  assert.equal(a.start('U').valid, true);
+  assert.deepEqual(a.startable('V'), [], 'once per turn');
+  assert.equal(a.end(), 3);
+  next(a);
+  assert.deepEqual(a.startable('U'), [], 'triangulated already');
+  a.start('V');
+  assert.equal(a.end(), 6);
+  assert.equal(next(a).end(), 6, 'they stay triangulated');
+  assert.deepEqual(pending(a), {}, 'no question at the end of the turn');
+});
+
+test('Smoke and Mirrors: Decoy pays while the objective is decoyed, and four must be decoyed at the end', () => {
+  const g = (fixed = true): Game => { const x = new Game('smoke_and_mirrors', fixed, 1); return x.add('U', 1, x.on(NML, 'central')).add('V', 1, x.on('player2')).turnStart(); };
+  assert.equal(g().end(), 0);
+  assert.ok(g(false).end() > 0, "Godot's reading");
+  const a = g();
+  a.start('U');
+  assert.equal(a.start('V').valid, true, 'unlimited, each its own objective');
+  const mid = P.objectiveInEnemyTerritory11e(a.s as never, a.objective(NML, 'central').id, 1) ? 4 : 2;
+  assert.equal(a.end(), mid + 4);
+  // an enemy standing on it changes nothing: only the opponent's card can take a marker away
+  a.add('E', 2, a.on(NML, 'central', 60)).add('E2', 2, a.on(NML, 'central', -60));
+  assert.equal(next(a).end(), mid + 4);
+  pst(a).decoyed = [a.objective('player2').id];
+  assert.equal(next(a).end(), 4, 'a marker taken away takes the status with it');
+  const eog = (fixed: boolean, now: number): number => {
+    const x = new Game('smoke_and_mirrors', fixed, 5);
+    const ids = x.s.board.objectives.map((o: Dict) => o.id).slice(0, 4);
+    Object.assign(pst(x), { decoyed: ids.slice(0, now), decoyed_ever: ids });
+    P.scorePrimaryEog11e(x.ctx as never, x.s as never, x.tx());
+    return x.s.players['1'].primary_vp ?? 0;
+  };
+  assert.deepEqual([eog(true, 4), eog(true, 3), eog(false, 3)], [10, 0, 10]);
+});
+
+test('Vital Link: only Maintain Control places a marker, and it pays while you control that objective', () => {
+  const g = (fixed = true): Game => { const x = new Game('vital_link', fixed, 1); return x.add('U', 1, x.on(NML, 'central')).add('V', 1, x.on(NML, 'expansion')).turnStart(); };
+  assert.equal(g().end(), 2);
+  assert.equal(g(false).end(), 3, "Godot's reading");
+  const a = g();
+  assert.deepEqual(a.startable('V'), [], 'a central objective only');
+  assert.equal(a.start('U').valid, true);
+  assert.equal(a.end(), 3);
+  assert.equal(next(a).end(), 3, 'no second marker without the action');
+  next(a).start('U');
+  assert.equal(a.end(), 4);
+});
+
+test('Sensor Sweep: the action, at the end of the turn, removes the marker its player names', () => {
+  const g = (card = 'extract_relic', fixed = true): Game => { const x = new Game(card, fixed, 1); return x.add('U', 1, x.on(NML, 'central')).turnStart(); };
+  assert.equal(g().s.mission_manager.relic_markers_11e.length, 5);
+  assert.equal(g().end(), 0);
+  assert.equal(g('extract_relic', false).end(), 4, "Godot's reading");
+  const a = g();
+  assert.deepEqual(pending(a), {}, 'no sweep, no question');
+  a.start('U');
+  a.control();
+  const q = pending(a);
+  assert.deepEqual([q.action_name, q.mode, q.targets.length], ['Sensor Sweep', 'single', 5]);
+  const gone = q.targets[4].id;
+  assert.equal((P.resolveCardAction11e(a.ctx as never, a.s as never, a.tx(), 1, [gone]) as Dict).success, true);
+  assert.equal(a.s.mission_manager.relic_markers_11e.length, 5, 'not before the action completes');
+  assert.equal(a.end(), 4);
+  assert.ok(!a.s.mission_manager.relic_markers_11e.includes(gone) && a.s.mission_manager.relic_markers_11e.length === 4);
+  const b = g();
+  b.start('U');
+  assert.equal(b.end(), 4, 'a seat that is not asked removes the one it can spare');
+  const c = g();
+  c.start('U');
+  c.add('E', 2, c.on(NML, 'central', 60)).add('E2', 2, c.on(NML, 'central', -60));
+  assert.equal(c.end(), 0, 'the opponent controls the objective');
+  assert.equal(c.s.mission_manager.relic_markers_11e.length, 5);
+  const d = g();
+  d.s.mission_manager.relic_markers_11e.splice(1);
+  assert.deepEqual(d.startable('U'), [], 'one marker left');
+  const e = g('locate_and_deny');
+  e.start('U');
+  assert.equal(e.end(), 0, 'it pays Extract Relic only');
+  assert.equal(e.s.mission_manager.relic_markers_11e.length, 4);
+  const f = g();
+  const at = areaMiddle(f, (x) => x.id === f.s.mission_manager.relic_markers_11e[0]);
+  f.s.mission_manager.relic_markers_11e = f.s.mission_manager.relic_markers_11e.slice(0, 2);
+  f.add('W', 1, at).start('U');
+  assert.equal(f.end(), 8, 'the marker that is kept is the one its own unit stands with');
+  assert.deepEqual(f.s.mission_manager.relic_markers_11e, [at.id]);
+});
+
+test('Booby Trap: in the Shooting phase, at once; a kill pays for where the unit started the turn', () => {
+  const g = (fixed = true): Game => { const x = new Game('death_trap', fixed, 1); return x.add('U', 1, x.on(NML, 'central')).add('V', 1, x.on(NML, 'central', 50)).add('H', 1, x.on('player1')); };
+  assert.equal(g().turnStart().end(), 0);
+  assert.equal(g(false).turnStart().end() > 0, true, "Godot's reading");
+  const a = g().turnStart();
+  assert.deepEqual(a.startable('H'), [], 'the home objective, in the deployment zone');
+  assert.equal(a.startable('U')[0].targets.length, 1);
+  a.start('U');
+  assert.equal(pst(a).trapped.length, 1, 'it completes immediately');
+  assert.equal(a.s.units.U.flags.performing_action, '');
+  assert.deepEqual(a.startable('V'), [], 'that area is trapped');
+  assert.equal(a.end(), 5);
+  assert.equal(next(a).end(), 0, 'trapped this turn only');
+  const kill = (start: 'in' | 'out', dies: 'in' | 'out'): number => {
+    const x = g();
+    const inside = x.on(NML, 'central', -140); // within the area, not engaged with U
+    x.add('E', 2, start === 'in' ? inside : FAR).turnStart();
+    x.s.units.E.models[0].position = dies === 'in' ? { ...inside } : { ...FAR };
+    x.start('U');
+    x.destroy('E', 'V');
+    return x.end();
+  };
+  assert.deepEqual([kill('in', 'out'), kill('out', 'in'), kill('in', 'in')], [8, 5, 8]);
+});
+
+test('Consecrate: each unit that destroyed a unit, in any turn, one objective within range; control is not asked for', () => {
+  const g = (fixed = true): Game => {
+    const x = new Game('consecrate', fixed, 2);
+    return x.add('U', 1, x.on(NML, 'central')).add('V', 1, x.on(NML, 'expansion')).add('E', 2, FAR).add('F', 2, FAR).add('Z', 2, x.on(NML, 'central', 60), { meta: { name: 'Z', keywords: ['INFANTRY'], stats: { objective_control: 9, move: 6, toughness: 4, save: 3, wounds: 1 }, weapons: [] } }).turnStart();
+  };
+  assert.equal(g().end(), 0, 'nothing destroyed');
+  const a = g();
+  a.destroy('E', 'U');
+  assert.deepEqual(pst(a).consecration_units, ['U']);
+  a.control();
+  assert.deepEqual(pending(a).targets.map((t: Dict) => t.id), [a.objective(NML, 'central').id], 'where U stands, though the opponent controls it');
+  assert.equal(P.cardActionProblem(a.s as never, 1, [a.objective(NML, 'expansion').id]) === '', false, 'V destroyed nothing');
+  assert.equal(a.end(), 3);
+  assert.deepEqual(pst(a).consecration_units, [], 'it is no longer a consecration unit');
+  const b = g();
+  b.destroy('E', 'U');
+  b.destroy('F', 'V');
+  b.control();
+  const q = pending(b);
+  assert.deepEqual([q.mode, q.max_picks, q.default_selected.length], ['multi', 2, 2]);
+  assert.equal((P.resolveCardAction11e(b.ctx as never, b.s as never, b.tx(), 1, [b.objective(NML, 'expansion').id]) as Dict).success, true);
+  assert.deepEqual(pst(b).consecrated, [b.objective(NML, 'expansion').id]);
+  assert.deepEqual(pst(b).consecration_units, ['U'], 'the other may do it in a later turn');
+  assert.equal(b.end(), 3);
+  assert.equal(next(b).end(), 3, 'it does, without another kill');
+  assert.equal(pst(b).consecrated.length, 2);
+  const c = g();
+  c.s.meta.active_player = 2;
+  c.destroy('E', 'U');
+  assert.deepEqual(pst(c).consecration_units, ['U'], "in the opponent's turn too");
+});
+
+test('Delaying Action: an expansion objective, not any of No Man\'s Land; no home objective counts', () => {
+  const eot = (fixed: boolean, where: [string, string][]): number => { const g = new Game('delaying_action', fixed).turnStart(); where.forEach(([z, d], i) => g.add(`U${i}`, 1, g.on(z, d))); return g.end(); };
+  assert.equal(eot(true, [[NML, 'central'], [NML, 'expansion']]), 3);
+  assert.equal(eot(true, [[NML, 'expansion']]), 0);
+  const other = new Game('delaying_action').s.board.objectives.find((o: Dict) => o.zone === NML && !['central', 'expansion'].includes(o.designation));
+  if (other !== undefined) assert.deepEqual([eot(true, [[NML, 'central'], [NML, other.designation]]), eot(false, [[NML, 'central'], [NML, other.designation]])], [0, 3]);
+  const command = (fixed: boolean, zone: string): number => { const g = new Game('delaying_action', fixed); g.add('U', 1, g.on(zone)); return g.command(); };
+  assert.deepEqual([command(true, 'player2'), command(false, 'player2'), command(true, NML)], [0, 4, 4]);
+});
+
+test('"Destroyed this turn" is this turn\'s, and an Attached unit is destroyed once, with its last model (19.02)', () => {
+  const g = new Game('delaying_action', true, 1);
+  g.add('E', 2, FAR).add('F', 2, FAR).add('B', 2, FAR, { attachment_data: { attached_characters: ['C'] } }).add('C', 2, FAR, { attached_to: 'B' }).add('U', 1, at(30, 30));
+  // the opponent's turn of the same round: E dies in it
+  g.s.meta.active_player = 2;
+  P.onTurnStart11e(g.ctx as never, g.s as never, g.tx(), 2);
+  g.destroy('E', 'U');
+  g.s.mission_manager.kills_per_round = { 1: { 1: 1, 2: 0 } };
+  g.s.meta.active_player = 1;
+  g.turnStart();
+  assert.equal(P.killsThisTurn(g.s as never, 1), 0);
+  g.destroy('B', 'U');
+  assert.equal(P.killsThisTurn(g.s as never, 1), 0, 'its leader lives on');
+  g.destroy('C', 'U');
+  assert.equal(P.killsThisTurn(g.s as never, 1), 1);
+  g.destroy('F', 'U');
+  assert.equal(g.end(), 4);
+  const lost = (n: number): number => {
+    const x = new Game('meatgrinder', true, 2).add('U', 1, at(30, 30)).add('E', 2, FAR);
+    for (let i = 0; i < 2; i++) x.add(`L${i}`, 1, FAR);
+    x.s.meta.active_player = 2;
+    P.onTurnStart11e(x.ctx as never, x.s as never, x.tx(), 2);
+    for (let i = 0; i < n; i++) x.destroy(`L${i}`, 'E');
+    x.s.meta.active_player = 1;
+    x.s.meta.battle_round = 3;
+    x.turnStart();
+    x.destroy('E', 'U');
+    return x.end();
+  };
+  assert.deepEqual([lost(0), lost(1)], [8, 3], 'more than friendly units were destroyed in the previous turn');
+});
+
+test('Punishment: on objectives or destroyed one of yours last turn; else any one unit; at least one', () => {
+  const g = (): Game => {
+    const x = new Game('punishment', true, 2).add('L', 1, FAR).add('S', 2, FAR).add('Q', 2, at(1, 5));
+    x.s.meta.active_player = 2;
+    P.onTurnStart11e(x.ctx as never, x.s as never, x.tx(), 2);
+    return x;
+  };
+  const ask = (x: Game): Dict => { x.s.meta.active_player = 1; x.s.meta.battle_round = 3; x.turnStart(); return P.getPendingCondemnChoice11e(null, x.s as never, 1) as Dict; };
+  const a = g();
+  a.destroy('L', 'S');
+  let q = ask(a);
+  assert.deepEqual([q.eligible.map((e: Dict) => e.id), q.max_picks, q.min_picks], [['S'], 3, 1]);
+  assert.equal((P.resolveCondemnChoice11e(a.ctx as never, a.s as never, a.tx(), 1, []) as Dict).success, false);
+  const b = g();
+  q = ask(b);
+  assert.deepEqual([q.eligible.map((e: Dict) => e.id), q.max_picks], [['S', 'Q'], 1], 'nobody qualifies: any one unit');
+  assert.equal((P.resolveCondemnChoice11e(b.ctx as never, b.s as never, b.tx(), 1, ['S', 'Q']) as Dict).success, false);
+  assert.equal(pst(b).condemned.length, 1);
+  assert.equal((P.resolveCondemnChoice11e(b.ctx as never, b.s as never, b.tx(), 1, ['Q']) as Dict).success, true);
+  b.destroy('Q', 'L');
+  assert.equal(b.end(), 5);
+  // an Attached unit leaves with its last model
+  const c = new Game('punishment', true, 2);
+  c.add('L', 1, FAR).add('B', 2, c.on(NML, 'central'), { attachment_data: { attached_characters: ['C'] } }).add('C', 2, c.on(NML, 'central', 50), { attached_to: 'B' }).turnStart();
+  assert.deepEqual(pst(c).condemned, ['B']);
+  c.destroy('B', 'L');
+  assert.equal(structuredClone(c.s).units.C.models[0].alive, true);
+  assert.equal(c.end(), 0);
+  c.turnStart();
+  c.destroy('C', 'L');
+  assert.equal(c.end(), 5);
+});

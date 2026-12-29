@@ -38,7 +38,7 @@ import {
 } from './helpers.ts';
 import type { MmRead } from './helpers.ts';
 import { refreshCardActionVisuals11e, turnKey } from './lifecycle.ts';
-import { publishedMissions } from './published.ts';
+import { condemnable, consecrate, consecrationPlan, consecrationTargets, markersToSweep, publishedMissions, sweepingUnit } from './published.ts';
 import { MmWork, withMm } from './state.ts';
 
 export interface CardActionTarget {
@@ -58,6 +58,8 @@ export interface PendingCardAction {
   highlight_kind?: string;
   default_selected?: string[];
   max_picks?: number;
+  /** What declining does, when that is not "no action". */
+  skip_label?: string;
   targets: CardActionTarget[];
 }
 
@@ -96,7 +98,7 @@ export function objectiveTargetEntry11e(state: State, objId: string): CardAction
 }
 
 /** MissionManager.get_pending_card_action_11e over a view (working copy or live state). */
-export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg = -1): PendingCardAction | Record<string, never> {
+export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg = -1, ctx: EngineContext | null = null): PendingCardAction | Record<string, never> {
   if (Object.keys(dictOf(v.d.player_primary_missions)).length === 0) return {};
   const pk = String(player);
   const st = pstOf(v, pk);
@@ -106,6 +108,7 @@ export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg =
   const cardId = str(get(card, 'id', ''));
   const targets: CardActionTarget[] = [];
   const pending: Dict = { card_id: cardId, card_name: get(card, 'name', '?'), player, mode: 'single' };
+  if (publishedMissions(v.state)) return publishedCardAction(v, player, cardId, st, pending, ctx); // GODOT DEFECT MISSION-CARDS fixed
   switch (cardId) {
     case 'triangulation':
       pending.action_name = 'Triangulate';
@@ -152,7 +155,7 @@ export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg =
       break;
     }
     case 'gather_intel':
-      if (br < 2 || publishedMissions(v.state)) return {}; // GODOT DEFECT MISSION-CARDS fixed: only the Extract Intelligence action
+      if (br < 2) return {};
       pending.action_name = 'Extract Intelligence';
       pending.description = "From Round 2: place intel tokens on No Man's Land objectives your units are in range of (7 VP each this turn).";
       pending.mode = 'multi';
@@ -180,9 +183,53 @@ export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg =
   return pending as unknown as PendingCardAction;
 }
 
+/**
+ * GODOT DEFECT MISSION-CARDS fixed: what a published card still leaves to choose at the end of the turn. Consecrate: "for
+ * each of your consecration units, you can select one objective it is within range of"; Sensor Sweep: which operation
+ * marker the unit that is completing it removes.
+ */
+function publishedCardAction(v: MmRead, player: number, cardId: string, st: Dict, pending: Dict, ctx: EngineContext | null): PendingCardAction | Record<string, never> {
+  if (cardId === 'consecrate') {
+    const targets = consecrationTargets(v.state, player, st);
+    if (targets.length === 0) return {};
+    const best = [...consecrationPlan(v.state, player, null, st).keys()];
+    return {
+      ...pending,
+      mode: 'multi',
+      action_name: 'Consecrate',
+      description: 'Each of your units that destroyed a unit may consecrate one objective it is within range of (not your home). A consecrated objective stays so for the rest of the battle.',
+      default_selected: best,
+      max_picks: best.length,
+      targets: targets.map((id) => objectiveTargetEntry11e(v.state, id)),
+    } as unknown as PendingCardAction;
+  }
+  if ((cardId === 'extract_relic' || cardId === 'locate_and_deny') && sweepingUnit(ctx, v.state, player) !== '') {
+    const order = markersToSweep(v.state, player);
+    if (order.length <= 1) return {};
+    return {
+      ...pending,
+      action_name: 'Sensor Sweep',
+      description: 'Your unit completes its Sensor Sweep at the end of this turn: choose the operation marker it removes. The last marker left pays whoever stands alone in its terrain area.',
+      default_selected: [order[0]],
+      skip_label: 'Let the game choose',
+      targets: order.map((id) => ({ id, label: `Marker on ${id}` })),
+    } as unknown as PendingCardAction;
+  }
+  return {};
+}
+
 /** MissionManager.get_pending_card_action_11e(player, battle_round = -1): pure query. */
-export function getPendingCardAction11e(_ctx: EngineContext | null, state: State, player: number, battleRoundArg = -1): PendingCardAction | Record<string, never> {
-  return pendingCardAction11e(mmView(state), player, battleRoundArg);
+export function getPendingCardAction11e(ctx: EngineContext | null, state: State, player: number, battleRoundArg = -1): PendingCardAction | Record<string, never> {
+  return pendingCardAction11e(mmView(state), player, battleRoundArg, ctx);
+}
+
+/** Why the picks cannot be made together ('' when they can): each consecration unit consecrates one objective. */
+export function cardActionProblem(state: State, player: number, targetIds: readonly unknown[]): string {
+  if (!publishedMissions(state) || str(get(dictOf(get(mmView(state).d.player_primary_missions, String(player), {})), 'id', '')) !== 'consecrate') return '';
+  const picks = [...new Set(targetIds.map(str))];
+  const done = consecrationPlan(state, player, picks);
+  const left = picks.filter((id) => !done.has(id));
+  return left.length === 0 ? '' : `No spare unit to consecrate ${left.join(', ')} \u2014 each consecration unit consecrates one objective it is within range of`;
 }
 
 /** MissionManager.resolve_card_action_11e(player, target_ids): applies the picks and stands the auto-pick down. */
@@ -191,7 +238,7 @@ export function resolveCardAction11e(ctx: EngineContext, state: State, tx: Tx, p
 }
 
 function resolveCardActionWork(w: MmWork, player: number, targetIds: readonly unknown[]): PromptResult {
-  const pending = pendingCardAction11e(w, player) as Dict;
+  const pending = pendingCardAction11e(w, player, -1, w.ctx) as Dict;
   if (Object.keys(pending).length === 0) return { success: false, error: `No pending card action for player ${player}` };
   const pk = String(player);
   const st = w.pst(pk);
@@ -206,6 +253,15 @@ function resolveCardActionWork(w: MmWork, player: number, targetIds: readonly un
     if (!picks.includes(s)) picks.push(s);
   }
   const cardId = str(get(pending, 'card_id', ''));
+  if (publishedMissions(w.state)) {
+    const problem = cardActionProblem(w.state, player, picks);
+    if (problem !== '') return { success: false, error: problem };
+    if (cardId === 'consecrate') consecrate(w, player, picks);
+    else st.sweep_marker = picks[0] ?? '';
+    st.card_action_resolved_this_turn = true;
+    refreshCardActionVisuals11e(w);
+    return { success: true, card_id: cardId, action_name: get(pending, 'action_name', ''), applied: picks };
+  }
   const list = (key: string): unknown[] => {
     if (!Array.isArray(st[key])) st[key] = [];
     return st[key] as unknown[];
@@ -298,6 +354,8 @@ export interface PendingCondemnChoice {
   action_name: 'Condemn';
   description: string;
   max_picks: number;
+  /** The published card asks for one at least. */
+  min_picks?: number;
   eligible: CardActionTarget[];
   current: unknown[];
 }
@@ -311,14 +369,19 @@ function pendingCondemn(v: MmRead, player: number): PendingCondemnChoice | Recor
   const units = unitsOf(v.state);
   const eligible: CardActionTarget[] = condemnEligibleUnits11e(v.state, player).map((id) => ({ id, label: unitLabel(dictOf(get(units, id, {}))) }));
   if (eligible.length === 0) return {};
+  const published = publishedMissions(v.state); // GODOT DEFECT MISSION-CARDS fixed: one to three, or any one
+  const max = published ? condemnable(v.state, player).max : 3;
   return {
     player,
     card_id: 'punishment',
     card_name: get(card, 'name', 'Punishment'),
     action_name: 'Condemn',
     description:
-      'Choose up to 3 enemy units in range of an objective to Condemn. 5 VP at the end of any turn in which a Condemned unit left the battlefield.',
-    max_picks: 3,
+      published
+        ? `Choose ${max === 1 ? 'one enemy unit' : 'one to three enemy units that are within range of an objective or destroyed one of your units last turn'}. 5 VP at the end of any turn in which a Condemned unit left the battlefield.`
+        : 'Choose up to 3 enemy units in range of an objective to Condemn. 5 VP at the end of any turn in which a Condemned unit left the battlefield.',
+    max_picks: max,
+    ...(published ? { min_picks: 1 } : {}),
     eligible,
     current: structuredClone(arrOf(get(st, 'condemned', []))),
   };
@@ -334,7 +397,9 @@ export function resolveCondemnChoice11e(ctx: EngineContext, state: State, tx: Tx
   return withMm(ctx, state, tx, (w) => {
     const pending = pendingCondemn(w, player) as Dict;
     if (Object.keys(pending).length === 0) return { success: false, error: `No pending Condemn choice for player ${player}` };
-    if (unitIds.length > 3) return { success: false, error: 'Condemn allows at most 3 units' };
+    const max = gdIntOf(get(pending, 'max_picks', 3));
+    if (unitIds.length > max) return { success: false, error: `Condemn allows at most ${max} unit${max === 1 ? '' : 's'}` };
+    if (unitIds.length < gdIntOf(get(pending, 'min_picks', 0))) return { success: false, error: 'Condemn at least one unit' };
     const validIds = arrOf(pending.eligible).map((e) => str(get(e, 'id', '')));
     const picks: string[] = [];
     for (const uid of unitIds) {

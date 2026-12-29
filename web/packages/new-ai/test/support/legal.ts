@@ -9,7 +9,7 @@ import { Referee } from './referee.ts';
 const LOOKED_AT = ['deploy in own zone', '03.01 on the table', '03.01 not on another model', '13.06 not in a wall', '13.06 not through walls', '03.01 not through enemies', '09 normal distance', '09 ends unengaged', '03.03 coherency', '04.02 in range', '11.02 charge roll is 2D6', '11.04 engaged with every target', '03.03 coherent at the end of the turn'];
 
 /** Primary missions that pay for an action of their own: the AI has to start it to score them. */
-const BY_ACTION = ['secure_asset', 'sabotage', 'vanguard_operation', 'gather_intel', 'surveil_the_foe'];
+const BY_ACTION = ['secure_asset', 'sabotage', 'vanguard_operation', 'gather_intel', 'surveil_the_foe', 'triangulation', 'smoke_and_mirrors', 'vital_link', 'extract_relic', 'death_trap'];
 
 const GAMES = 4;
 

@@ -106,7 +106,8 @@ export const evaluateMissionActions: Eval = (c, snapshot, at) => {
   for (const a of at.get('START_ACTION') ?? []) {
     const uid = str(get(a, 'actor_unit_id', ''));
     const payload = get(a, 'payload', {}) as Dict;
-    const vp = gdFloat(get(payload, 'vp_value', 0));
+    // a marker that stays goes on paying: half of it, for the turns the opponent may spoil
+    const vp = gdFloat(get(payload, 'vp_value', 0)) + gdFloat(get(payload, 'vp_later', 0)) * 0.5 * Math.max(0, 5 - Number(get(get(snapshot, 'meta', {}), 'battle_round', 5)));
     if (uid === '' || vp <= 0 || !truthy(get(payload, 'on_track', false))) continue;
     const sv = estimateUnitShootingValue(snapshot, uid, ai13Fixed(c));
     const score = vp * 1.5 - sv;

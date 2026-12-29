@@ -151,8 +151,11 @@ function interaction(look: Look, d: Decision): Option[] {
 }
 
 function cardAction(look: Look, d: Decision): Option[] {
-  const targets = ((d.data.targets ?? []) as Dict[]).map((t) => String(t.id));
-  const max = Number(d.data.max_targets ?? 1) || 1;
+  const ids = ((d.data.targets ?? []) as Dict[]).map((t) => String(t.id));
+  // what the card itself would pick comes first: as many objectives as its units can consecrate, the marker to lose first
+  const best = ((d.data.default_selected ?? []) as unknown[]).map(String);
+  const targets = [...best, ...ids.filter((id) => !best.includes(id))];
+  const max = d.data.mode === 'multi' ? Number(d.data.max_picks ?? best.length) || 1 : 1;
   const act = (type: string, more: Dict = {}): Dict => ({ type, player: d.actingPlayer, ...more });
   const out = [step(look, NAME, 'no card action', [act('SKIP_CARD_ACTION')], look.world, -0.001)];
   if (targets.length > 0) for (const n of new Set([Math.min(max, targets.length), 1])) out.push(step(look, NAME, 'card action', [act('RESOLVE_CARD_ACTION', { targets: targets.slice(0, n) })], look.world, n * 0.001));

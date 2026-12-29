@@ -50,7 +50,7 @@ export function condemnRequest(ctx: EngineContext, state: State, player: number)
     title: `${String(pending.card_name ?? 'Punishment')} — Condemn`,
     body: `CONDEMN UP TO ${max} ENEMY UNITS\n${String(pending.description ?? '')}`,
     options,
-    pick: { min: 0, max, submit, selected: ((pending.current ?? []) as unknown[]).map(String), submitLabel: 'Confirm Condemned Units', valid: (ids) => engineAccepts(ctx, state, submit(ids)) },
+    pick: { min: Number(pending.min_picks ?? 0), max, submit, selected: ((pending.current ?? []) as unknown[]).map(String), submitLabel: 'Confirm Condemned Units', valid: (ids) => engineAccepts(ctx, state, submit(ids)) },
     // PickCondemnOnBoard (CommandController.gd:1881-1911): multi-select until Done.
     boardPick: {
       kind: 'unit',
@@ -207,7 +207,7 @@ export function cardActionRequest(ctx: EngineContext, state: State): DecisionReq
     player,
     title: `${String(pending.card_name ?? 'Primary Mission')} — ${String(pending.action_name ?? 'Card Action')}`,
     body,
-    decline: { id: 'skip', label: 'Skip (no action this turn)', tone: 'decline' as const, action: skip },
+    decline: { id: 'skip', label: String(pending.skip_label ?? 'Skip (no action this turn)'), tone: 'decline' as const, action: skip },
   };
   const ids = targets.map((t) => String(t.id ?? ''));
   if (String(pending.mode ?? 'single') !== 'multi') {
@@ -224,6 +224,7 @@ export function cardActionRequest(ctx: EngineContext, state: State): DecisionReq
       submit,
       selected: Array.isArray(pending.default_selected) ? (pending.default_selected as unknown[]).map(String) : ids,
       submitLabel: 'Confirm Selection',
+      ...(pending.card_id === 'consecrate' ? { valid: (picked: readonly string[]) => engineAccepts(ctx, state, submit(picked)) } : {}),
       problem: (picked) => (cap > 0 && picked.length > cap ? `You have ${cap} unit(s) able to do this — untick ${picked.length - cap} area(s).` : null),
     },
   };
