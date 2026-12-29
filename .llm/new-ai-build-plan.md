@@ -3,11 +3,11 @@
 **Status:** steps 1 and 2 are done. Web game only. No learning yet (that is step 4). Next is step 3, measuring its speed.
 
 **Results (2026-12-29)**
-- 42 referee-judged games (3 boards, both armies in both seats, 7 seeds): all reached the end of round 5, with no refused actions.
-  - Two needed a look, and are clean when replayed. In one, the referee did not know that Kult of Speed lets SPEED FREEKS charge after falling back. In the other, a unit destroyed by its own desperate escape was left to the AI's default answer.
-- Real browser: 3 full watched games (one per board), 2 full games against the current AI (one per seat), and a person against it from either side with a page reload. Nothing refused, no page errors.
+- On the official boards: 18 referee-judged games (3 boards, both armies in both seats, 3 seeds), all to the end of round 5 with no refused actions. Before the boards changed: 42 more.
+  - Two of the earlier 42 needed a look, and are clean when replayed. In one, the referee did not know that Kult of Speed lets SPEED FREEKS charge after falling back. In the other, a unit destroyed by its own desperate escape was left to the AI's default answer.
+- Real browser, on the official boards: 3 full watched games (one per board), 2 full games against the current AI (one per seat), and a person against it from either side with a page reload. None of the new AI's actions refused, no page errors.
 - Web suites, typecheck, lint and build pass.
-- It lost both games to the current AI (42-74 and 55-72). It plays legally, not yet well.
+- Against the current AI it has won 1 of 4 games: 42-74 and 55-72 on the old boards, 52-85 (Layout A, Custodes) and 76-51 (Layout B, Orks) on the official ones. Four games say little about strength. It plays legally, not yet well.
 
 ## Parts
 
