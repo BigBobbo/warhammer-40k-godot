@@ -60,6 +60,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D10 | One existing board test (`rotate-move.test.ts`) now moves the whole squad, not two models of it | Its set-up left the rest of the squad behind, which the "one group" rule forbids. What it checks is unchanged |
 | D11 | Missions that score for "one or more central objectives" now count every central objective, also in games started from the Combat Calc | The official cards have two. The engine only knew one |
 | D12 | Territory on these boards is the card's own dotted line | The engine used half the board, which is wrong on Layouts B and C. Other boards keep the old way |
+| D13 | Fixed a bug the browser games found: the Plunder action was refused in every newly started web game, for people and both AIs, on any board | The game kept terrain outlines in a form the Plunder check could not read. The current AI kept asking and the game stood still |
 
 ### Simple for now
 
