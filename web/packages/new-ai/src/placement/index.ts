@@ -80,8 +80,8 @@ class Placement implements PlacementTool {
       const m = b.models[0];
       const turns = m.base.round ? [m.base.rot] : [m.base.rot, m.base.rot + Math.PI / 2];
       const start = { x: m.base.x, y: m.base.y };
-      // the engine also charges its terrain cost on the straight line from start to end
-      r = turns.flatMap((rot) => reachable(g, m, inches, rot)).filter((x) => x.inches + g.cost(start, x.spot) - dist(start, x.spot) / PX <= inches && g.clear(m, x.spot));
+      // the engine judges every corner as if the move ended there: within the distance and out of engagement range
+      r = turns.flatMap((rot) => reachable(g, m, inches - 0.02, rot)).filter((x) => g.clear(m, x.spot) && x.path.every((p) => g.cost(start, p) <= inches && (p === x.path[0] || g.clear(m, p))));
       this.routes.set(key, r);
     }
     return r;
@@ -290,6 +290,7 @@ class Placement implements PlacementTool {
     if (foes.length === 0) return null;
     const allow = new Set(targets.map((t) => t.id));
     const closest = (b: Base): number => Math.min(...foes.map((f) => gap(b, f)));
+    const to = (b: Base, t: Body): number => Math.min(...t.models.map((x) => gap(b, x.base)));
     const now: Base[] = body.models.map((m) => m.base);
     const spots: Spot[] = body.models.map((m) => ({ x: m.base.x, y: m.base.y, rot: m.base.rot }));
     const paths: Spot[][] = body.models.map(() => []);
@@ -298,6 +299,9 @@ class Placement implements PlacementTool {
     for (const { m, i, d } of order) {
       if (d <= 0.05 * PX) continue; // 12.03: a model in base contact stays
       const rest = now.filter((_, k) => k !== i);
+      // 12.03: closer to the closest target, and still engaged with every enemy this model was engaged with
+      const first = targets.reduce((x, t) => (to(m.base, t) < to(m.base, x) ? t : x));
+      const held = targets.filter((t) => to(m.base, t) <= ENGAGED);
       let best: { s: Spot; p: Spot[]; c: number } | null = null;
       for (const off of [HAIR + 0.2, PX * 0.6, PX * 1.6]) {
         for (const f of foes) {
@@ -305,7 +309,7 @@ class Placement implements PlacementTool {
           for (const s of this.touching(m, f, off)) {
             const b = moveBase(m.base, s, s.rot);
             const c = dist(m.base, s);
-            if (c / PX > inches - 0.02 || (best && c >= best.c) || closest(b) >= d - 1) continue;
+            if (c / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
             if (!g.free(m, s, rest) || !g.clear(m, s, allow)) continue;
             if (body.models.length > 1 && !coherent([...rest, b])) continue;
             const p = this.path(g, m, s, inches - 0.02, false);

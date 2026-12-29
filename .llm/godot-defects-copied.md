@@ -520,6 +520,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **RES-UNIT-CAP** (switch: `godotDefect(ctx,'RES-UNIT-CAP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot refuses reserves over 50% of the army's units as well as 50% of its points. 11e 20.01 has only the points cap.
   Faithful profile = Godot's; fixed profile (new games) checks points only.
+- **ATTACHED-ENGAGED** (switch: `godotDefect(ctx,'ATTACHED-ENGAGED')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot measures engagement for a bodyguard unit and its attached characters one by one, so a unit whose leader is engaged can
+  move away, be shot at and charge. 11e 19.01: one unit for all rules purposes. Faithful profile = Godot's; fixed measures all of it.
+- **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot charges a vehicle or monster +2" per "difficult ground" piece its move touches, plus the piece's height for ending
+  (or charging) on its ground floor. 11e 13.06 has no such cost. Faithful profile = Godot's; fixed (new games) adds nothing.
 - **Y5-REDEPLOY-ZONE** (switch: `godotDefect(ctx,'Y5-REDEPLOY-ZONE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   RedeploymentPhase._is_in_deployment_zone (:514) reads `zone["polygon"]`; deployment zones carry `poly`, so the
   own-zone check of SET_REDEPLOY_MODEL_POS always passes and a redeployed unit can be set up anywhere on the board.
@@ -627,6 +633,8 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | R2 | fixed (FIXED_DEFECT_IDS) | `engine/preview/charge.ts`; `engine/rules/charge.ts ×6` | `engine/test/charge-distance-array-paths.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
 | R5 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/codex/hooks.ts`; `engine/rules/movetypes/charge-move.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
 | SIM-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/other.ts ×2`; `sim/metrics.ts ×2` | `engine/test/custodes-unleash-command.test.ts`; `sim/test/metrics.test.ts` (+1) |
+| ATTACHED-ENGAGED | fixed (FIXED_DEFECT_IDS) | `engine/rules/engagement.ts`; `engine/phases/movement/geometry.ts ×2`; `engine/phases/charge/queries.ts`; `engine/rules/charge.ts` | `engine/test/attached-engaged.test.ts` |
+| TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
 | U3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts`; `engine/codex/custodes/abilities.ts`; `engine/codex/orks/abilities.ts` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u3.test.ts` |
 | X1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×2` | `engine/test/xenos-hunter-auto-fixed.test.ts` |

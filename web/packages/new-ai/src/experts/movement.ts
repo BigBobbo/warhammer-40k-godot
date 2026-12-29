@@ -1,14 +1,14 @@
 // The movement expert: which unit moves next, how and where to; arrivals from reserve, getting out of
 // transports, and Rapid Ingress. Units move one after another and the plan is made afresh each time.
 import type { Decision } from '@w40k/net';
-import { dist, gap, moveBase, PX } from '../facts/geometry.ts';
+import { dist, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
 import { bodyGap, engaged, ENGAGED } from '../facts/threat.ts';
 import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
-import { best, enemies, flag, followUp, groupPositions, mine, Prices, step } from './shared.ts';
+import { best, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
 import type { Doing } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
@@ -34,6 +34,8 @@ export const movementExpert: Expert = {
       if (a.type === 'END_MOVEMENT') { out.push(step(look, NAME, 'end movement', [{ type: 'END_MOVEMENT', player: look.seat }], lateReserves(look), 0)); continue; }
       if (!b || seen.has(`${a.type}|${id}`)) continue;
       seen.add(`${a.type}|${id}`);
+      // the game lists some units that cannot move after all (just arrived, say)
+      if (String(a.type).startsWith('BEGIN_') && look.rules.refusal(begin(look, a.type, id)) !== null) continue;
       switch (a.type) {
         case 'BEGIN_NORMAL_MOVE': out.push(...moves(look, prices, foes, b, 'NORMAL', b.stats.move, begin(look, a.type, id))); break;
         case 'BEGIN_ADVANCE': out.push(...advance(look, prices, foes, b)); break;
@@ -123,24 +125,6 @@ function thin(list: { s: MoveSpot; v: number }[], count: number): { s: MoveSpot;
   for (const x of list.sort((a, b) => b.v - a.v)) {
     if (out.length >= count) break;
     if (out.every((o) => dist(o.s.at, x.s.at) > 1.2 * PX)) out.push(x);
-  }
-  return out;
-}
-
-/** The order in which the models can take their places without ending on one that has yet to move. */
-function marching(b: Body, spots: readonly { x: number; y: number; rot: number }[]): number[] | null {
-  const waiting = new Set(b.models.map((_m, i) => i));
-  const out: number[] = [];
-  while (waiting.size > 0) {
-    let moved = false;
-    for (const i of waiting) {
-      const to = moveBase(b.models[i].base, spots[i], spots[i].rot);
-      if ([...waiting].some((j) => j !== i && gap(to, b.models[j].base) < 1)) continue;
-      out.push(i);
-      waiting.delete(i);
-      moved = true;
-    }
-    if (!moved) return null; // two models swapping places: another spot will do
   }
   return out;
 }

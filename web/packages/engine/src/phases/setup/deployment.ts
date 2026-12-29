@@ -20,6 +20,7 @@ import type { Action, EngineContext, ProcessResult, State, Validation } from '..
 import type { Tx } from '../../core/tx.ts';
 import { makeShape, shapesOverlapPx } from '../../geometry/bases.ts';
 import type { GeomModel } from '../../geometry/bases.ts';
+import { vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
 import { createResult, currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty, midApply, notNull, setupPhaseHandler, unitsForPlayer } from '../base.ts';
@@ -243,7 +244,40 @@ function validateDeployUnit(ctx: EngineContext, state: State, action: Action): V
     }
   }
   if (!isEmpty(unit) && positions.length > 1) errors.push(...checkDeploymentCoherency(positions, rotations, unit));
+  if (errors.length === 0) errors.push(...validateDeployedCharacters(ctx, state, action, unit, positions, rotations, zone));
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Not in Godot: DEPLOY_UNIT may say where the attached characters go (character_model_positions / character_model_rotations
+ * by unit id, as PLACE_REINFORCEMENT does). Without it processDeployUnit puts them beside the unit, as before.
+ */
+function deployedCharacter(action: Action, id: string): { positions: V[]; rotations: unknown[] } | null {
+  const at = (action.character_model_positions as Dict | undefined)?.[id];
+  if (!Array.isArray(at)) return null;
+  return { positions: at.map((p: Dict) => vec(Number(p.x), Number(p.y))), rotations: ((action.character_model_rotations as Dict | undefined)?.[id] ?? []) as unknown[] };
+}
+
+function validateDeployedCharacters(ctx: EngineContext, state: State, action: Action, unit: Dict, positions: readonly (V | null)[], rotations: readonly unknown[], zone: Dict): string[] {
+  const errors: string[] = [];
+  const all: { p: V; rot: unknown; m: Dict }[] = [];
+  positions.forEach((p, i) => { if (p !== null) all.push({ p, rot: rotations[i] ?? 0.0, m: ((unit.models ?? []) as Dict[])[i] ?? {} }); });
+  const ids = ((unit.attachment_data?.attached_characters ?? []) as string[]).filter((c) => deployedCharacter(action, c) !== null);
+  if (ids.length === 0) return errors;
+  for (const c of ids) {
+    const cu = getUnit(state, c);
+    const at = deployedCharacter(action, c)!;
+    const models = (cu.models ?? []) as Dict[];
+    if (at.positions.length !== models.length) return [`${c}: a position is needed for each of its ${models.length} models`];
+    at.positions.forEach((p, i) => {
+      const rot = Number(at.rotations[i] ?? 0.0);
+      errors.push(...validateModelPosition(ctx, state, p, cu, i, zone, rot));
+      for (const o of all) if (shapesOverlapPx(makeShape(models[i] as GeomModel), p, rot, makeShape(o.m as GeomModel), o.p, Number(o.rot))) errors.push(`${c} overlaps its own unit`);
+      all.push({ p, rot, m: models[i] });
+    });
+  }
+  if (all.length > 1) errors.push(...checkDeploymentCoherency(all.map((a) => a.p), all.map((a) => a.rot), { ...unit, models: all.map((a) => a.m) }));
+  return errors;
 }
 
 function validateComposite(ctx: EngineContext, state: State, action: Action): Validation {
@@ -527,6 +561,11 @@ function processDeployUnit(_ctx: EngineContext, state: State, action: Action, tx
       const cu = getUnit(state, c);
       if (isEmpty(cu)) continue;
       if ((cu.status ?? 0) == UnitStatus.DEPLOYED) continue;
+      const given = deployedCharacter(action, c);
+      if (given !== null) {
+        changes.push(...positionChanges(c, given.positions, given.rotations), { op: 'set', path: `units.${c}.status`, value: UnitStatus.DEPLOYED });
+        continue;
+      }
       const cms = (cu.models ?? []) as Dict[];
       for (let ci = 0; ci < cms.length; ci++) {
         if (ref === null) continue;

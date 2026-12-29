@@ -17,11 +17,14 @@ export const HAIR = 1.5;
 
 export interface Spot extends Pt { readonly rot: number }
 
+const WALKS = ['INFANTRY', 'BEASTS', 'SWARM', 'MOBILE'];
+
 export class Ground {
   private readonly friends: readonly { base: Base; body: Body }[];
   private readonly foes: readonly { base: Base; body: Body }[];
   private readonly kws: readonly string[];
   private readonly features: ReturnType<typeof enginePlacement.terrainFeatures>;
+  private readonly solid: string[];
   private readonly wall = new Map<string, boolean>();
   readonly walks: boolean;
 
@@ -38,7 +41,9 @@ export class Ground {
     this.foes = others.filter((b) => b.owner !== body.owner).flatMap((b) => b.models.map((m) => ({ base: m.base, body: b })));
     this.kws = [...body.stats.keywords];
     this.features = enginePlacement.terrainFeatures(rules.state);
-    this.walks = ['INFANTRY', 'BEASTS', 'SWARM', 'MOBILE'].some((k) => has(body, k));
+    // 03.01, 13.06: INFANTRY and the like walk through walls, but nobody may end a move in one
+    this.solid = this.kws.filter((k) => !WALKS.includes(k));
+    this.walks = WALKS.some((k) => has(body, k));
   }
 
   /** The model as the engine's rules want it. */
@@ -54,10 +59,9 @@ export class Ground {
     for (const o of others) if (near(b, o, HAIR) && gap(b, o) < HAIR) return false;
     for (const f of this.friends) if (near(b, f.base, HAIR) && gap(b, f.base) < HAIR) return false;
     for (const f of this.foes) if (near(b, f.base, HAIR) && gap(b, f.base) < HAIR) return false;
-    if (this.walks) return true;
-    const key = `${m.unit}|${m.index}|${Math.round(at.x)}|${Math.round(at.y)}|${at.rot.toFixed(2)}`;
+    const key = `${m.unit}|${m.index}|${at.x.toFixed(1)}|${at.y.toFixed(1)}|${at.rot.toFixed(2)}`;
     let w = this.wall.get(key);
-    if (w === undefined) this.wall.set(key, (w = enginePlacement.modelOverlapsAnyWall(this.rules.ctx, this.rules.state, this.dict(m), at, at.rot, this.kws)));
+    if (w === undefined) this.wall.set(key, (w = enginePlacement.modelOverlapsAnyWall(this.rules.ctx, this.rules.state, this.dict(m), at, at.rot, this.solid)));
     return !w;
   }
 

@@ -23,7 +23,7 @@ import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
 import { modelDistancePxCached, modelDistancePxState, pxModelCache } from '../../rules/state-geometry.ts';
 import type { PxOf } from '../../rules/state-geometry.ts';
-import { ER_INCHES } from '../../rules/engagement.ts';
+import { attachedApart, attachedGroupOf, ER_INCHES } from '../../rules/engagement.ts';
 import { isSuperHeavyWalker } from '../../rules/unit-abilities.ts';
 import { checkUnitCoherency, geomModel, modelsOverlapPx, prepStateModelPx, preppedModelsOverlapPx, pxToPoint } from '../setup/placement.ts';
 import type { PxModel } from '../../geometry/bases.ts';
@@ -148,6 +148,12 @@ const ER_PRUNE_MARGIN_PX = 0.05;
  * inErShapeAware would answer false for it. Models are still prepared at their first use.
  */
 export function isUnitEngagedMp(state: State, unitId: string): boolean {
+  // GODOT DEFECT ATTACHED-ENGAGED (rules/engagement.ts): fixed, the whole Attached unit counts (19.01)
+  if (attachedApart(state as Dict)) return isPartEngagedMp(state, unitId);
+  return attachedGroupOf(getUnit(state, unitId), state as Dict).some((u) => isPartEngagedMp(state, String(u.id ?? unitId)));
+}
+
+function isPartEngagedMp(state: State, unitId: string): boolean {
   const px = pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
@@ -187,6 +193,12 @@ export function isUnitEngagedMp(state: State, unitId: string): boolean {
  * position counts as none, as Godot), destroyed enemy units skipped, shape-aware ER.
  */
 export function isUnitEngagedForPlayer(state: State, unitId: string, ownerPlayer: number): boolean {
+  // GODOT DEFECT ATTACHED-ENGAGED (rules/engagement.ts)
+  if (attachedApart(state as Dict)) return isPartEngagedForPlayer(state, unitId, ownerPlayer);
+  return attachedGroupOf(getUnit(state, unitId), state as Dict).some((u) => isPartEngagedForPlayer(state, String(u.id ?? unitId), ownerPlayer));
+}
+
+function isPartEngagedForPlayer(state: State, unitId: string, ownerPlayer: number): boolean {
   const units = (state.units ?? {}) as Dict;
   const placed = (m: Dict): V | null => {
     if (!alive(m) || m.position === null || m.position === undefined) return null;
@@ -391,6 +403,10 @@ function groundPenalty(from: V, to: V, kw: readonly string[], features: readonly
 export function movementTerrainPenaltyMp(ctx: EngineContext, state: State, from: V, to: V, unitId: string, logIt = true): number {
   if (unitHasFly(state, unitId)) return 0.0;
   if (unitHasKustomShokkBox(state, unitId)) return 0.0;
+  // GODOT DEFECT TERRAIN-FLAT-COST: Godot charges vehicles and monsters +2" per "difficult ground" piece and the
+  // piece's height for ending on its ground floor. 11e 13.06 adds only distance really moved up and down, and
+  // no move here leaves the ground (the dense features a model cannot cross are refused by the path gate).
+  if (!godotDefect(ctx, 'TERRAIN-FLAT-COST')) return 0.0;
   let penalty = 0.0;
   const kw = unitId !== '' ? keywordsOf(getUnit(state, unitId)).map(String) : [];
   penalty += groundPenalty(from, to, kw, terrainFeaturesMemo(state));

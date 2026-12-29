@@ -18,6 +18,7 @@ import type { V } from '../../compat/f32.ts';
 import { TAU } from '../../compat/f32.ts';
 import { getEffectPlusCharge, hasEffectAdvanceAndCharge, hasEffectFallBackAndCharge, hasEffectRerollCharge } from '../../effects/query.ts';
 import { uamState } from '../../abilities/unit.ts';
+import { attachedApart, attachedGroupOf } from '../../rules/engagement.ts';
 import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
 import { boundedPx, chargeMinDistancePrepared, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
@@ -125,6 +126,12 @@ function destroyed(unit: Dict): boolean {
 
 /** ChargePhase._is_unit_in_engagement_range: an alive model within 2" of an alive model of a unit not owned by the CURRENT player. */
 export function unitInEngagementRange(state: State, unit: Dict, currentPlayer: number): boolean {
+  // GODOT DEFECT ATTACHED-ENGAGED (rules/engagement.ts): fixed, the whole Attached unit counts (19.01)
+  if (attachedApart(state as Dict)) return partInEngagementRange(state, unit, currentPlayer);
+  return attachedGroupOf(unit, state as Dict).some((u) => partInEngagementRange(state, u, currentPlayer));
+}
+
+function partInEngagementRange(state: State, unit: Dict, currentPlayer: number): boolean {
   // The enemy models prepared once (px geometry + circumradius; once per enumeration inside
   // withChargeQueryScope), far pairs skipped exactly (rules/charge.ts).
   const s = scope !== null && scope.state === state ? scope : null;

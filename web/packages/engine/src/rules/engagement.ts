@@ -26,6 +26,7 @@ import { segmentIntersectsSegmentPx } from '../geometry/godot2d.ts';
 import { baseExtentPx, pxToInches } from '../geometry/bases.ts';
 import type { PxModel } from '../geometry/bases.ts';
 import { modelDistancePxPrepared, BARRICADE_ENGAGEMENT_RANGE_INCHES, ENGAGEMENT_RANGE_VERTICAL_INCHES, engagementRangeInches } from '../geometry/measure.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from './attached.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { modelPosPx, boardTerrain } from './targeting-geometry.ts';
@@ -164,6 +165,34 @@ function pairInEr(a: ErModel, b: ErModel, erIn: number): boolean {
  * (Godot's "invalid position"). Pure in (unit1, unit2, board terrain).
  */
 export function checkUnitsInEngagementRange(unit1: Dict, unit2: Dict, board: Dict, log?: RulesLog): boolean {
+  if (!attachedApart(board)) {
+    const mine = attachedGroupOf(unit1, board);
+    const theirs = attachedGroupOf(unit2, board);
+    if (mine.length > 1 || theirs.length > 1) return mine.some((a) => theirs.some((b) => unitPairInRange(a, b, board, log)));
+  }
+  return unitPairInRange(unit1, unit2, board, log);
+}
+
+/**
+ * GODOT DEFECT ATTACHED-ENGAGED: Godot measures engagement for a bodyguard unit and its attached characters one by one,
+ * so a unit whose leader is engaged can move away, be shot at and charge as if it were not. 19.01: "An attached unit is
+ * a single unit for all rules purposes", so with the fix any model of the Attached unit engages all of it.
+ */
+export function attachedApart(board: Dict): boolean {
+  return godotDefectOn(board, 'ATTACHED-ENGAGED');
+}
+
+/** The units making up `unit`'s Attached unit on this board; `unit` itself as given (it may be a moved copy). */
+export function attachedGroupOf(unit: Dict, board: Dict): Dict[] {
+  const id = String(get(unit, 'id', ''));
+  const units = unitsOf(board);
+  if (id === '' || !Object.hasOwn(units, id)) return [unit];
+  const ids = attachedUnitComponentIds(attachedUnitTargetId(id, board), board).map(String);
+  if (ids.length < 2 || !ids.includes(id)) return [unit];
+  return ids.map((c) => (c === id ? unit : (get(units, c, {}) as Dict)));
+}
+
+function unitPairInRange(unit1: Dict, unit2: Dict, board: Dict, log?: RulesLog): boolean {
   const as = erSetOn(board, unit1).ms;
   if (as.length === 0) return false;
   const bs = erSetOn(board, unit2).ms;
@@ -251,6 +280,11 @@ function hasAlive(unit: Dict): boolean {
 export function isTargetInFriendlyEngagement(targetUnitId: string, actorUnitId: string, actorOwner: unknown, units: Dict, board: Dict): boolean {
   const target = get(units, targetUnitId, {}) as Dict;
   if (isEmptyDict(target)) return false;
+  if (!attachedApart(board)) {
+    // the fix of ATTACHED-ENGAGED: the target and every other friendly unit with its attached characters
+    const own = attachedGroupOf(get(units, actorUnitId, {}) as Dict, board);
+    return Object.values(units as { [id: string]: Dict }).some((u) => get(u, 'owner', 0) === actorOwner && !own.includes(u) && hasAlive(u) && checkUnitsInEngagementRange(u, target, board));
+  }
   let targetSet: ErSet | null = null;
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
@@ -265,6 +299,13 @@ export function isTargetInFriendlyEngagement(targetUnitId: string, actorUnitId: 
 
 /** RulesEngine.is_unit_engaged (ISS-039): any model within engagement range of an enemy model. */
 export function isUnitEngaged(unitId: string, board: Dict): boolean {
+  if (attachedApart(board)) return isPartEngaged(unitId, board);
+  // the fix of ATTACHED-ENGAGED (above)
+  const ids = attachedUnitComponentIds(attachedUnitTargetId(unitId, board), board).map(String);
+  return ids.includes(unitId) ? ids.some((c) => isPartEngaged(c, board)) : isPartEngaged(unitId, board);
+}
+
+function isPartEngaged(unitId: string, board: Dict): boolean {
   const units = unitsOf(board);
   const unit = get(units, unitId, {}) as Dict;
   if (isEmptyDict(unit)) return false;

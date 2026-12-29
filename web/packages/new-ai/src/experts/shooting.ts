@@ -6,7 +6,7 @@ import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } 
 import { addDamage, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
 import { PX } from '../facts/geometry.ts';
-import { bestVolley, bodyGap, hidden } from '../facts/threat.ts';
+import { bestVolley, bodyGap, ENGAGED, hidden } from '../facts/threat.ts';
 import { asTarget, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
@@ -66,6 +66,8 @@ function aims(look: Look, b: Body): Aim[] {
     for (const wid of (t.weapons_in_range ?? []) as string[]) {
       const weapon = byId.get(wid);
       if (!weapon || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
+      // 10.06, 24.05: no [BLAST] at a unit any of ours is locked with, this one included
+      if (weapon.blast > 0 && [...look.world.bodies.values()].some((f) => f.owner === b.owner && onTable(f) && bodyGap(f, d) <= ENGAGED)) continue;
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String);
       if (models.length === 0) continue;
       const damage = damageOf(weapon, models.length, asTarget(d), { cover, half: bodyGap(b, d) / PX <= weapon.range / 2, stationary: !b.flags.moved });

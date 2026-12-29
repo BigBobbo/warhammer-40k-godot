@@ -1798,6 +1798,18 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'RES-UNIT-CAP')` only the points cap applies (`engine/phases/setup/deployment.ts`, `formations.ts`, `ai/plans/consume.ts`, `match.ts`, `validate.ts`). In `FIXED_DEFECT_IDS`. The AI's own reserves choice (`ai/phases/formations.ts`) still stops at half its units: its caution, not a rule.
 - **Re-baseline**: none (faithful goldens unchanged). Tests: `engine/test/reserves-unit-cap.test.ts`, `ai/test/reserves-unit-cap.test.ts` (both profiles). **Risk**: L.
 
+#### ATTACHED-ENGAGED — a unit whose attached character is engaged counts as unengaged
+- **Rule**: 11e 19.01: "An attached unit is a single unit for all rules purposes"; 03.04: while one of its models is engaged, the unit is engaged.
+- **Class**: `rules bug`. Godot `RulesEngine.is_unit_engaged`, `_check_units_in_engagement_range`, `_is_target_in_friendly_engagement`, `MovementPhase._is_unit_engaged` and `ChargePhase._is_unit_in_engagement_range` measure the bodyguard unit and its characters one by one. A unit with only its leader engaged could make a normal move, be shot at (even with [BLAST]) and declare a charge.
+- **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-ENGAGED')` those tests take every model of the Attached unit, on both sides (`engine/rules/engagement.ts` `attachedGroupOf`; `phases/movement/geometry.ts`, `phases/charge/queries.ts`, `rules/charge.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/attached-engaged.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
+
+#### TERRAIN-FLAT-COST — crossing terrain on the ground costs vehicles and monsters extra inches
+- **Rule**: 11e 13.06 Terrain and Movement: exposed and light terrain features are moved through freely; a dense feature a model cannot cross must be gone round (or climbed). 13.06.01 adds only the distance moved vertically. There is no "difficult ground".
+- **Class**: `rules bug`. Godot `TerrainManager.calculate_movement_terrain_penalty` / `calculate_charge_terrain_penalty` add +2" per difficult-ground piece touched, and `MovementPhase` adds the piece's height (up to 6") when the move ends inside its outline, although the model stands on the ground floor. A vehicle needed up to 8" more to reach an objective in a terrain area.
+- **Fix (web)**: behind `!godotDefect(ctx,'TERRAIN-FLAT-COST')` both costs are 0 (`engine/phases/movement/geometry.ts`, `engine/rules/charge.ts`, `board/charge-aids.ts`). Paths through solid dense features are still refused. In `FIXED_DEFECT_IDS`. The current AI's own estimates (`ai/context.ts`) keep the old cost: it only moves shorter than it could.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/terrain-flat-cost.test.ts` (both profiles). **Risk**: M.
+
 #### Y5-REDEPLOY-ZONE — a redeploy is never held to the player's deployment zone
 - **Rule**: 11e Redeploy abilities (e.g. Razgit's Magik Map): the unit is set up again "as described in the Deploy Armies step" — wholly within its own deployment zone (Infiltrators excepted).
 - **Class**: `rules bug`. Godot `RedeploymentPhase._is_in_deployment_zone` (:514) reads `zone["polygon"]`, but `board.deployment_zones` entries carry `poly`; the empty polygon makes it return true, so `_validate_set_redeploy_model_pos` (:203) never refuses a position outside the zone.

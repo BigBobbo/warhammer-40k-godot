@@ -1,0 +1,431 @@
+// An independent referee: it watches every action the game accepted and checks the result against the published
+// 11th edition core rules (wahapedia.ru/wh40k11ed). It reads positions and datasheets from the game state, keeps its
+// own record of who did what, and uses its own geometry (shapes.ts). It never asks the engine whether something is legal.
+import { dist, gap, inside, overlaps, shapeOf, sweeps, toSegment } from './shapes.ts';
+import type { P, Shape } from './shapes.ts';
+
+type Dict = Record<string, any>;
+type Seat = 1 | 2;
+
+const PX = 40;
+const W = 44;
+const H = 60;
+/** Positions are stored as 32-bit floats and rounded to pixels in places: 0.03" is the allowance for that. */
+const E = 0.03;
+const ENGAGED = 2;
+const DEPLOYED = (u: Dict): boolean => u.status !== 0 && u.status !== 7 && !u.embarked_in;
+
+interface Man { readonly unit: string; readonly id: string; readonly model: Dict; readonly s: Shape }
+/** A unit as the rules see it: an Attached unit (19.01) is one unit. */
+interface Squad { readonly id: string; readonly parts: Dict[]; readonly owner: Seat; readonly men: Man[]; readonly words: ReadonlySet<string> }
+
+interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number }
+interface Leg extends P { readonly rot?: number }
+interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number }
+
+const at = (p: any): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
+
+export class Referee {
+  readonly breaches: string[] = [];
+  readonly checked: Record<string, number> = {};
+  private units: Dict = {};
+  private turn = '';
+  private phase = -1;
+  private did = new Map<string, Record_>();
+  private going = new Map<string, Going>();
+  private hero: Dict = {};
+  private rolls = new Map<string, number>();
+  private readonly walls: { pts: P[]; low: boolean }[];
+  private readonly zones: Record<number, P[]>;
+
+  constructor(state: Dict) {
+    this.walls = ((state.board.terrain_features ?? []) as Dict[])
+      .filter((f) => f.piece_class === 'feature' && f.category === 'dense')
+      .map((f) => ({ pts: ((f.polygon?.data ?? f.polygon) as Dict[]).map((p) => at(p)), low: Number(f.height_inches) <= 2 }));
+    this.zones = Object.fromEntries((state.board.deployment_zones as Dict[]).map((z) => [Number(z.player), (z.poly as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }))]));
+    this.remember(state);
+  }
+
+  private remember(s: Dict): void {
+    this.units = structuredClone(s.units);
+    const c = s.phase_state.charge ?? {};
+    this.hero = structuredClone(c.heroic_intervention_pending_charge ?? {});
+    for (const [id, x] of Object.entries((c.pending_charges ?? {}) as Dict)) if (x.dice_rolls) this.rolls.set(this.rootOf(id), (x.dice_rolls as number[]).reduce((t, d) => t + d, 0));
+  }
+
+  /** Call after every action the game accepted. */
+  saw(action: Dict, state: Dict): void {
+    const now = `${state.meta.battle_round}:${state.meta.active_player}`;
+    const was = this.squads(this.units);
+    const is = this.squads(state.units);
+    this.check(action, state, was, is);
+    this.board(action, was, is);
+    if (now !== this.turn) {
+      this.turn = now;
+      this.did.clear();
+      this.going.clear();
+      this.rolls.clear();
+      this.endOfTurn(is, action);
+    }
+    if (state.meta.phase !== this.phase) { this.phase = state.meta.phase; for (const d of this.did.values()) d.shot = 0; }
+    for (const seat of ['1', '2']) if (Number(state.players[seat].cp) < 0) this.breach(action, 'Command points below 0');
+    this.remember(state);
+  }
+
+  private breach(a: Dict, what: string): void {
+    const who = a.actor_unit_id ?? a.unit_id ?? '';
+    this.breaches.push(`[round ${this.turn}] ${a.type} ${who}: ${what}`);
+  }
+
+  private ok(rule: string, good: boolean, a: Dict, what: () => string): void {
+    this.checked[rule] = (this.checked[rule] ?? 0) + 1;
+    if (!good) this.breach(a, `${rule} ${what()}`);
+  }
+
+  private log(id: string): Record_ {
+    let r = this.did.get(id);
+    if (!r) this.did.set(id, (r = {}));
+    return r;
+  }
+
+  private squads(units: Dict): Map<string, Squad> {
+    const out = new Map<string, Squad>();
+    for (const u of Object.values(units) as Dict[]) {
+      const root = u.attached_to ? units[u.attached_to] : u;
+      if (!root || !DEPLOYED(root)) continue;
+      const men = (u.models as Dict[]).filter((m) => m.alive !== false && m.position && !(m.position.x === 0 && m.position.y === 0)).map((m) => ({ unit: u.id, id: String(m.id), model: m, s: shapeOf(m) }));
+      const q = out.get(root.id);
+      if (q) { q.parts.push(u); q.men.push(...men); (q.words as Set<string>).add(''); for (const k of u.meta.keywords) (q.words as Set<string>).add(k); }
+      else out.set(root.id, { id: root.id, parts: [u], owner: root.owner, men, words: new Set(u.meta.keywords as string[]) });
+    }
+    for (const [k, q] of out) if (q.men.length === 0) out.delete(k);
+    return out;
+  }
+
+  private rootOf(id: string): string { return this.units[id]?.attached_to ?? id; }
+
+  private gapTo(a: Squad, b: Squad): number {
+    let best = Infinity;
+    for (const x of a.men) for (const y of b.men) if (dist(x.s.c, y.s.c) - x.s.r - y.s.r < best) best = Math.min(best, gap(x.s, y.s));
+    return best;
+  }
+
+  private foes(q: Squad, all: Map<string, Squad>): Squad[] { return [...all.values()].filter((x) => x.owner !== q.owner); }
+
+  /** 03.04; an AIRCRAFT does not hold others in place (23.02). */
+  private engagedWith(q: Squad, all: Map<string, Squad>, slack = 0): string[] {
+    return this.foes(q, all).filter((f) => this.gapTo(q, f) <= ENGAGED + slack).map((f) => f.id);
+  }
+
+  /** 03.03, 03.02: one group, each model within 2" of another and 9" of every other. */
+  private coherent(q: Squad): boolean {
+    if (q.men.length < 2) return true;
+    const seen = new Set([0]);
+    const todo = [0];
+    while (todo.length > 0) {
+      const i = todo.pop()!;
+      q.men.forEach((m, j) => { if (!seen.has(j) && gap(q.men[i].s, m.s) <= 2 + E) { seen.add(j); todo.push(j); } });
+    }
+    return seen.size === q.men.length && q.men.every((a) => q.men.every((b) => gap(a.s, b.s) <= 9 + E));
+  }
+
+  private big(w: { has(k: string): boolean }): boolean { return w.has('MONSTER') || w.has('VEHICLE'); }
+  private walker(w: { has(k: string): boolean }): boolean { return ['INFANTRY', 'BEASTS', 'SWARM', 'MOBILE'].some((k) => w.has(k)); }
+
+  /** Whatever happened: no model that changed place may stand on another, off the table or in a wall. */
+  private board(a: Dict, was: Map<string, Squad>, is: Map<string, Squad>): void {
+    if (/^(BEGIN|STAGE|SET_SCOUT|RESET|UNDO)/.test(a.type)) return; // still on the move
+    const old = new Map([...was.values()].flatMap((q) => q.men.map((m) => [`${m.unit}:${m.id}`, m] as const)));
+    const everyone = [...is.values()].flatMap((q) => q.men);
+    for (const q of is.values()) for (const m of q.men) {
+      const o = old.get(`${m.unit}:${m.id}`);
+      if (o && dist(o.s.c, m.s.c) < 0.001) continue;
+      this.ok('03.01 on the table', m.s.pts.every((p) => p.x >= -E && p.y >= -E && p.x <= W + E && p.y <= H + E), a, () => `${m.unit} ${m.id} is over the edge`);
+      const hit = everyone.find((x) => x !== m && overlaps(m.s, x.s, 0.04));
+      this.ok('03.01 not on another model', !hit, a, () => `${m.unit} ${m.id} stands on ${hit?.unit} ${hit?.id}`);
+      this.ok('13.06 not in a wall', !this.walls.some((w) => sweeps(m.model, m.s.c, m.s.c, Number(m.model.rotation ?? 0), w.pts, 0.04)), a, () => `${m.unit} ${m.id} stands in a wall`);
+    }
+  }
+
+  /** One model's path: length, enemy models and walls in the way. */
+  private path(a: Dict, q: Squad, unit: string, model: Dict, pts: readonly Leg[], end: number, max: number, was: Map<string, Squad>, o: { past?: 'light' | 'all'; move: string }): void {
+    const key = `${unit} ${model.id}`;
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += dist(pts[i - 1], pts[i]);
+    this.ok(`${o.move} distance`, len <= max + E, a, () => `${key} went ${len.toFixed(2)}" of ${max}"`);
+    for (let i = 1; i < pts.length; i++) {
+      const rot = pts[i].rot ?? end;
+      for (const f of this.foes(q, was)) {
+        if (f.words.has('AIRCRAFT') || o.past === 'all' || (o.past === 'light' && !this.big(f.words))) continue;
+        for (const m of f.men) {
+          if (toSegment(m.s.c, pts[i - 1], pts[i]) >= m.s.r + shapeOf(model, pts[i], rot).r) continue;
+          this.ok('03.01 not through enemies', !sweeps(model, pts[i - 1], pts[i], rot, m.s.pts, 0.06), a, () => `${key} went through ${f.id}`);
+        }
+      }
+      if (this.walker(q.words)) continue;
+      this.ok('13.06 not through walls', !this.walls.some((w) => !w.low && sweeps(model, pts[i - 1], pts[i], rot, w.pts, 0.06)), a, () => `${key} went through a wall`);
+    }
+  }
+
+  private moveOf(q: Squad): number { return Math.min(...q.parts.map((u) => Number(u.meta.stats.move))); }
+
+  private check(a: Dict, state: Dict, was: Map<string, Squad>, is: Map<string, Squad>): void {
+    const id = this.rootOf(String(a.actor_unit_id ?? a.unit_id ?? ''));
+    const before = was.get(id);
+    const after = is.get(id);
+    const p = (a.payload ?? {}) as Dict;
+    const round = Number(state.meta.battle_round);
+    const settle = (rule: string, q: Squad | undefined): void => { if (q) this.ok('03.03 coherency', this.coherent(q), a, () => `${rule}: not in coherency`); };
+    const aloof = (rule: string, q: Squad | undefined, d: number): void => {
+      if (!q) return;
+      for (const f of this.foes(q, is)) this.ok(rule, this.gapTo(q, f) > d - E, a, () => `${this.gapTo(q, f).toFixed(2)}" from ${f.id}`);
+    };
+    switch (a.type) {
+      case 'DEPLOY_UNIT':
+        if (after) this.ok('deploy in own zone', after.men.every((m) => m.s.pts.every((x) => this.inZone(x, after.owner))), a, () => 'outside the zone');
+        settle('deploy', after);
+        aloof('03.02 set up unengaged', after, ENGAGED);
+        break;
+      case 'CONFIRM_SCOUT_MOVE':
+        if (!before || !after) break;
+        for (const m of after.men) {
+          const x = Math.min(...after.parts.map((u) => Number(/Scouts (\d+)/.exec((u.meta.abilities ?? []).map((k: Dict) => k.name).join(';'))?.[1] ?? 0)));
+          const from = this.going.get(id)?.from.get(`${m.unit}:${m.id}`)?.[0];
+          if (from) this.ok('24.32 scout distance', dist(from, m.s.c) <= x + E, a, () => `${m.id} went ${dist(from, m.s.c).toFixed(2)}"`);
+        }
+        settle('scout', after);
+        aloof('24.32 scout ends 8" away', after, 8);
+        this.going.delete(id);
+        break;
+      case 'BEGIN_SCOUT_MOVE':
+        if (before) this.going.set(id, { type: 'normal', engaged: false, cap: 0, from: new Map(before.men.map((m) => [`${m.unit}:${m.id}`, [m.s.c]])) });
+        break;
+      case 'BEGIN_NORMAL_MOVE':
+      case 'BEGIN_ADVANCE':
+      case 'BEGIN_FALL_BACK': {
+        if (!before) break;
+        const type = a.type === 'BEGIN_ADVANCE' ? 'advance' : a.type === 'BEGIN_FALL_BACK' ? 'fall_back' : 'normal';
+        const held = this.engagedWith(before, was, -E).filter((f) => !was.get(f)!.words.has('AIRCRAFT'));
+        const r = this.log(id);
+        if (type === 'fall_back') this.ok('09.07 falls back when engaged', this.engagedWith(before, was, E).length > 0, a, () => 'was not engaged');
+        else this.ok('09.05/09.06 moves when unengaged', held.length === 0, a, () => `engaged with ${held.join(', ')}`);
+        this.ok('09.02 one move', !r.moved || r.moved === type, a, () => `already made a ${r.moved} move`);
+        this.ok('20.04 no move after arriving', !r.arrived, a, () => 'arrived this turn');
+        this.ok('23.02 AIRCRAFT only arrive', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT moved');
+        r.moved = type;
+        if (type === 'advance') r.advanced = true;
+        if (type === 'fall_back') r.fellBack = true;
+        this.going.set(id, { type, engaged: held.length > 0, cap: this.moveOf(before), from: new Map(before.men.map((m) => [`${m.unit}:${m.id}`, [m.s.c]])) });
+        break;
+      }
+      case 'STAGE_MODEL_MOVE': {
+        const g = this.going.get(id);
+        const k = `${p.model_source_unit_id ?? id}:${p.model_id}`;
+        if (g?.from.has(k)) g.from.get(k)!.push({ ...at(p.dest), rot: Number(p.rotation ?? 0) });
+        break;
+      }
+      case 'RESET_UNIT_MOVE': {
+        const g = this.going.get(id);
+        if (g) for (const [k, v] of g.from) g.from.set(k, [v[0]]);
+        break;
+      }
+      case 'CONFIRM_UNIT_MOVE': {
+        const g = this.going.get(id);
+        if (!g || !before || !after) break;
+        const active = (state.phase_state.movement?.active_moves ?? {})[id] ?? {};
+        const d6 = Number(active.advance_roll ?? 0);
+        if (g.type === 'advance') this.ok('09.06 one D6', d6 >= 1 && d6 <= 6, a, () => `rolled ${d6}`);
+        const skies = Boolean(active.took_to_skies);
+        const max = g.cap + (g.type === 'advance' ? d6 : 0) - (skies ? 2 : 0);
+        for (const m of after.men) {
+          const pts = g.from.get(`${m.unit}:${m.id}`);
+          if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), max, was, { move: `09 ${g.type}`, past: skies || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
+        }
+        settle(g.type, after);
+        aloof('09 ends unengaged', after, ENGAGED);
+        this.going.delete(id);
+        break;
+      }
+      case 'PLACE_REINFORCEMENT':
+      case 'PLACE_RAPID_INGRESS_REINFORCEMENT': {
+        if (!after) break;
+        const deep = a.placement_type === 'deep_strike';
+        const has = (re: RegExp): boolean => after.parts.every((u) => re.test(JSON.stringify([u.meta.abilities ?? [], u.meta.enhancements ?? []])));
+        this.ok('20.03 from the second round', round >= 2 || has(/Impulsive Recon/), a, () => `arrived in round ${round}`);
+        if (deep) this.ok('24.09 every model has Deep Strike', has(/Deep Strike/), a, () => 'no Deep Strike');
+        else {
+          this.ok('20.04 within 6" of an edge', this.byEdge(after), a, () => 'not by one edge');
+          if (round < 3) this.ok('20.04 not in the enemy zone before round 3', after.men.every((m) => !m.s.pts.some((x) => this.inZone(x, after.owner === 1 ? 2 : 1, -E))), a, () => 'in the enemy zone');
+        }
+        aloof('20.04 more than 8" from enemies', after, 8);
+        settle('arrival', after);
+        const r = this.log(id);
+        r.arrived = true;
+        break;
+      }
+      case 'CONFIRM_DISEMBARK': {
+        if (!after) break;
+        const ship = String(this.units[id]?.embarked_in ?? '');
+        const from = was.get(ship);
+        if (!from) break;
+        const t = this.log(ship);
+        const mode = t.moved || t.arrived ? 'rapid' : 'tactical';
+        this.ok('18.04 not after an advance or fall back', !t.advanced && !t.fellBack, a, () => `${ship} ${t.moved}`);
+        const combat = after.parts.some((u) => u.flags?.battle_shocked) && mode === 'tactical';
+        const reach = combat ? 6 : 3;
+        for (const m of after.men) {
+          const far = Math.max(...m.s.pts.map((x) => gap({ c: x, r: 0, round: false, pts: [x, x] }, from.men[0].s)));
+          this.ok('18.04 wholly within reach of the transport', far <= reach + E, a, () => `${m.id} reaches ${far.toFixed(2)}" of ${reach}"`);
+        }
+        settle('disembark', after);
+        if (!combat) aloof('03.02 set up unengaged', after, ENGAGED);
+        const r = this.log(id);
+        r.out = combat ? 'combat' : mode;
+        if (r.out !== 'tactical') r.noCharge = true;
+        break;
+      }
+      case 'SHOOT': this.shoot(a, id, was, before); break;
+      case 'DECLARE_CHARGE': {
+        if (!before) break;
+        const r = this.log(id);
+        this.ok('11.02 not engaged', this.engagedWith(before, was, -E).length === 0, a, () => 'is engaged');
+        this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
+        const rush = before.parts.some((u) => u.flags?.effect_advance_and_charge);
+        this.ok('11.02 no charge after advancing', !r.advanced || rush, a, () => 'advanced');
+        this.ok('11.02 no charge after falling back', !r.fellBack, a, () => 'fell back');
+        this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
+        this.ok('23.04 AIRCRAFT do not charge', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT');
+        this.ok('11.02 one charge a phase', !r.charged, a, () => 'already charged');
+        r.charged = true;
+        break;
+      }
+      case 'APPLY_CHARGE_MOVE':
+      case 'APPLY_HEROIC_INTERVENTION_MOVE': this.charge(a, id, was, is, this.hero); break;
+      case 'PILE_IN':
+      case 'CONSOLIDATE': this.shuffle(a, id, was, is, state); break;
+      default: break;
+    }
+  }
+
+  private inZone(p: P, seat: Seat, slack = E): boolean {
+    const z = this.zones[seat];
+    const near = Math.min(...z.map((q, i) => toSegment(p, q, z[(i + 1) % z.length])));
+    return inside(p, z) ? slack >= 0 || near > -slack : slack > 0 && near <= slack;
+  }
+
+  private byEdge(q: Squad): boolean {
+    // 03.02.02: a base too big to fit wholly within 6" of an edge has to touch it
+    return q.men.every((m) => {
+      const within = (f: (p: P) => number): boolean => Math.max(...m.s.pts.map(f)) <= 6 + E;
+      const touch = (f: (p: P) => number): boolean => 2 * m.s.r > 6 && Math.min(...m.s.pts.map(f)) <= 0.05;
+      return [(p: P) => p.x, (p: P) => W - p.x, (p: P) => p.y, (p: P) => H - p.y].some((f) => within(f) || touch(f)) || m.s.pts.every((p) => Math.min(p.x, W - p.x, p.y, H - p.y) <= 6 + E);
+    });
+  }
+
+  private shoot(a: Dict, id: string, was: Map<string, Squad>, q: Squad | undefined): void {
+    if (!q) return;
+    const r = this.log(id);
+    this.ok('10.02 one shooting a phase', !r.shot, a, () => 'already shot');
+    r.shot = 1;
+    this.ok('09.07 no shooting after falling back', !r.fellBack, a, () => 'fell back');
+    const held = this.engagedWith(q, was, -E);
+    const used = new Set<string>();
+    const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    for (const x of (a.payload?.assignments ?? []) as Dict[]) {
+      const t = was.get(this.rootOf(String(x.target_unit_id)));
+      if (!t) { this.breach(a, `10.02 target ${x.target_unit_id} is not on the table`); continue; }
+      this.ok('10.02 shoots an enemy', t.owner !== q.owner, a, () => t.id);
+      const guns = q.parts.flatMap((u) => (u.meta.weapons ?? []) as Dict[]).filter((w) => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(String(x.weapon_id)));
+      const gun = guns[0];
+      if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
+      const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
+      const reach = Number(gun.range);
+      const shooters = q.men.filter((m) => (x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`));
+      this.ok('04 the shooters are alive and there', shooters.length > 0, a, () => `${x.weapon_id}: ${x.model_ids}`);
+      for (const m of shooters) {
+        const d = Math.min(...t.men.map((f) => gap(m.s, f.s)));
+        this.ok('04.02 in range', d <= reach + E, a, () => `${x.weapon_id} ${m.id} at ${d.toFixed(1)}" of ${reach}"`);
+        const k = `${m.unit}:${m.id}:${x.weapon_id}:${x.target_unit_id}`;
+        this.ok('04.01 a weapon shoots once', !used.has(k), a, () => k);
+        used.add(k);
+      }
+      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted);
+      if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
+      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && held.includes(t.id), a, () => String(x.weapon_id));
+      const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);
+      if (/blast/.test(rules)) this.ok('24.04 no [BLAST] into a melee', !busy, a, () => `${x.weapon_id} into ${t.id}`);
+      if (busy && !held.includes(t.id)) this.ok('17.03 only MONSTER / VEHICLE units can be shot while engaged', this.big(t.words), a, () => t.id);
+    }
+  }
+
+  private charge(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>, before: Dict): void {
+    const q = was.get(id);
+    const now = is.get(id);
+    const paths = (a.payload?.per_model_paths ?? {}) as Dict;
+    if (!q || !now || Object.keys(paths).length === 0) return;
+    // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6
+    const hero = a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' ? before : null;
+    const roll = hero ? Number(hero.distance) : this.rolls.get(id);
+    if (hero) {
+      const sum = (hero.dice_rolls as number[]).reduce((x, y) => x + y, 0);
+      this.ok('15.11 the roll', roll === (hero.mode === 'into_the_fray' ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
+    }
+    this.ok('11.02 charge roll is 2D6', roll !== undefined && roll >= 2, a, () => `roll ${roll}`);
+    const targets = [...new Set(((a.payload.target_unit_ids ?? hero?.targets ?? []) as string[]).map((t) => this.rootOf(t)))];
+    for (const t of targets) {
+      const f = was.get(t);
+      if (f) this.ok('11.04 target within 12" and the roll', this.gapTo(q, f) <= Math.min(12, roll ?? 0) + E, a, () => `${t} at ${this.gapTo(q, f).toFixed(2)}"`);
+    }
+    for (const [k, path] of Object.entries(paths)) {
+      const [u, m] = k.includes(':') ? k.split(':') : [id, k];
+      const man = now.men.find((x) => x.unit === u && x.id === m);
+      if (!man) continue;
+      const pts = (path as unknown[]).map(at);
+      this.path(a, q, u, man.model, pts, Number(man.model.rotation ?? 0), roll ?? 0, was, { move: '11.04 charge' });
+      const old = q.men.find((x) => x.unit === u && x.id === m)!;
+      this.ok('11.04 ends closer to a target', targets.some((t) => was.get(t)?.men.some((f) => gap(man.s, f.s) < gap(old.s, f.s) + 0.001)), a, () => k);
+    }
+    const held = this.engagedWith(now, is, E);
+    for (const t of targets) this.ok('11.04 engaged with every target', held.includes(t) || !is.has(t), a, () => t);
+    for (const f of this.engagedWith(now, is, -E)) this.ok('11.04 engaged with no other enemy', targets.includes(f), a, () => f);
+    this.ok('03.03 coherency', this.coherent(now), a, () => 'charge: not in coherency');
+  }
+
+  private shuffle(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>, state: Dict): void {
+    const q = was.get(id);
+    const now = is.get(id);
+    if (!q || !now || Object.keys(a.movements ?? {}).length === 0) return;
+    const name = a.type === 'PILE_IN' ? '12.03 pile-in' : '12.08 consolidation';
+    const foes = this.foes(q, was).filter((f) => !f.words.has('AIRCRAFT') || q.words.has('FLY'));
+    const start = this.engagedWith(q, was, -E);
+    const max = 3;
+    void state;
+    let moved = 0;
+    for (const m of now.men) {
+      const old = q.men.find((x) => x.unit === m.unit && x.id === m.id)!;
+      const far = dist(old.s.c, m.s.c);
+      if (far < 0.01) continue;
+      moved++;
+      this.ok(`${name} distance`, far <= max + E, a, () => `${m.id} went ${far.toFixed(2)}"`);
+      const near = foes.flatMap((f) => f.men).reduce((b, f) => Math.min(b, gap(old.s, f.s)), Infinity);
+      this.ok(`${name}: base contact stays`, near > 0.005, a, () => `${m.unit} ${m.id} was in base contact`);
+      if (a.chosen_mode !== 'OBJECTIVE') {
+        const pool = start.length > 0 ? foes.filter((f) => start.includes(f.id)) : foes;
+        const gapOf = (s: Shape, f: Squad): number => Math.min(...f.men.map((x) => gap(s, x.s)));
+        const closest = [...pool].sort((x, y) => gapOf(old.s, x) - gapOf(old.s, y))[0];
+        if (closest) this.ok(`${name}: ends closer to the closest enemy`, gapOf(m.s, closest) < gapOf(old.s, closest) + 0.001, a, () => m.id);
+      }
+      for (const f of start) {
+        const e = was.get(f)!;
+        if (e.men.some((x) => gap(old.s, x.s) <= ENGAGED - E)) this.ok(`${name}: stays engaged`, is.get(f)?.men.some((x) => gap(m.s, x.s) <= ENGAGED + E) ?? true, a, () => `${m.id} left ${f}`);
+      }
+    }
+    if (moved === 0) return;
+    if (a.type === 'PILE_IN') this.ok('12.03 ends engaged', this.engagedWith(now, is, E).length > 0, a, () => 'not engaged');
+    this.ok('03.03 coherency', this.coherent(now), a, () => `${name}: not in coherency`);
+  }
+
+  private endOfTurn(is: Map<string, Squad>, a: Dict): void {
+    for (const q of is.values()) this.ok('03.03 coherent at the end of the turn', this.coherent(q), a, () => q.id);
+  }
+}

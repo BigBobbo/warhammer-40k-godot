@@ -11,7 +11,7 @@ import type { Body, World } from '../facts/world.ts';
 import type { MoveSpot } from '../placement/index.ts';
 import { other } from '../position.ts';
 import type { Dict } from '../position.ts';
-import { best, groupPositions, mine, step } from './shared.ts';
+import { best, groupPositions, marching, mine, step } from './shared.ts';
 import type { Expert, Look, Option } from './types.ts';
 
 const NAME = 'setup';
@@ -118,9 +118,13 @@ function deployment(look: Look): Option[] {
       const at = look.place.setup(p.first, p.at, { zone });
       if (!at) return null;
       const pos = groupPositions(look, p.first, at);
-      // the engine sets attached characters up beside their unit
       const head = p.first.id;
       const action: Dict = { type: 'DEPLOY_UNIT', unit_id: head, model_positions: pos[head].positions, model_rotations: pos[head].rotations, player: seat };
+      const joined = p.first.parts.filter((x) => x !== head);
+      if (joined.length > 0) {
+        action.character_model_positions = Object.fromEntries(joined.map((j) => [j, pos[j].positions]));
+        action.character_model_rotations = Object.fromEntries(joined.map((j) => [j, pos[j].rotations]));
+      }
       return { by: NAME, label: `deploy ${p.first.name}`, actions: [action], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }] };
     },
   }));
@@ -205,7 +209,9 @@ function scouts(look: Look): Option[] {
         out.push({ by: NAME, label: `scout ${b.name}`, actions: [], outcomes: [{ p: 1, world: withBodies(look.world, [[id, shifted(b, s.at)]]) }], finish: () => {
           const at = look.place.move(b, s, inches);
           if (!at || tooNear(look.world, placed(b, at.spots), 8.05 * PX)) return null;
-          const sets = b.models.map((m, i) => ({ type: 'SET_SCOUT_MODEL_DEST', unit_id: m.unit, model_id: m.id, destination: { x: at.spots[i].x, y: at.spots[i].y }, player: look.seat }));
+          const order = marching(b, at.spots);
+          if (!order) return null;
+          const sets = order.map((i) => ({ type: 'SET_SCOUT_MODEL_DEST', unit_id: b.models[i].unit, model_id: b.models[i].id, destination: { x: at.spots[i].x, y: at.spots[i].y }, player: look.seat }));
           return { by: NAME, label: `scout ${b.name}`, actions: [{ type: 'BEGIN_SCOUT_MOVE', unit_id: id, player: look.seat }, ...sets, { type: 'CONFIRM_SCOUT_MOVE', unit_id: id, player: look.seat }], outcomes: [{ p: 1, world: withBodies(look.world, [[id, placed(b, at.spots)]]) }] };
         } });
       }

@@ -26,7 +26,7 @@
 import { gdFormat } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, makeShape, modelDistance } from '@w40k/engine/geometry';
 import { placement, setupQueries } from '@w40k/engine/phases/setup';
-import type { EngineContext } from '@w40k/engine/engine';
+import { godotDefectOn, type EngineContext } from '@w40k/engine/engine';
 import { chargeTerrainKeywords, chargeUnitModels } from '@w40k/engine/rules/charge';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
@@ -325,7 +325,7 @@ export function chargeTrajectories(state: Dict, unitId: string, targets: readonl
       }
     }
     if (!to || best === Infinity) continue;
-    let eff = Math.max(best - ER_INCHES, 0) + chargeTerrainPenalty({ x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, hasFly, tkws, features, 11);
+    let eff = Math.max(best - ER_INCHES, 0) + terrainCost(state, { x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, hasFly, tkws, features, 11);
     eff = Math.max(best, eff); // 11e 11.04: the target must be within the roll itself
     lines.push({ modelId: String(m.id ?? ''), from, to, inches: eff });
     min = Math.min(min, eff);
@@ -560,6 +560,11 @@ export function baseExtentPx(m: Dict): number {
   return (Number(m.base_mm ?? 32) * PX_PER_INCH) / 25.4 / 2;
 }
 
+/** GODOT DEFECT TERRAIN-FLAT-COST: crossing terrain on the ground costs nothing (13.06); Godot adds a flat cost. */
+function terrainCost(state: Dict, ...hop: Parameters<typeof chargeTerrainPenalty>): number {
+  return godotDefectOn(state, 'TERRAIN-FLAT-COST') ? chargeTerrainPenalty(...hop) : 0;
+}
+
 /** The inches a charge hop from -> to spends (straight distance + terrain), as _charge_move_cost_inches. */
 export function chargeHopInches(state: Dict, unitId: string, from: V, to: V): number {
   const unit = state.units?.[unitId];
@@ -567,7 +572,7 @@ export function chargeHopInches(state: Dict, unitId: string, from: V, to: V): nu
   const tkws = (chargeTerrainKeywords(state, unitId) as unknown[]).map(String);
   const raw = Math.hypot(to.x - from.x, to.y - from.y) / PX_PER_INCH;
   if (raw <= 0) return 0;
-  return raw + chargeTerrainPenalty({ x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, kws.includes('FLY'), tkws, terrainFeaturesMemo(state as never), 11);
+  return raw + terrainCost(state, { x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, kws.includes('FLY'), tkws, terrainFeaturesMemo(state as never), 11);
 }
 
 /** The reach rings (per model, around its origin) and the target engagement-range rings after a charge roll. */

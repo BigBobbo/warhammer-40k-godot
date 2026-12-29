@@ -47,6 +47,7 @@ import { canMoveThrough11e } from '../geometry/terrain.ts';
 import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
 import { unitSkipsCollision } from '../phases/setup/queries.ts';
 import { attachedCharacterIds } from './attached.ts';
+import { attachedApart, attachedGroupOf } from './engagement.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 import type { PxModel, Shape } from '../geometry/bases.ts';
@@ -159,6 +160,12 @@ export function inEngagementRangeBounded(model: Dict, a: BoundedPx, em: Dict, b:
 
 /** RulesEngine._is_unit_in_engagement_range_charge: any alive model within 2" of an alive enemy model (null positions measure at (0,0)). */
 export function unitInEngagementRangeForCharge(unit: Dict, board: Dict): boolean {
+  // GODOT DEFECT ATTACHED-ENGAGED (rules/engagement.ts): fixed, the whole Attached unit counts (19.01)
+  if (attachedApart(board)) return partInEngagementRangeForCharge(unit, board);
+  return attachedGroupOf(unit, board).some((u) => partInEngagementRangeForCharge(u, board));
+}
+
+function partInEngagementRangeForCharge(unit: Dict, board: Dict): boolean {
   const owner = ownerRaw(unit);
   const all = unitsOf(board);
   const enemies: Array<[Dict, BoundedPx]> = [];
@@ -325,6 +332,8 @@ export interface Validation {
 
 /** RulesEngine._calculate_charge_terrain_penalty_rules over TerrainManager's features (inches). */
 export function chargePathTerrainPenalty(env: MoveEnv, path: readonly PathPoint[], hasFly: boolean, keywords: readonly unknown[]): number {
+  // GODOT DEFECT TERRAIN-FLAT-COST: no flat cost for crossing terrain on the ground (13.06, 11.02); solid dense pieces are refused separately
+  if (!godotDefect(env.ctx, 'TERRAIN-FLAT-COST')) return 0.0;
   const features = terrainFeaturesMemo(env.state as never);
   let total = 0.0;
   for (let i = 1; i < path.length; i++) {

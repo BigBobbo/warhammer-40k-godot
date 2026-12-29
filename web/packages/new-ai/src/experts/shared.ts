@@ -3,7 +3,7 @@
 import { chanceToLose, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { twoD6 } from '../facts/dice.ts';
-import { PX } from '../facts/geometry.ts';
+import { gap, moveBase, PX } from '../facts/geometry.ts';
 import { bodyGap, brawl, ENGAGED, hidden, sees, volley } from '../facts/threat.ts';
 import type { Guns } from '../facts/threat.ts';
 import { hurt, isAircraft, onTable, side, withBodies } from '../facts/world.ts';
@@ -115,4 +115,22 @@ export function groupPositions(look: Look, b: Body, at: Layout): Record<string, 
 
 export function best<T>(list: readonly T[], score: (t: T) => number, count: number): T[] {
   return list.map((t) => ({ t, s: score(t) })).sort((a, b) => b.s - a.s).slice(0, count).map((x) => x.t);
+}
+
+/** The order in which the models can take their places without ending on one that has yet to move. */
+export function marching(b: Body, spots: readonly { x: number; y: number; rot: number }[]): number[] | null {
+  const waiting = new Set(b.models.map((_m, i) => i));
+  const out: number[] = [];
+  while (waiting.size > 0) {
+    let moved = false;
+    for (const i of waiting) {
+      const to = moveBase(b.models[i].base, spots[i], spots[i].rot);
+      if ([...waiting].some((j) => j !== i && gap(to, b.models[j].base) < 1)) continue;
+      out.push(i);
+      waiting.delete(i);
+      moved = true;
+    }
+    if (!moved) return null; // two models swapping places: another spot will do
+  }
+  return out;
 }

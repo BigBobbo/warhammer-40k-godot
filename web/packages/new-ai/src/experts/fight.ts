@@ -69,16 +69,14 @@ function urgency(look: Look, prices: Prices, b: Body): number {
 
 // ── moving 3" ───────────────────────────────────────────────────────────
 
-function moved(look: Look, b: Body, at: Layout): { movements: Dict; rotations: Dict } {
+function moved(b: Body, at: Layout): { movements: Dict } {
   const movements: Dict = {};
-  const rotations: Dict = {};
   b.models.forEach((m, i) => {
     if (at.paths[i].length < 2) return;
     const key = m.unit === b.id ? String(m.index) : `${m.unit}:${m.index}`;
     movements[key] = { x: at.spots[i].x, y: at.spots[i].y };
   });
-  void look;
-  return { movements, rotations };
+  return { movements };
 }
 
 /** Pile in (12.03), or an Ongoing / Engaging consolidation (12.08): towards the enemy. */
@@ -100,7 +98,7 @@ function closer(look: Look, b: Body, type: 'PILE_IN' | 'CONSOLIDATE'): Option[] 
       const prices = new Prices(look);
       gain = Math.max(...targets.map((t) => prices.hit(t, brawl(b, t)) + prices.hit(b, brawl(t, b)) * 1.2));
     }
-    out.push(step(look, NAME, `${b.name} ${type === 'PILE_IN' ? 'piles in' : 'consolidates'}`, [{ type, unit_id: b.id, ...moved(look, b, at), player: look.seat }], withBodies(look.world, [[b.id, there]]), gain));
+    out.push(step(look, NAME, `${b.name} ${type === 'PILE_IN' ? 'piles in' : 'consolidates'}`, [{ type, unit_id: b.id, ...moved(b, at), player: look.seat }], withBodies(look.world, [[b.id, there]]), gain));
   }
   return out;
 }
@@ -119,7 +117,7 @@ function toObjective(look: Look, b: Body): Option[] {
       const to = { x: c.x + ((o.at.x - c.x) / len) * Math.min(len, go * PX), y: c.y + ((o.at.y - c.y) / len) * Math.min(len, go * PX) };
       const at = look.place.shuffle(b, to, 3, (m, s) => table.toObjective({ ...m.base, x: s.x, y: s.y, rot: s.rot }, o) <= 0 || Math.hypot(s.x - o.at.x, s.y - o.at.y) < Math.hypot(m.base.x - o.at.x, m.base.y - o.at.y) - 1);
       if (!at) continue;
-      out.push(step(look, NAME, `${b.name} consolidates to ${o.id}`, [{ type: 'CONSOLIDATE', unit_id: b.id, ...moved(look, b, at), chosen_mode: 'objective', chosen_objective: o.id, player: look.seat }], withBodies(look.world, [[b.id, placed(b, at.spots)]])));
+      out.push(step(look, NAME, `${b.name} consolidates to ${o.id}`, [{ type: 'CONSOLIDATE', unit_id: b.id, ...moved(b, at), chosen_mode: 'objective', chosen_objective: o.id, player: look.seat }], withBodies(look.world, [[b.id, placed(b, at.spots)]])));
       break;
     }
   }
@@ -134,7 +132,8 @@ interface Blow { readonly unit: string; readonly weapon: Weapon; readonly models
 function strike(look: Look, b: Body): Option[] {
   const prices = new Prices(look);
   const foes = facing(look, b);
-  const skip = step(look, NAME, `${b.name} strikes nobody`, [{ type: 'SKIP_UNIT', unit_id: b.id, player: look.seat }], look.world, -0.0005);
+  const back = (e: Body): number => (e.flags.has_fought ? 0 : prices.hit(b, brawl(e, b)));
+  const skip = step(look, NAME, `${b.name} strikes nobody`, [{ type: 'SKIP_UNIT', unit_id: b.id, player: look.seat }], look.world, foes.reduce((s, e) => s + back(e), 0) - 0.0005);
   const units = look.rules.state.units as Dict;
   const able = b.parts.flatMap((p) => {
     const u = units[p] as Dict;
@@ -166,10 +165,10 @@ function strike(look: Look, b: Body): Option[] {
     if (blows.size === 0) continue;
     let outcomes = [{ p: 1, world: look.world, bonus: 0 }];
     for (const [e, dmg] of dealt) {
-      // enemies still to fight strike back if they live
-      const back = e.flags.has_fought ? 0 : prices.hit(b, brawl(e, b));
-      outcomes = outcomes.flatMap((o) => outcomesOf(o.world, e, dmg).map((x) => ({ p: o.p * x.p, world: x.world, bonus: o.bonus + (x.world.bodies.has(e.id) ? back : 0) })));
+      outcomes = outcomes.flatMap((o) => outcomesOf(o.world, e, dmg).map((x) => ({ p: o.p * x.p, world: x.world, bonus: 0 })));
     }
+    // enemies still to fight strike back if they live
+    outcomes = outcomes.map((o) => ({ ...o, bonus: foes.reduce((s, e) => s + (o.world.bodies.has(e.id) ? back(e) : 0), 0) }));
     const acts: Dict[] = [...blows.values()].map((x) => ({ type: 'ASSIGN_ATTACKS', unit_id: x.unit, target_id: x.target.id, weapon_id: x.weapon.id, attacking_models: x.models, player: look.seat }));
     acts.push({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: look.seat });
     out.push({ by: NAME, label: `${b.name} strikes ${[...dealt.keys()].map((e) => e.name).join(' and ')}`, actions: acts, outcomes });
