@@ -1,0 +1,208 @@
+// The judge: how likely is this seat to win from a given picture of the battle? (design section 4)
+// Hand-written and simple on purpose; a learned judge can replace it (createBrain takes any Judge).
+// The estimate is a victory point margin: points already scored, points the objectives and cards are
+// expected to bring, and what each side has left to fight with. A draw counts as half a win (A5).
+import { chanceToLose } from '../facts/attack.ts';
+import { PX, dist } from '../facts/geometry.ts';
+import { nextTurn } from '../facts/threat.ts';
+import { centre, isAircraft, side } from '../facts/world.ts';
+import type { Body, World } from '../facts/world.ts';
+import type { Objective, Table } from '../facts/table.ts';
+import { other } from '../position.ts';
+import type { Dict, Seat } from '../position.ts';
+import { cardValue } from './cards.ts';
+
+export interface Judge {
+  readonly name: string;
+  /** Chance (0–1) that `seat` wins from `w`; `extra`: victory points an option brings that the board does not show. */
+  winChance(w: World, seat: Seat, extra?: number): number;
+}
+
+export interface Weights {
+  /** VP that 100 points of living units are worth over a whole game. */
+  readonly material: number;
+  /** How much of a turn's threat counts when the other side acts first. */
+  readonly later: number;
+  /** Chance to still hold next turn what is held now, per turn. */
+  readonly fade: number;
+  /** VP a command point is worth. */
+  readonly command: number;
+  /** VP margin that makes a win 73% likely in the last turn. */
+  readonly sharp: number;
+}
+export const WEIGHTS: Weights = { material: 1.9, later: 0.55, fade: 0.86, command: 0.6, sharp: 5 };
+
+const LAST = 5;
+const reachCache = new WeakMap<Body, readonly number[]>();
+
+/** For each objective, how much of the unit's weight it can bring there soon (1: there now). */
+export function reachOf(b: Body, w: World): readonly number[] {
+  const src = b.where === 'embarked' && b.inside ? (w.bodies.get(b.inside) ?? b) : b;
+  if (src.where === 'reserves') return w.table.objectives.map(() => (isAircraft(b) ? 0 : 0.14));
+  if (src.where !== 'table') return w.table.objectives.map(() => 0);
+  const hit = src === b ? reachCache.get(b) : undefined;
+  if (hit) return hit;
+  let raw = w.table.objectives.map((o) => {
+    let g = Infinity;
+    for (const m of src.models) g = Math.min(g, w.table.toObjective(m.base, o));
+    if (g <= 0) return src === b ? 1 : 0.6;
+    const turns = g / PX / Math.max(4, b.stats.move);
+    return turns <= 1 ? 0.62 - 0.22 * turns : turns <= 2 ? 0.4 - 0.2 * (turns - 1) : turns <= 3.5 ? 0.12 : 0.04;
+  });
+  // a unit can only be in one place: standing on one objective makes it a weak claim on the others
+  if (raw.some((r) => r === 1)) raw = raw.map((r) => (r === 1 ? 1 : r * 0.3));
+  else { const sum = raw.reduce((a, r) => a + r, 0); if (sum > 1) raw = raw.map((r) => r / sum); }
+  if (src === b) reachCache.set(b, raw);
+  return raw;
+}
+
+/** Share of each unit expected to be lost to the other side's next full turn. */
+function losses(attackers: readonly Body[], defenders: readonly Body[], table: Table): Map<Body, number> {
+  const left = new Map<Body, number>();
+  for (const d of defenders) if (d.where === 'table') left.set(d, d.wounds);
+  const strikers = attackers.filter((a) => a.where === 'table').map((a) => {
+    let best = 0;
+    const on = [...left.keys()].map((d) => {
+      const s = nextTurn(a, d, table);
+      const dmg = s.shoot.mean + s.melee.mean;
+      const worth = (Math.min(dmg, d.wounds) / d.wounds) * d.stats.points;
+      if (worth > best) best = worth;
+      return { d, dmg };
+    });
+    return { best, on };
+  }).sort((x, y) => y.best - x.best);
+  for (const s of strikers) {
+    let pick: Body | null = null;
+    let dealt = 0;
+    let top = 0;
+    for (const { d, dmg } of s.on) {
+      const have = left.get(d)!;
+      if (dmg <= 0 || have <= 0) continue;
+      const hit = Math.min(have, dmg);
+      const worth = (hit / d.stats.startWounds) * d.stats.points * (dmg >= have ? 1.35 : 1);
+      if (worth > top) { top = worth; pick = d; dealt = hit; }
+    }
+    if (pick) left.set(pick, left.get(pick)! - dealt * 0.85);
+  }
+  const out = new Map<Body, number>();
+  for (const [d, l] of left) out.set(d, 1 - Math.max(0, l) / d.wounds);
+  return out;
+}
+
+/** Points a unit is worth as it stands: hurt units are worth less, but keep acting until they die. */
+const worth = (b: Body): number => b.stats.points * (0.35 + 0.65 * Math.min(1, b.wounds / Math.max(1, b.stats.startWounds)));
+
+/** Objective control right now (14.01–14.02): 0 nobody. */
+export function controller(w: World, o: Objective): number {
+  const oc = { 1: 0, 2: 0 };
+  for (const b of w.bodies.values()) if (b.where === 'table' && !b.shocked) for (const m of b.models) if (w.table.toObjective(m.base, o) <= 0) oc[b.owner] += m.oc;
+  return oc[1] > oc[2] ? 1 : oc[2] > oc[1] ? 2 : 0;
+}
+
+/** How many more turns of its own `seat` will have, counting the current one. */
+function turnsLeft(w: World, seat: Seat): number {
+  const done = w.turn !== seat && seat === w.first ? 1 : 0;
+  return Math.max(0, LAST - w.round + 1 - done);
+}
+
+function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly number[], enemyLoss: number, killChance: number, k: Weights): number {
+  const mine = w.turn === seat;
+  const turns = turnsLeft(w, seat);
+  let vp = 0;
+  const count = (rule: Dict, p: readonly number[]): number => w.table.objectives.reduce((s, o, i) => s + (rule.exclude_home && o.home !== 0 ? 0 : p[i]), 0);
+  for (const rule of w.primary[seat]) {
+    const from = Number(rule.rounds?.[0] ?? 1);
+    // the turns in which this rule can still pay
+    const ahead: number[] = [];
+    for (let i = 0; i < turns; i++) { const round = LAST - turns + 1 + i; if (round >= from) ahead.push(i); }
+    const fade = (i: number): number => k.fade ** i;
+    switch (rule.type) {
+      case 'per_objective': {
+        // paid at the end of the Command phase, and at the end of the turn in round 5
+        const share = count(rule, hold);
+        const real = count(rule, now.map((c) => (c === seat ? 1 : 0)));
+        for (const i of ahead) {
+          if (mine && i === 0) { if (w.round >= LAST) vp += Number(rule.vp_per) * real; continue; }
+          vp += Math.min(15, Number(rule.vp_per) * share) * fade(i);
+        }
+        break;
+      }
+      case 'hold_central':
+        w.table.objectives.forEach((o, i) => {
+          if (!o.central) return;
+          if (rule.when === 'eog') { vp += Number(rule.vp) * hold[i] * k.fade ** Math.max(0, LAST - w.round); return; }
+          for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? (now[i] === seat ? 1 : 0) : hold[i] * fade(j));
+        });
+        break;
+      case 'hold_new': {
+        const fresh = w.table.objectives.filter((o, i) => !(rule.exclude_home && o.home) && now[i] === seat && w.heldAtStart[o.id] !== undefined && Number(w.heldAtStart[o.id]) !== seat).length;
+        for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? Math.min(1, fresh) : 0.45 * fade(j));
+        break;
+      }
+      case 'destroyed_min':
+        for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 && w.kills[seat] >= Number(rule.min ?? 1) ? 1 : killChance * fade(j));
+        break;
+      default:
+        for (const j of ahead) vp += 2 * count({ exclude_home: false }, hold) * fade(j) * 0.4;
+    }
+  }
+  if (mine) for (const c of w.cards[seat]) vp += cardValue(c, w, seat, now);
+  void enemyLoss;
+  return vp;
+}
+
+export function createJudge(weights: Weights = WEIGHTS): Judge {
+  const margin = (w: World, me: Seat): number => {
+    const foe = other(me);
+    const us = side(w, me);
+    const them = side(w, foe);
+    const ours = losses(them, us, w.table);
+    const theirs = losses(us, them, w.table);
+    // the side that acts next hurts the other before it can answer
+    const next = w.turn === me ? foe : me;
+    const kUs = next === foe ? 1 : weights.later;
+    const kThem = next === me ? 1 : weights.later;
+    const lossOf = (b: Body): number => {
+      const src = b.where === 'embarked' && b.inside ? w.bodies.get(b.inside) : b;
+      const l = (src ? (b.owner === me ? ours.get(src) : theirs.get(src)) : 0) ?? 0;
+      return l * (b.owner === me ? kUs : kThem) * (src === b ? 1 : 0.35);
+    };
+    const now = w.table.objectives.map((o) => controller(w, o));
+    const weight = { [me]: w.table.objectives.map(() => 0), [foe]: w.table.objectives.map(() => 0) } as Record<number, number[]>;
+    for (const b of w.bodies.values()) {
+      if (b.oc <= 0) continue;
+      const stay = 1 - lossOf(b);
+      const r = reachOf(b, w);
+      for (let i = 0; i < r.length; i++) weight[b.owner][i] += b.oc * r[i] * stay;
+    }
+    const hold = (s: Seat): number[] => w.table.objectives.map((_o, i) => { const a = weight[s][i] ** 2; const b = weight[other(s)][i] ** 2; return a / (a + b + 0.8); });
+    const killChance = (att: Seat, loss: Map<Body, number>): number => {
+      let miss = 1;
+      for (const b of w.bodies.values()) if (b.owner !== att) { const l = loss.get(b) ?? 0; if (l > 0.3) miss *= 1 - chanceToLose({ mean: l * b.wounds, variance: b.wounds * l + 1 }, b.wounds); }
+      return 1 - miss;
+    };
+    const total = (s: Seat): number => {
+      const units = s === me ? us : them;
+      const living = units.reduce((a, b) => a + worth(b) * (1 - lossOf(b) * 0.9) * (b.where === 'reserves' && w.round >= 3 ? 0.6 : 1), 0);
+      const time = (LAST - w.round + (w.turn === s ? 1 : 0.6)) / LAST;
+      return w.vp[s] + seatPoints(w, s, hold(s), now, 0, killChance(s, s === me ? theirs : ours), weights)
+        + (living / 100) * weights.material * (0.12 + 0.88 * time) + w.cp[s] * weights.command * Math.min(1, time * 2);
+    };
+    return total(me) - total(foe) + spread(us, w) * 0.02;
+  };
+  return {
+    name: 'hand-written',
+    winChance(w, me, extra = 0) {
+      const left = Math.max(0, LAST - w.round) + 0.5;
+      return 1 / (1 + Math.exp(-(margin(w, me) + extra) / (weights.sharp + 2.4 * Math.sqrt(left * 4))));
+    },
+  };
+}
+
+/** A tiny nudge towards the middle of the board, so units with nothing better to do still take part. */
+function spread(us: readonly Body[], w: World): number {
+  const mid = { x: w.table.width / 2, y: w.table.height / 2 };
+  let s = 0;
+  for (const b of us) if (b.where === 'table' && !isAircraft(b)) s -= dist(centre(b), mid) / (10 * PX);
+  return s;
+}

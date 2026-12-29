@@ -1,0 +1,25 @@
+{
+  "name": "@w40k/new-ai",
+  "private": true,
+  "type": "module",
+  "description": "The new web-game AI (.llm/new-ai-design.md): experts suggest legal options, a judge picks by chance of winning, the brain commits one step at a time. Independent of @w40k/ai. No DOM, no timers, no file IO in src/.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./position": "./src/position.ts",
+    "./facts": "./src/facts/index.ts",
+    "./placement": "./src/placement/index.ts",
+    "./experts": "./src/experts/index.ts",
+    "./judge": "./src/judge/index.ts",
+    "./brain": "./src/brain.ts",
+    "./seat": "./src/seat.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "games": "node scripts/games.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*",
+    "@w40k/net": "*"
+  }
+}

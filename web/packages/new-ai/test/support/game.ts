@@ -1,0 +1,61 @@
+// A new game for the headless runs: the web game's own setup (buildNewGame) in a real net Room, both seats
+// "human" to the engine, so every action passes the same checks as a person's click.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { SeedSource } from '@w40k/engine/rng';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import type { State } from '@w40k/engine/core';
+import { nodeGameData } from '@w40k/sim/game-node';
+import { buildNewGame } from '@w40k/board/setup';
+import type { SetupTables } from '@w40k/board/setup';
+import { Room } from '@w40k/net';
+import { applyChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
+
+export const BOARDS = {
+  A: { terrain: 'take_and_hold_vs_purge_the_foe_3', deployment: 'hammer_anvil' },
+  B: { terrain: 'take_and_hold_vs_purge_the_foe_2', deployment: 'search_and_destroy' },
+  C: { terrain: 'take_and_hold_vs_purge_the_foe_1', deployment: 'sweeping_engagement' },
+} as const;
+export type BoardId = keyof typeof BOARDS;
+
+export const ARMIES = {
+  custodes: { file: 'custodes_moritoi', disposition: 'take_and_hold' },
+  orks: { file: 'multiple_orkasms', disposition: 'purge_the_foe' },
+} as const;
+export type ArmyId = keyof typeof ARMIES;
+
+let cached: SetupTables | null = null;
+function tables(): SetupTables {
+  if (cached === null) {
+    const army = fileURLToPath(new URL('./generated/army-40kdc.json', import.meta.resolve('@w40k/engine/data')));
+    cached = { ...nodeGameData(), armyTables: JSON.parse(readFileSync(army, 'utf8')) } as SetupTables;
+  }
+  return cached;
+}
+
+const armyText = (file: string): string => readFileSync(fileURLToPath(new URL(`../../../../../40k/armies/${file}.json`, import.meta.url)), 'utf8');
+
+export interface GameSetup {
+  board: BoardId;
+  /** The army in seat 1 (the other plays seat 2). */
+  first: ArmyId;
+  seed: number;
+}
+
+export function newRoom(g: GameSetup): Room {
+  const t = tables();
+  const second: ArmyId = g.first === 'custodes' ? 'orks' : 'custodes';
+  const a = { 1: ARMIES[g.first], 2: ARMIES[second] };
+  const { state, problems } = buildNewGame(t, {
+    armies: { 1: { name: a[1].file, text: armyText(a[1].file) }, 2: { name: a[2].file, text: armyText(a[2].file) } },
+    dispositions: { 1: a[1].disposition, 2: a[2].disposition },
+    deployment: BOARDS[g.board].deployment,
+    terrain: BOARDS[g.board].terrain,
+    seed: g.seed,
+  });
+  if (problems.length > 0) throw new Error(`army problems: ${problems.join('; ')}`);
+  applyChanges(state as never, rulesProfileChange() as never); // the rules fixes a new web game plays (app.ts)
+  const ctx = createEngineContext(t as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(g.seed), counter: 0 }), seats: { isAi: () => false, networked: false } });
+  return Room.create({ room: `new-ai-${g.board}-${g.first}-${g.seed}`, ctx, state: state as State, tokens: { '1': '1', '2': '2' }, rngSeeds: 'none', shareRng: true, keepResults: 1 });
+}

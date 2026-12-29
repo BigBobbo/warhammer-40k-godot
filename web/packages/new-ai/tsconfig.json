@@ -1,0 +1,10 @@
+{
+  "//": "Strict typecheck of packages/new-ai (npm run typecheck -w @w40k/new-ai).",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/new-ai.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+}
