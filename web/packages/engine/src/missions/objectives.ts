@@ -59,13 +59,15 @@ export function buildObjectives(state: Dict, deployment: string, layoutObjective
         radius_mm: gdIntOf(get(obj, 'radius_mm', 40)),
         zone: gdStr(get(obj, 'zone', 'no_mans_land')),
         source_pieces: structuredClone(arrOf(get(obj, 'source_pieces', []))),
+        ...(typeof obj.designation === 'string' ? { designation: obj.designation } : {}),
       });
     }
   } else {
     if (zones === undefined) throw new Error('missions: no layout objectives and no deploymentZones data (ctx.data.deploymentZones)');
     objectives = zones.getObjectivesPx(deployment).map((o) => ({ id: o.id, position: o.position, radius_mm: o.radius_mm, zone: o.zone }));
   }
-  assignObjectiveDesignations(state, objectives);
+  // a board that names its objectives (the official ones: a card can have two central objectives) keeps its names
+  if (!objectives.every((o) => typeof o.designation === 'string')) assignObjectiveDesignations(state, objectives);
   return objectives;
 }
 

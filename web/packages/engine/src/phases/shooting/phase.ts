@@ -80,6 +80,7 @@ import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, 
 import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
+import { polygonsOverlapPx } from '../../missions/zones.ts';
 import { boardShare, boardShareShared, boardSource } from '../../core/board-share.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
@@ -2269,7 +2270,9 @@ export class ShootingPhase {
       if (polygon.length === 0) continue;
       if (Object.keys(territory).length > 0) {
         let anyInside = false;
-        for (const p of polygon) {
+        // "a terrain area that is not within your territory": no part of the area in it (01.04)
+        if (territory.poly !== undefined) anyInside = polygonsOverlapPx(polygon.map((q: Dict) => vec(Number(q.x), Number(q.y))), territory.poly);
+        else for (const p of polygon) {
           if (p.x >= territory.min.x && p.x <= territory.max.x && p.y >= territory.min.y && p.y <= territory.max.y) {
             anyInside = true;
             break;

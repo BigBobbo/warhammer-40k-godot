@@ -19,6 +19,9 @@ So the calc board shows the official table, while the game, and the what-if star
 The one-board work (S3/S4/S6) keeps the calc's official geometry and gives calc-started engine games the calc's
 layout (decisions D1/D2). This note is only about the game itself.
 
+**Update 2026-12-29:** new web games of Take and Hold vs Purge the Foe use the official Layouts A, B and C
+(`new-ai-boards-check.md`). The other 42 layouts are still as described here.
+
 ## Numbers
 
 Method: the engine's view of each layout (`@w40k/board/calc` `calcBoardView`, empty armies, the calc's deployment)

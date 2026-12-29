@@ -530,6 +530,20 @@ test('_get_secondary_action_options: Plunder (terrain outside own territory, onc
   assert.ok(d.logs.includes('ShootingPhase: Plunder - already performed this turn (once per turn)'));
 });
 
+test('Plunder on a board with its own territories: an area any part of which is in yours cannot be plundered', () => {
+  const units = twoUnits();
+  units.OUT = unit('OUT', 1, [[1600, 500]]);
+  units.ASTRIDE = unit('ASTRIDE', 1, [[1010, 1100]]);
+  const st = withMissions(mkState(units), ['plunder']);
+  // territories split corner to corner: (1600, 500) is in the opponent's, though it is in the top half
+  st.board.territories = [{ player: 1, poly: [{ x: 0, y: 0 }, { x: 1760, y: 0 }, { x: 0, y: 2400 }] }, { player: 2, poly: [{ x: 1760, y: 0 }, { x: 1760, y: 2400 }, { x: 0, y: 2400 }] }];
+  const box = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  st.board.terrain_features = [{ id: 'far', type: 'ruins', polygon: box(1500, 400, 1700, 600) }, { id: 'astride', type: 'ruins', polygon: box(800, 1000, 1100, 1200) }];
+  const { sp } = rig(st);
+  assert.equal(sp.plunderTerrainForUnit('OUT', 1).id, 'far');
+  assert.deepEqual(sp.plunderTerrainForUnit('ASTRIDE', 1), {});
+});
+
 test('_get_plunder_terrain_for_unit: a model on the edge two areas share is in the first listed (Geometry2D.is_point_in_polygon: on-edge is inside)', () => {
   // g08 (replay-extra) SHOOTING#4: Allarus at y=760, on the edge area-medium-27 (listed first, y 600..760)
   // shares with area-short-line-33 (y 760..1000). Godot plunders area-medium-27; a plain even-odd test

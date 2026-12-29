@@ -108,10 +108,14 @@ export function controlsEnemyHome11e(v: MmRead, player: number): boolean {
   return false;
 }
 
-/** MissionManager._get_central_objective_id_11e: the "central" designation, else the objective nearest the board centre. */
-export function centralObjectiveId11e(state: State): string {
-  const centrals = objectiveIdsByDesignation(state, 'central');
-  if (centrals.length > 0) return centrals[0] as string;
+/**
+ * Every central objective: the "central" designation, else the objective nearest the board centre. Godot knows one
+ * (MissionManager._get_central_objective_id_11e); the official cards can have two, and the missions score for "one or
+ * more central objectives".
+ */
+export function centralObjectiveIds11e(state: State): string[] {
+  const centrals = objectiveIdsByDesignation(state, 'central') as string[];
+  if (centrals.length > 0) return centrals;
   const size = dictOf(get(dictOf(get(state, 'board', {})), 'size', {}));
   const center = vec((Number(get(size, 'width', 44)) / 2.0) * 40, (Number(get(size, 'height', 60)) / 2.0) * 40);
   let bestId = '';
@@ -125,7 +129,22 @@ export function centralObjectiveId11e(state: State): string {
       bestId = get(obj, 'id', '');
     }
   }
-  return bestId;
+  return bestId === '' ? [] : [bestId];
+}
+
+/** The central objectives the player controls. */
+export function controlledCentrals11e(v: MmRead, player: number): string[] {
+  return centralObjectiveIds11e(v.state).filter((id) => eqInt(controllerOf(v, id), player));
+}
+
+/**
+ * Vital Link: the player's operation markers within range of the central objectives in `ids`. A board with one central
+ * objective has them all on it (Godot's single count); with two, operation_markers_at says where each one is.
+ */
+export function operationMarkersAt11e(state: State, st: Dict, ids: readonly string[]): number {
+  if (centralObjectiveIds11e(state).length <= 1) return ids.length > 0 ? gdIntOf(get(st, 'operation_markers', 0)) : 0;
+  const at = dictOf(get(st, 'operation_markers_at', {}));
+  return ids.reduce((n, id) => n + gdIntOf(get(at, id, 0)), 0);
 }
 
 /** MissionManager._get_home_objective_id_11e. */

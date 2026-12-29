@@ -23,7 +23,7 @@ import { Tx } from '../../core/tx.ts';
 import { SmmWork } from '../../missions/secondary/state.ts';
 import { checkAndReportUnitDestroyed, onActionCompletedTx } from '../../missions/secondary/events.ts';
 import { unitInObjectiveRange } from '../../missions/secondary/interactions.ts';
-import { deploymentZonePolygonPx, hasModelWithinRange, isUnitWhollyInZone } from '../../missions/zones.ts';
+import { boardTerritoryPx, deploymentZonePolygonPx, hasModelWithinRange, isUnitWhollyInZone } from '../../missions/zones.ts';
 import { stateTerrainPieces } from '../../missions/util.ts';
 import { vec } from '../../compat/f32.ts';
 
@@ -76,6 +76,8 @@ export const SECONDARY_MISSIONS: SecondaryMissionManagerPort = Object.freeze({
  * centre, the larger axis offset decides). Vector2 maths in float32.
  */
 export function ownTerritoryRect(state: State, player: number): Dict {
+  const own = boardTerritoryPx(state, player);
+  if (own !== null) return { poly: own };
   const zone = deploymentZonePolygonPx(state, player);
   if (zone.length === 0) return {};
   const size = (state.board?.size ?? {}) as Dict;

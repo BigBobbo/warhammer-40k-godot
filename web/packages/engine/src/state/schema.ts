@@ -469,6 +469,8 @@ export interface GodotBoard {
   terrain_features?: GodotTerrainFeature[];
   /** layout id; on load Godot reloads terrain_features from this layout file */
   terrain_layout?: string;
+  /** the players' territories in pixels, on a board that brings its own (the official boards; not Godot's) */
+  territories?: Array<{ player: number; poly: Array<{ x: number; y: number }> }>;
   /** written by FactionAbilityManager.load_state (Ork loot objective) */
   loot_objective?: PerPlayer<string>;
   [key: string]: unknown;

@@ -19,7 +19,9 @@ import {
   assignBoobyTrapUnits11e,
   battleRound,
   boobyTrapCandidates11e,
-  centralObjectiveId11e,
+  centralObjectiveIds11e,
+  controlledCentrals11e,
+  operationMarkersAt11e,
   condemnEligibleUnits11e,
   controlledObjectives,
   controllerOf,
@@ -163,8 +165,7 @@ export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg =
     case 'locate_and_deny': {
       const markers = arrOf(v.d.relic_markers_11e);
       if (markers.length <= 1) return {};
-      const central = centralObjectiveId11e(v.state);
-      if (central === '' || !eqInt(controllerOf(v, central), player) || !friendlyUnitInRangeOfObjective11e(v.state, player, central)) return {};
+      if (!controlledCentrals11e(v, player).some((id) => friendlyUnitInRangeOfObjective11e(v.state, player, id))) return {};
       pending.action_name = 'Sensor Sweep';
       pending.description = 'Once per turn: remove one operation marker of your choice (markers stop being removable when one remains).';
       for (const m of markers) targets.push({ id: str(m), label: `Marker on ${str(m)}` });
@@ -449,7 +450,7 @@ export function getObjectiveBadges11e(state: State, objId: string): string[] {
   const v = mmView(state);
   const badges: string[] = [];
   if (Object.keys(dictOf(v.d.player_primary_missions)).length === 0) return badges;
-  const central = centralObjectiveId11e(state);
+  const centrals = centralObjectiveIds11e(state);
   for (const pk of ['1', '2']) {
     const st = pstOf(v, pk);
     if (Object.keys(st).length === 0) continue;
@@ -457,7 +458,8 @@ export function getObjectiveBadges11e(state: State, objId: string): string[] {
     if (inArr(get(st, 'consecrated', []), objId)) badges.push(`CONSECRATED (P${pk})`);
     if (inArr(get(st, 'decoyed', []), objId)) badges.push(`DECOY (P${pk})`);
     if (inArr(get(st, 'intel_tokens', []), objId)) badges.push(`INTEL (P${pk})`);
-    if (objId === central && gdIntOf(get(st, 'operation_markers', 0)) > 0) badges.push(`OP MARKERS x${gdIntOf(st.operation_markers)} (P${pk})`);
+    const markers = centrals.includes(objId) ? operationMarkersAt11e(state, st, [objId]) : 0;
+    if (markers > 0) badges.push(`OP MARKERS x${markers} (P${pk})`);
   }
   return badges;
 }

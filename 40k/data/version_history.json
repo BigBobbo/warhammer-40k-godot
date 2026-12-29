@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.242.0",
+      "date": "2026-12-29",
+      "summary": "Web game: Take and Hold vs Purge the Foe now uses the official boards",
+      "changes": [
+        "Layouts A, B and C now match the Warhammer Event Companion v1.4 (December 2026). The old boards had terrain in the wrong place and walls in the wrong corners.",
+        "Each of these boards now has two separate central objectives, with a lane between them. Holding either one scores for the missions that ask for a central objective.",
+        "Plunder, Beacon and Outflank use the real line between the two territories on these boards.",
+        "Games started from the Combat Calc also count both central objectives, on layouts that have two.",
+        "The other mission pairings keep their boards for now. Games you have already started keep the old ones."
+      ]
+    },
+    {
       "version": "1.241.0",
       "date": "2026-12-29",
       "summary": "Web game: an early version of a new AI opponent, plus four rules fixes",

@@ -31,7 +31,7 @@ export type SetupTables = ReturnType<typeof engineDataFromJson> & { armyTables: 
 export interface SetupOptions {
   dispositions: Array<{ id: string; name: string }>;
   deployments: Array<{ id: string; name: string }>;
-  /** Terrain layouts for a disposition pairing (TerrainManager.get_layouts_for_matchup); every 11e layout when none match. */
+  /** Boards for a disposition pairing: the official ones (Event Companion v1.4) where the build has them, else Godot's layouts (TerrainManager.get_layouts_for_matchup); every 11e layout when none match. */
   layoutsFor(p1: string, p2: string): Array<{ id: string; name: string; deployments: string[] }>;
 }
 
@@ -46,7 +46,7 @@ export function setupOptions(tables: SetupTables): SetupOptions {
     dispositions: primary.DISPOSITIONS.map((d) => ({ id: d, name: primary.getDispositionName(d) })),
     deployments: Object.keys(zones.files).sort().map((id) => ({ id, name: zones.getDisplayName(id) })),
     layoutsFor(p1, p2) {
-      const m = layouts.getLayoutsForMatchup(p1, p2).map((x) => String((x as Dict).id ?? ''));
+      const m = layouts.getBoardsForMatchup(p1, p2).map((x) => String((x as Dict).id ?? ''));
       return (m.length ? m : layouts.getAllLayoutIds()).filter((id) => id !== '').map(row);
     },
   };

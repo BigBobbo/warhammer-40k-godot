@@ -4,7 +4,7 @@
 
 import { LeaderPairings } from '../data/leaders/pairings.ts';
 import type { LeaderPairingsData } from '../data/leaders/pairings.ts';
-import { TerrainLayouts } from '../data/terrain/index.ts';
+import { OFFICIAL_BOARDS, TerrainLayouts } from '../data/terrain/index.ts';
 import type { TerrainLayoutFiles } from '../data/terrain/index.ts';
 import { DeploymentZones } from '../data/zones/index.ts';
 import type { DeploymentZoneFiles } from '../data/zones/index.ts';
@@ -34,7 +34,7 @@ export type EngineDataFile = (typeof ENGINE_DATA_FILES)[number];
 export function engineDataFromJson(files: { readonly [F in EngineDataFile]: unknown }): Readonly<Required<EngineDataTables>> {
   return Object.freeze({
     leaderPairings: new LeaderPairings(files['leaders-pairings.json'] as LeaderPairingsData),
-    terrainLayouts: new TerrainLayouts(files['terrain-layouts.json'] as TerrainLayoutFiles),
+    terrainLayouts: new TerrainLayouts(files['terrain-layouts.json'] as TerrainLayoutFiles, OFFICIAL_BOARDS),
     deploymentZones: new DeploymentZones(files['zones-deployment.json'] as DeploymentZoneFiles),
     stratagems: { faction: files['stratagems-faction.json'] as FactionStratagemData, core: files['stratagems-core.json'] as CoreStratagemData },
     abilityTables: files['abilities-tables.json'] as AbilityTablesData,

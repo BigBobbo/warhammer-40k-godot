@@ -22,7 +22,7 @@ const localEffect = (s: State): void => void stampTokenLoadouts(s, data.loadout)
 function table(): Room {
   const { state } = buildNewGame(setupTables(), {
     armies: { 1: { name: 'custodes_moritoi', text: armyText('custodes_moritoi') }, 2: { name: 'multiple_orkasms', text: armyText('multiple_orkasms') } },
-    dispositions: { 1: 'take_and_hold', 2: 'purge_the_foe' }, terrain: 'take_and_hold_vs_purge_the_foe_3', deployment: 'hammer_anvil', seed: 5, gameId: 'new-ai', createdAt: 0,
+    dispositions: { 1: 'take_and_hold', 2: 'purge_the_foe' }, terrain: 'ec14_take_and_hold_vs_purge_the_foe_a', deployment: 'hammer_anvil', seed: 5, gameId: 'new-ai', createdAt: 0,
   });
   applyChanges(state as never, rulesProfileChange() as never);
   const ctx = createEngineContext(data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: 5n, counter: 0 }), seats: { isAi: () => false, networked: false } });

@@ -26,6 +26,8 @@ export const DEFAULT_WALL_BLOCKS_MOVEMENT = (): { [k: string]: boolean } => ({ I
  * Meant for state `board.layout_source`.
  */
 export const LAYOUT_SOURCE = 'godot-terrain_layouts';
+/** `board.layout_source` of a game on one of the official boards (official-boards.ts). */
+export const OFFICIAL_LAYOUT_SOURCE = 'event-companion-v1.4';
 
 type Obj = { [k: string]: any };
 
@@ -51,6 +53,10 @@ export interface LoadedLayout {
   current_layout: string;
   terrain_features: Obj[];
   layout_objectives: unknown[];
+  /** The board's own territories (inches), when its file has them (the official boards). */
+  territories?: Array<{ player: number; poly: number[][] }>;
+  /** Where the geometry came from, when it is not Godot's file. */
+  layout_source?: string;
 }
 
 /** GDScript int(float): truncation toward zero. */
@@ -68,10 +74,19 @@ export class TerrainLayouts {
   readonly metadata: { [id: string]: LayoutMetadata } = {};
   /** _layout_ids_11e */
   readonly layoutIds11e: string[] = [];
+  /** The official boards, by id (not Godot's: official-boards.ts). Offered to new web games by getBoardsForMatchup. */
+  readonly official: TerrainLayoutFiles['layouts'];
 
   /** _preload_layout_metadata / _preload_11e_layout_index */
-  constructor(files: TerrainLayoutFiles) {
+  constructor(files: TerrainLayoutFiles, official: TerrainLayoutFiles['layouts'] = {}) {
     this.files = files;
+    this.official = official;
+    for (const b of Object.values(official)) {
+      this.metadata[b.id] = {
+        id: b.id, name: b.name, description: b.description, recommended_deployments: b.recommended_deployments,
+        mission_matchup_id: b.mission_matchup_id, variant: b.variant, piece_count: b.pieces.length, source: b.source,
+      };
+    }
     if (files.index === null) return;
     for (const entry of get(files.index, 'layouts', []) as Obj[]) {
       const id = str(get(entry, 'id', ''));
@@ -114,6 +129,17 @@ export class TerrainLayouts {
     return [];
   }
 
+  /** The boards a new game offers for a matchup: the official ones where the build has them, else Godot's layouts. */
+  getBoardsForMatchup(a: string, b: string): LayoutMetadata[] {
+    const ha = a.replaceAll('_', '-');
+    const hb = b.replaceAll('_', '-');
+    const found = Object.keys(this.official)
+      .map((id) => this.metadata[id])
+      .filter((m) => m.mission_matchup_id === `${ha}-vs-${hb}` || m.mission_matchup_id === `${hb}-vs-${ha}`)
+      .sort((x, y) => x.variant - y.variant);
+    return found.length > 0 ? found : this.getLayoutsForMatchup(a, b);
+  }
+
   getRecommendedDeployments(id: string): unknown {
     return get(this.getLayoutMetadata(id), 'recommended_deployments', []);
   }
@@ -140,10 +166,15 @@ export class TerrainLayouts {
 
   /** _load_layout_from_json. Godot keeps features added before a failure; so does this. */
   private loadFromJson(name: string, out: LoadedLayout): boolean {
-    if (!Object.hasOwn(this.files.layouts, name)) return false;
-    const data = this.files.layouts[name];
+    const from = Object.hasOwn(this.official, name) ? this.official : this.files.layouts;
+    if (!Object.hasOwn(from, name)) return false;
+    const data = from[name];
     if (!Object.hasOwn(data, 'pieces')) return false;
     out.layout_objectives = get(data, 'objectives', []);
+    if (from === this.official) {
+      out.territories = data.territories;
+      out.layout_source = OFFICIAL_LAYOUT_SOURCE;
+    }
     for (const pd of data.pieces as Obj[]) {
       const pos = get(pd, 'position', [0, 0]);
       const rotationDeg = get(pd, 'rotation', 0.0);

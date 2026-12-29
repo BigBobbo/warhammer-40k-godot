@@ -1,31 +1,38 @@
-# New AI: do our three boards match the official layouts?
+# Do the web game's three boards match the official layouts?
 
-**Mostly. The objectives count and zones match, but the two centre objective areas differ on all three boards, and some terrain is 1–2" off.** The boards were not changed.
+**Yes, since 2026-12-29.** New web games of Take and Hold against Purge the Foe are played on Layouts A, B and C of the Warhammer Event Companion v1.4 (Games Workshop, December 2026, pages 12 to 14).
 
-- Pairing: Take and Hold (Custodes) against Purge the Foe (Orks).
-- Compared with the 11th edition event companion images on Wahapedia (`/wh40k11ed/img/maps/layouts/37…A`, `38…B`, `39…C`), by laying our polygons over them.
-- Distances are read by eye from the overlay, so treat them as ±0.5".
-
-| Official | Our file (`40k/terrain_layouts/`) | Zones in our game |
-|---|---|---|
-| Layout A | `take_and_hold_vs_purge_the_foe_3.json` | `hammer_anvil` |
-| Layout B | `take_and_hold_vs_purge_the_foe_2.json` | `search_and_destroy` |
-| Layout C | `take_and_hold_vs_purge_the_foe_1.json` | `sweeping_engagement` |
-
-**Matches on all three:** 44"×60" board, both deployment zones, five objectives (2 home, 2 expansion, 1 centre pair), expansion areas within about 0.3".
-
-**Differences**
-
-| Board | What | Official | Ours |
+| Official | Page | Zones | Board id in the web game |
 |---|---|---|---|
-| All | Centre pair | Two separate areas, rotated about 10–15°, with a 3–4" lane between them | Two square-on areas that touch, no lane |
-| A | 6"×4" generator areas | x 9–13 and 31–35 | x 8–12 and 32–36 (about 1" off) |
-| A | Corner ruins and catwalks | Rotated about 17° | Different angle, up to about 1.5" off |
-| A, B | Small L-shaped wall in the home areas | | Different corner or direction |
-| B | Two long wall lines | | About 2" off |
-| B | Expansion ruins | | Mirrored |
-| C | Home areas | y 5–16.5 | y 6–17.5 (about 1" off) |
-| C | Medium ruins and long lines | | Rotated or shifted 1.5–2" |
-| C | Territory line | Straight diagonal, about (25,0) to (19,60) | A step at y = 30 |
+| Layout A | 12 | Hammer and Anvil | `ec14_take_and_hold_vs_purge_the_foe_a` |
+| Layout B | 13 | Search and Destroy | `ec14_take_and_hold_vs_purge_the_foe_b` |
+| Layout C | 14 | Sweeping Engagement | `ec14_take_and_hold_vs_purge_the_foe_c` |
 
-**Why it matters:** the missing centre lane is the big one. On the official boards a unit can stand between the two centre areas and be in neither. On ours it can't, so an AI trained here learns a slightly wrong middle of the board. Worth fixing before step 4 (training).
+## Correction to the first check
+
+The first version of this note was wrong on two points.
+
+- It said the objective count matched at five. The cards show **six**: 2 home, 2 expansion and **2 central**. The game had one central objective covering both middle areas.
+- It named the game's files from older pictures. The numbers do not line up with the letters: the old `_3` had Layout A's zones, `_1` had Layout C's.
+
+## What changed
+
+| What | Before | Now |
+|---|---|---|
+| Central objectives | One, on two touching areas | Two, one on each angled area, with the lane between them |
+| Terrain areas | Up to 2" off, some the wrong way round | As the cards draw and dimension them (within about 0.2") |
+| Ruin walls | Some in the wrong corner or the wrong shape | In the corner, direction and size of the art |
+| Territories (Plunder, Beacon, Outflank) | Half the board, split straight across or down | The cards' dotted line: corner to corner on B, a slanted line on C |
+| "One or more central objectives" | Knew of one | Either one scores, both score once |
+
+## How it was measured
+
+- Areas, zones, objectives and the smaller features: the v1.4 measurements the Combat Calc already uses (`@w40k/data/terrain-11e`), laid over the cards and checked by eye.
+- Ruin walls: page 13 stores each wall as its own picture, so its positions are the document's own. Those pictures were matched against the flat pictures on pages 12 and 14. The same method finds page 13's walls to about 0.1".
+- `web/tools/gen-official-boards.mjs` writes `web/packages/engine/src/data/terrain/official-boards.ts`. `web/packages/engine/test/official-boards.test.ts` checks it against facts read off the cards.
+
+## Not changed
+
+- **The other 42 layouts** still have the same kind of errors (`terrain-ec-vs-godot.md`).
+- **The Godot game** and every game already started keep the old boards.
+- **The Combat Calc and Terrain Setup** draw the same areas and objectives, but a few of their ruin walls are still standard kit shapes, some in the wrong corner.

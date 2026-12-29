@@ -127,13 +127,14 @@ function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly
         }
         break;
       }
-      case 'hold_central':
-        w.table.objectives.forEach((o, i) => {
-          if (!o.central) return;
-          if (rule.when === 'eog') { vp += Number(rule.vp) * hold[i] * k.fade ** Math.max(0, LAST - w.round); return; }
-          for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? (now[i] === seat ? 1 : 0) : hold[i] * fade(j));
-        });
+      case 'hold_central': {
+        // "one or more central objectives" pays once, however many the board has
+        const centrals = w.table.objectives.flatMap((o, i) => (o.central ? [i] : []));
+        const any = 1 - centrals.reduce((none, i) => none * (1 - hold[i]), 1);
+        if (rule.when === 'eog') vp += Number(rule.vp) * any * k.fade ** Math.max(0, LAST - w.round);
+        else for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? (centrals.some((i) => now[i] === seat) ? 1 : 0) : any * fade(j));
         break;
+      }
       case 'hold_new': {
         const fresh = w.table.objectives.filter((o, i) => !(rule.exclude_home && o.home) && now[i] === seat && w.heldAtStart[o.id] !== undefined && Number(w.heldAtStart[o.id]) !== seat).length;
         for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? Math.min(1, fresh) : 0.45 * fade(j));

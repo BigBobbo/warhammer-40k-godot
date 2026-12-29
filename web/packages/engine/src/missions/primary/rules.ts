@@ -13,7 +13,9 @@ import { checkTableQuarterPresence } from '../zones.ts';
 import { arrOf, dictOf, gdIntOf, get, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
 import {
-  centralObjectiveId11e,
+  centralObjectiveIds11e,
+  controlledCentrals11e,
+  operationMarkersAt11e,
   controlledNmlObjectives,
   controlledObjectives,
   controllerOf,
@@ -109,14 +111,13 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
     return vpIf(rule, controlsEnemyHome11e(v, player));
   },
   hold_central(v, player, rule) {
-    const central = centralObjectiveId11e(v.state);
-    return vpIf(rule, central !== '' && eqInt(controllerOf(v, central), player));
+    return vpIf(rule, controlledCentrals11e(v, player).length > 0);
   },
   hold_central_plus_nml(v, player, rule) {
-    const central = centralObjectiveId11e(v.state);
-    if (central === '' || !eqInt(controllerOf(v, central), player)) return 0;
+    if (controlledCentrals11e(v, player).length === 0) return 0;
+    const centrals = centralObjectiveIds11e(v.state);
     let otherNml = 0;
-    for (const objId of controlledNmlObjectives(v, player)) if (objId !== central) otherNml += 1;
+    for (const objId of controlledNmlObjectives(v, player)) if (!centrals.includes(objId)) otherNml += 1;
     return vpIf(rule, otherNml >= 1);
   },
   hold_new(v, player, rule) {
@@ -185,15 +186,13 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
     return total;
   },
   central_operation_markers(v, player, rule) {
-    const central = centralObjectiveId11e(v.state);
-    if (central === '' || !eqInt(controllerOf(v, central), player)) return 0;
-    const markers = gdIntOf(get(pstOf(v, player), 'operation_markers', 0));
+    const mine = controlledCentrals11e(v, player);
+    if (mine.length === 0) return 0;
+    const markers = operationMarkersAt11e(v.state, pstOf(v, player), mine);
     return gdIntOf(rv(rule, 'vp', 2)) + markers * gdIntOf(rv(rule, 'vp_per_marker', 1));
   },
   destroyed_near_central(v, player, rule) {
-    const central = centralObjectiveId11e(v.state);
-    if (central === '') return 0;
-    return vpIf(rule, destroyedEnemyNearObjective11e(v, player, central));
+    return vpIf(rule, centralObjectiveIds11e(v.state).some((id) => destroyedEnemyNearObjective11e(v, player, id)));
   },
   vanguard_terrain_area(v, player, rule) {
     const st = pstOf(v, player);

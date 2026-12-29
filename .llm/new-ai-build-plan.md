@@ -50,7 +50,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 |---|---|---|
 | D1 | New-AI seats count as human to the engine | Otherwise the engine makes some choices itself, using current-AI logic |
 | D2 | The current AI stays the default opponent; the new one is a menu choice ("New AI (early version)") | Design A7 |
-| D3 | Boards left as they are | You asked. See `new-ai-boards-check.md`: the centre objectives differ from the official layouts |
+| D3 | The three boards are now the official ones (Event Companion v1.4), for new web games. They have ids of their own | You asked. The old boards stay for saved games, recordings and Godot. See `new-ai-boards-check.md` |
 | D4 | Four engine rules fixed, for **new games only** (saved games keep the old behaviour) | The AI's games broke, or were shaped by, wrong rules. Vehicles paid extra inches for entering terrain areas (TERRAIN-FLAT-COST). A leader's engagement did not count for its unit (ATTACHED-ENGAGED). A unit could stay split in two groups (COHERENCY-ONE-GROUP). Only five of the ten Gretchin could shoot (D-UNIT-WEAPONS) |
 | D5 | Those fixes also apply to the current AI's new games; its strategy was not changed. One slip in its move planner was: a detour could send a model off the board or onto a squad mate | One set of rules for everyone. The slip was old, but the "one group" fix made an existing test catch it. Its units can now lose models if it leaves them split |
 | D6 | Deploying a unit can now say where its leader stands | Before, the engine put leaders down itself |
@@ -58,6 +58,8 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D8 | The production deploy trigger list now includes `web/packages/new-ai` | The app bundles it; a repo test asks for it. The test's exact list of shipped packages gained `new-ai` too. It changes nothing until merged |
 | D9 | The test referee allows 0.05" at the end-of-turn "still one group" check, not its usual 0.03" | The engine gives itself 0.05" of measuring slack there. One game had a unit 2.04" apart after a casualty, and the engine did not ask for a model to be removed. Every move the AI makes itself is still held to 0.03" |
 | D10 | One existing board test (`rotate-move.test.ts`) now moves the whole squad, not two models of it | Its set-up left the rest of the squad behind, which the "one group" rule forbids. What it checks is unchanged |
+| D11 | Missions that score for "one or more central objectives" now count every central objective, also in games started from the Combat Calc | The official cards have two. The engine only knew one |
+| D12 | Territory on these boards is the card's own dotted line | The engine used half the board, which is wrong on Layouts B and C. Other boards keep the old way |
 
 ### Simple for now
 

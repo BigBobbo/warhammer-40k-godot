@@ -19,7 +19,8 @@ import {
   assignBoobyTrapUnits11e,
   battleRound,
   boobyTrapCandidates11e,
-  centralObjectiveId11e,
+  centralObjectiveIds11e,
+  controlledCentrals11e,
   condemnEligibleUnits11e,
   controlledObjectives,
   controllerOf,
@@ -298,9 +299,16 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
         }
         break;
       case 'vital_link': {
-        const central = centralObjectiveId11e(w.state);
-        if (central !== '' && eqInt(controllerOf(w, central), player)) {
+        const mine = controlledCentrals11e(w, player);
+        if (mine.length > 0) {
           st.operation_markers = gdIntOf(get(st, 'operation_markers', 0)) + 1;
+          if (centralObjectiveIds11e(w.state).length > 1) {
+            // two central objectives: the marker stays with the one it was placed on; the one with the most markers takes it
+            const at = { ...dictOf(get(st, 'operation_markers_at', {})) };
+            const id = mine.reduce((a, b) => (gdIntOf(get(at, b, 0)) > gdIntOf(get(at, a, 0)) ? b : a));
+            at[id] = gdIntOf(get(at, id, 0)) + 1;
+            st.operation_markers_at = at;
+          }
           w.log(`11e Vital Link operation marker ${st.operation_markers} placed (P${pk})`);
         }
         break;
@@ -333,8 +341,7 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
       case 'extract_relic':
       case 'locate_and_deny':
         if (w.d.relic_markers_11e.length > 1) {
-          const central = centralObjectiveId11e(w.state);
-          if (central !== '' && eqInt(controllerOf(w, central), player) && friendlyUnitInRangeOfObjective11e(w.state, player, central)) {
+          if (controlledCentrals11e(w, player).some((id) => friendlyUnitInRangeOfObjective11e(w.state, player, id))) {
             const removed = w.d.relic_markers_11e.pop();
             st.sensor_swept_this_turn = true;
             w.d.relic_setup_prompt_pending = false;

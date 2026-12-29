@@ -59,7 +59,7 @@ export function layoutFile(l) {
     mission_matchup_id: l.matchup,
     variant: l.variant,
     recommended_deployments: [l.deployment],
-    objectives: l.objectives.map((o) => ({ id: o.id, position: [o.x, o.y], radius_mm: 40, zone: o.zone, source_pieces: [...(o.host ?? [])] })),
+    objectives: l.objectives.map((o) => ({ id: o.id, position: [o.x, o.y], radius_mm: 40, zone: o.zone, designation: o.role, source_pieces: [...(o.host ?? [])] })),
     pieces,
   };
 }

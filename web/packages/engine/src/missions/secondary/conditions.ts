@@ -30,6 +30,7 @@ import {
   ownTerritoryRect,
   unitHasExcludedKeyword,
 } from '../zones.ts';
+import type { PxRect } from '../zones.ts';
 import { godotDefectOn } from '../../engine/defects.ts';
 import { unitInObjectiveRange } from './interactions.ts';
 import { MAX_VP_PER_TACTICAL_SCORING_11E } from './state.ts';
@@ -711,9 +712,9 @@ function rectPolyPx(r: { min: V; max: V }): V[] {
 }
 
 /** Y1-6 / Y1-8 fixed: any part of an alive model's base (its true shape and facing) in the px rect (01.04). */
-function isUnitBasePartlyInRect(unit: Dict, rect: { min: V; max: V } | null): boolean {
+function isUnitBasePartlyInRect(unit: Dict, rect: PxRect | null): boolean {
   if (rect === null) return false;
-  const poly = rectPolyPx(rect);
+  const poly = rect.poly ?? rectPolyPx(rect);
   for (const m of arrOf(get(unit, 'models', []))) {
     if (!isAlive(m) || get(m, 'position', null) === null) continue;
     if (baseOverlapsPolygonPx(geomModel(dictOf(m)), poly)) return true;

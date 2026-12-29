@@ -95,6 +95,9 @@ export function newGameState(opts: NewGameOptions): Obj {
     state.board.terrain_features = loaded.terrain_features;
     state.board.terrain = structuredCopy(loaded.terrain_features);
     state.board.terrain_layout = loaded.current_layout;
+    // the official boards: the card's own territories (px), read by missions/zones.ts ownTerritoryRect
+    if (loaded.layout_source !== undefined) state.board.layout_source = loaded.layout_source;
+    if (loaded.territories !== undefined) state.board.territories = loaded.territories.map((t) => ({ player: t.player, poly: t.poly.map(([x, y]) => ({ x: x * 40, y: y * 40 })) }));
   }
   opts.initMission?.(state);
   state.units = {};

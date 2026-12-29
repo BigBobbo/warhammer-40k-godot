@@ -12,10 +12,11 @@ import { Room } from '@w40k/net';
 import { applyChanges } from '@w40k/engine/core';
 import { rulesProfileChange } from '@w40k/engine/engine';
 
+/** Layouts A, B and C of Take and Hold vs Purge the Foe (Event Companion v1.4, pages 12 to 14). */
 export const BOARDS = {
-  A: { terrain: 'take_and_hold_vs_purge_the_foe_3', deployment: 'hammer_anvil' },
-  B: { terrain: 'take_and_hold_vs_purge_the_foe_2', deployment: 'search_and_destroy' },
-  C: { terrain: 'take_and_hold_vs_purge_the_foe_1', deployment: 'sweeping_engagement' },
+  A: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_a', deployment: 'hammer_anvil' },
+  B: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_b', deployment: 'search_and_destroy' },
+  C: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_c', deployment: 'sweeping_engagement' },
 } as const;
 export type BoardId = keyof typeof BOARDS;
 

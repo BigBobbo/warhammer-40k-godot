@@ -21,9 +21,9 @@ mkdirSync(out, { recursive: true });
 const arg = (k: string): string => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? '' : String(process.argv[i + 1] ?? ''); };
 const only = arg('only');
 const BOARDS: Record<string, { terrain: string; deployment: string }> = {
-  a: { terrain: 'take_and_hold_vs_purge_the_foe_3', deployment: 'hammer_anvil' },
-  b: { terrain: 'take_and_hold_vs_purge_the_foe_2', deployment: 'search_and_destroy' },
-  c: { terrain: 'take_and_hold_vs_purge_the_foe_1', deployment: 'sweeping_engagement' },
+  a: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_a', deployment: 'hammer_anvil' },
+  b: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_b', deployment: 'search_and_destroy' },
+  c: { terrain: 'ec14_take_and_hold_vs_purge_the_foe_c', deployment: 'sweeping_engagement' },
 };
 const t0 = Date.now();
 const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);

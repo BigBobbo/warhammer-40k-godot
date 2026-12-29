@@ -286,6 +286,14 @@ export function checkTableQuarterPresence(state: Dict, player: number, params: D
 export interface PxRect {
   min: V;
   max: V;
+  /** The territory's real outline, on a board that has one (board.territories: the official boards). It wins over min / max. */
+  poly?: V[];
+}
+
+/** The player's territory as the board gives it (px), else null. */
+export function boardTerritoryPx(state: Dict, player: number): V[] | null {
+  const t = arrOf(get(dictOf(get(state, 'board', {})), 'territories', [])).map(dictOf).find((x) => Number(x.player) === player);
+  return t === undefined ? null : arrOf(t.poly).map((p) => vec(Number(dictOf(p).x), Number(dictOf(p).y)));
 }
 
 /**
@@ -296,6 +304,12 @@ export interface PxRect {
  * deviates most from the board centre. null when the player has no zone.
  */
 export function ownTerritoryRect(state: Dict, player: number): PxRect | null {
+  const own = boardTerritoryPx(state, player);
+  if (own !== null) {
+    const xs = own.map((p) => p.x);
+    const ys = own.map((p) => p.y);
+    return { min: vec(Math.min(...xs), Math.min(...ys)), max: vec(Math.max(...xs), Math.max(...ys)), poly: own };
+  }
   const zone = deploymentZonePolygonPx(state, player);
   if (zone.length === 0) return null;
   const size = dictOf(get(dictOf(get(state, 'board', {})), 'size', {}));
@@ -314,6 +328,19 @@ export function ownTerritoryRect(state: Dict, player: number): PxRect | null {
   return { min: vec(0, center.y), max: vec(boardW, boardH) };
 }
 
+/** Two simple polygons (px) share a point: a corner of one in the other, or edges that cross. */
+export function polygonsOverlapPx(a: readonly V[], b: readonly V[]): boolean {
+  if (a.some((p) => isPointInPolygonPx(p, b as V[])) || b.some((p) => isPointInPolygonPx(p, a as V[]))) return true;
+  const side = (p: V, q: V, r: V): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return a.some((p, i) => {
+    const q = a[(i + 1) % a.length];
+    return b.some((r, j) => {
+      const s = b[(j + 1) % b.length];
+      return side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0;
+    });
+  });
+}
+
 /** SMM._is_unit_partly_in_rect: any alive positioned model's centre (float32) inside the rect (inclusive); false for null. */
 export function isUnitPartlyInRect(unit: Dict, rect: PxRect | null): boolean {
   if (rect === null) return false;
@@ -321,6 +348,10 @@ export function isUnitPartlyInRect(unit: Dict, rect: PxRect | null): boolean {
     if (!isAlive(m)) continue;
     const p = posPx(get(m, 'position', null));
     if (p === null) continue;
+    if (rect.poly !== undefined) {
+      if (isPointInPolygonPx(p, rect.poly)) return true;
+      continue;
+    }
     if (p.x >= rect.min.x && p.x <= rect.max.x && p.y >= rect.min.y && p.y <= rect.max.y) return true;
   }
   return false;
