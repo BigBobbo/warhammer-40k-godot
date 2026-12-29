@@ -3,6 +3,7 @@
 // Every function works on an SmmWork (state.ts); the `*Tx` wrappers are the
 // public one-call entry points (open, run, commit).
 
+import { publishedMissions } from '../primary/published.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { godotHash } from '../../rng/godot-hash.ts';
@@ -42,6 +43,15 @@ export function shuffleArray(w: SmmWork, arr: unknown[]): void {
     arr[i] = arr[j];
     arr[j] = t;
   }
+}
+
+/**
+ * GODOT DEFECT MISSION-CARDS fixed: Forward Position reads "You control your opponent's home objective and/or each expansion
+ * objective" (Event Companion v1.4); Godot takes any one expansion objective.
+ */
+function publishedSecondary(state: unknown, missionData: Dict): Dict {
+  if (missionData.id !== 'forward_position' || !publishedMissions(state)) return missionData;
+  return { ...missionData, scoring: { when: 'end_of_your_turn', conditions: [{ check: 'holds_enemy_home_or_each_expansion', params: {}, vp: 5 }] } };
 }
 
 /** SMM._create_active_mission (SMM:422-445): scoring is the edition-resolved block. */
@@ -104,7 +114,7 @@ export function setupFixedMissions(w: SmmWork, player: number, missionIds: strin
   const st = w.ps(player);
   st.active = [];
   for (const mid of missionIds) {
-    st.active.push(createActiveMission(missionById(w.ctx, mid)));
+    st.active.push(createActiveMission(publishedSecondary(w.state, missionById(w.ctx, mid))));
     w.emit({ type: 'secondary_mission', player, change: 'drawn', missionId: mid });
   }
   st.deck = [];
@@ -249,7 +259,7 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
       continue;
     }
     if (r.action === 'requires_interaction') {
-      const am = createActiveMission(missionData);
+      const am = createActiveMission(publishedSecondary(w.state, missionData));
       am.pending_interaction = true;
       am.interaction_type = r.interaction_type ?? '';
       am.interaction_details = structuredClone(r.details ?? {});
@@ -264,7 +274,7 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
       remaining -= 1;
       continue;
     }
-    const am = createActiveMission(missionData);
+    const am = createActiveMission(publishedSecondary(w.state, missionData));
     st.active.push(am);
     drawn.push(am);
     remaining -= 1;

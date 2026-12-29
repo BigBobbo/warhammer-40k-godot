@@ -143,8 +143,9 @@ function fire(look: Look, b: Body, plan: readonly Aim[]): Option {
 
 /** An action (11.07): points instead of shooting. The points count when it completes at the end of the turn. */
 function action(look: Look, prices: Prices, b: Body, a: Dict): Option {
-  const vp = Number(a.payload?.vp_value ?? 0) || 2;
-  const paid = look.judge.winChance(look.world, look.seat, vp * 0.9) - prices.now;
+  // an action that would not complete as the table stands (on_track false) needs the turn to go right first
+  const vp = Number(a.payload?.vp_value ?? 2) * (a.payload?.on_track === false ? 0.15 : 0.9);
+  const paid = look.judge.winChance(look.world, look.seat, vp) - prices.now;
   return step(look, NAME, `${b.name}: ${String(a.payload?.action_name ?? a.type)}`, [clean(a, look.seat)], look.world, paid);
 }
 

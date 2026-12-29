@@ -2,6 +2,22 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.244.0",
+      "date": "2026-12-29",
+      "summary": "Web game: mission cards score as printed",
+      "changes": [
+        "Secure Asset, Sabotage, Vanguard Operation, Extract Intelligence and Surveil the Foe now need their action. Start it in your Shooting phase instead of shooting; standing on an objective is no longer enough.",
+        "The action buttons name each objective, terrain area or enemy unit you can pick, and the points it is worth.",
+        "An action is lost if its unit moves, or if you do not control the objective at the end of your turn.",
+        "Determined Acquisition pays 2 VP once a turn for newly taken objectives, and your home objective no longer counts.",
+        "Purge and Secure also pays when the unit that made the kill stands on an objective.",
+        "Extract Intelligence can be done on your opponent's home objective.",
+        "Forward Position needs your opponent's home objective, or every expansion objective.",
+        "Both AIs use the mission actions.",
+        "Games you have already started keep the old scoring."
+      ]
+    },
+    {
       "version": "1.243.0",
       "date": "2026-12-29",
       "summary": "Web game: all 45 official boards",

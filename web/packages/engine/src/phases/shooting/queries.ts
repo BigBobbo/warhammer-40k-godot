@@ -15,7 +15,8 @@
 // DebugLogger -> sp.debug, log_phase_message -> sp.log.
 
 import { str as gdStr } from '../../compat/format.ts';
-import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, terraformActionOptions } from './actions-11e.ts';
+import { publishedMissions } from '../../missions/primary/published.ts';
+import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, startable11eActions, terraformActionOptions } from './actions-11e.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 import { REACTIVE_LOCKED_ACTIONS, atSequentialPause, sequenceUnderway } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
@@ -195,6 +196,24 @@ function availableActionsAll(sp: ShootingPhase): Dict[] {
           is_flip: getOr(tfOpt, 'is_flip', false),
           description: `${metaName(unit, unitId)}: ${tfDesc}`,
         });
+      }
+    }
+  }
+
+  // GODOT DEFECT MISSION-CARDS fixed: the mission cards' actions, one offer per target (Godot offered them to nobody but
+  // the player with a shooter selected, and paid the cards without them). 16.01 does not ask for a gun.
+  if (publishedMissions(sp.state) && L.active_shooter_id === '') {
+    for (const [unitId, unit] of units) {
+      if (sp.shootingActorFor(unitId) !== unitId || arrOf(L.units_that_shot).includes(unitId) || sp.attachedGroupHasShot(unitId)) continue;
+      for (const s of startable11eActions(sp, unitId)) {
+        for (const t of arrOf(s.targets) as Dict[]) {
+          actions.push({
+            type: 'START_ACTION',
+            actor_unit_id: unitId,
+            payload: { action_id: s.id, target_id: t.id, action_name: s.name, vp_value: t.vp_value, on_track: t.on_track },
+            description: `${displayName(unit, unitId)}: ${gdStr(s.name)} \u2014 ${gdStr(t.label)}`,
+          });
+        }
       }
     }
   }

@@ -65,6 +65,10 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D15 | On the official boards, bases joined by the open eye are one terrain area for every mission, and "territory" is the drawn half, not the deployment zone | The cards say so. It changes Vanguard Operation, Booby Trap, Extract Relic, Locate and Deny, Sabotage, Smoke and Mirrors, Determined Acquisition, Search and Scour and Plunder. Other boards keep the old reading |
 | D16 | Two of the three hand-written plans of the current AI are no longer picked automatically in new web games. The third still is, and any plan can still be picked by hand | They were made for the old Take and Hold board. The automatic choice only takes a plan made for the board in play |
 | D17 | One more engine rule fixed, for new games only: a leader that nobody placed when its unit moved or charged could end in a wall. It now takes the nearest legal spot, or stays | The new AI's test games caught it. The person at the table can still place the leader by hand, as before |
+| D18 | Where a mission card lets a unit choose, the button names the choice: which objective, terrain area or enemy unit. If an action names nothing, the first one that fits is taken | The cards say "one", so somebody has to pick |
+| D19 | Taking Smoke and Mirrors markers off an objective with Surveil the Foe also ends its "decoyed" status, including for the end-of-battle line | The published FAQ says removing the marker removes the status |
+| D20 | "Started the turn within range of an objective" is noted at the start of the turn. Before, the engine looked at where a unit died | That is what the cards say. It also changes Secure Asset, Extract Relic, and Locate and Deny |
+| D21 | A unit loses its action if it moves, except to pile in or consolidate. The engine never checked this | Rule 16.01 |
 
 ### Simple for now
 
@@ -73,17 +77,17 @@ room / headless game → position (redacted) → expert → options → imagine 
 - The value of cards, abilities and stratagems is a rough estimate read from their text. Card swap limits are hand-written.
 - The judge's numbers are hand-written guesses. Learning is step 4.
 
-### Mission cards the engine still scores differently from the published text
+### Mission cards against the published text
 
-Found while checking the boards. They were there before, on every board, and are not fixed.
+Fixed for new web games, checked against the Warhammer Event Companion v1.4: Determined Acquisition, Secure Asset, Surveil the Foe, Purge and Secure, Sabotage, Vanguard Operation, Extract Intelligence (Gather Intel) and Forward Position.
 
-- **Determined Acquisition:** pays 2 VP for each newly taken objective, not once, and counts your home objective.
-- **Secure Asset:** pays for holding any objective but your home. The card asks for an action.
-- **Surveil the Foe:** its action does not exist, so those 4 VP can never be scored.
-- **Purge and Secure:** misses kills made by a unit that stands on an objective.
-- **Sabotage, Vanguard Operation:** also pay when no unit started the action.
-- **Extract Intelligence:** cannot be done on the opponent's home objective.
-- **Forward Position:** one expansion objective is enough. The card asks for each of them.
+Found while fixing those, still different and not changed:
+
+- **Decoy, Maintain Control, Sensor Sweep, Booby Trap, Consecrate, Triangulate:** the game asks at the end of the turn. The cards make them actions in the Shooting phase, so a unit should give up shooting.
+- **Smoke and Mirrors:** its last line counts objectives that were ever decoyed, not the ones decoyed at the end.
+- **Delaying Action:** any objective in No Man's Land counts. The card asks for an expansion objective.
+- **Punishment:** a unit that destroyed one of yours last turn is not offered to condemn.
+- **Actions:** a unit that has already shot cannot start one. Rule 16.01 does not forbid it.
 
 ### The engine is still looser than the rules here (the new AI keeps to the rules itself)
 

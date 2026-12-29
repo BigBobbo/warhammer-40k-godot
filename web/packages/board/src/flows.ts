@@ -537,7 +537,14 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   const perform = best(query('secondaryActionOptions'), 'vp_value');
   if (perform) out.perform = { label: String(perform.description ?? 'Perform Action'), action: { type: 'PERFORM_SECONDARY_ACTION', actor_unit_id: shooterId, payload: { action_name: perform.action_name ?? '', location: perform.location ?? '', mission_id: perform.mission_id ?? '' } } };
   if (Number(state.meta?.edition ?? 11) >= 11) {
-    out.start = query('startable11eActions').map((a) => ({ label: `Start Action: ${String(a.name ?? 'Action')}`, description: String(a.description ?? ''), action: { type: 'START_ACTION', actor_unit_id: shooterId, payload: { action_id: String(a.id ?? '') } } }));
+    out.start = query('startable11eActions').flatMap((a) => {
+      const label = `Start Action: ${String(a.name ?? 'Action')}`;
+      const description = String(a.description ?? '');
+      const start = (payload: Dict): Dict => ({ type: 'START_ACTION', actor_unit_id: shooterId, payload: { action_id: String(a.id ?? ''), ...payload } });
+      // new games: one button for each objective, terrain area or enemy unit the mission card lets this unit name
+      if (Array.isArray(a.targets)) return (a.targets as Dict[]).map((t) => ({ label: `${label} \u2014 ${String(t.label)}${Number(t.vp_value) > 0 ? ` (${Number(t.vp_value)} VP)` : ''}`, description: `${description}${t.on_track === false ? ' As things stand it would NOT complete.' : ''}`, action: start({ target_id: String(t.id) }) }));
+      return [{ label, description, action: start({}) }];
+    });
   }
   const burn = best(query('burnObjectiveOptions'), 'burn_vp');
   if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };

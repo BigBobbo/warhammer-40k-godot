@@ -25,6 +25,7 @@ import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { arrOf, dictOf, gdIntOf, get, isAlive, isDict, polygonPx, posPx, stateTerrainPieces } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { boardTerritoryPx, deploymentZonePolygonPx, isUnitWhollyInZone } from '../zones.ts';
+import { startedOnObjective } from './published.ts';
 import type { MmDump } from './state.ts';
 
 /** What the read helpers need: the state and the (working or live) manager dump. */
@@ -547,6 +548,8 @@ export function destroyedEnemyUnitsThisTurn11e(v: MmRead, player: number): strin
 export function destroyedEnemyNearObjective11e(v: MmRead, player: number, objId: string): boolean {
   const obj = objectiveById(v.state, objId);
   if (get<unknown>(obj, 'position', null) === null) return false;
+  const noted = startedOnObjective(v, player, destroyedEnemyUnitsThisTurn11e(v, player), [objId]);
+  if (noted !== null) return noted; // GODOT DEFECT MISSION-CARDS fixed: where it started the turn, not where it died
   const hosts = objectiveHostAreas11e(obj, terrain(v.state));
   const objPx = objectivePosPx(obj);
   const units = unitsOf(v.state);

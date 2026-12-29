@@ -38,6 +38,7 @@ import { isUnitEngaged } from '../../rules/engagement.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/attached.ts';
 import { arrOf, dictOf, gdIntOf, get, isAlive, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
+import { checkAllObjectives } from '../control.ts';
 import { MM } from '../state.ts';
 import {
   battleRound,
@@ -49,6 +50,8 @@ import {
   unitTerrainAreaInEnemyTerritory11e,
   unitsOf,
 } from './helpers.ts';
+import { actionCompletes, actionTargets, actionVp, applyActionEffect, noteActionStarted, publishedActionDefinitions, publishedMissions } from './published.ts';
+import type { ActionTarget } from './published.ts';
 import { refreshCardActionVisuals11e } from './lifecycle.ts';
 import { ACTION_USE_COUNTS_KEY, withMm } from './state.ts';
 
@@ -109,6 +112,11 @@ export function missionActionDefinitions(state: State): ActionDef[] {
   for (const pk of ['1', '2']) {
     const player = gdIntOf(pk);
     const cardId = str(get(dictOf(get(ppm, pk, {})), 'id', ''));
+    // GODOT DEFECT MISSION-CARDS fixed: every action of the cards in ./published.ts, as printed
+    if (publishedMissions(state)) {
+      out.push(...publishedActionDefinitions(cardId, pk));
+      continue;
+    }
     switch (cardId) {
       case 'sabotage':
         out.push({
@@ -237,7 +245,11 @@ export function canStartAction(ctx: EngineContext, unitId: string, board: State)
   if (((truthy(get(flags, 'advanced', false)) || truthy(get(flags, 'fell_back', false))) && !mindOnMission) || truthy(get(flags, 'cannot_start_action', false))) {
     reasons.push('made an advance or fall-back move this turn');
   }
-  if (get<unknown>(flags, 'performing_action', '') !== '') {
+  // GODOT DEFECT MISSION-CARDS fixed: "it started another action this turn" also holds once that action completed (Surveil the
+  // Foe completes at once; a unit that may still shoot afterwards could otherwise start one after the other)
+  const startedNow = publishedMissions(board) && attachedUnitComponentIds(attachedUnitTargetId(unitId, board), board)
+    .some((id) => Number(get(dictOf(get(dictOf(get(unitsOf(board), str(id), {})), 'flags', {})), 'action_started_turn', -1)) === battleRound(board));
+  if (get<unknown>(flags, 'performing_action', '') !== '' || startedNow) {
     reasons.push('already started an action this turn');
   } else {
     const units = unitsOf(board);
@@ -274,12 +286,13 @@ export function canStartMissionAction11e(board: State, checkId: string, unitId: 
 }
 
 /** ActionsManager._mission_gate_ok: owning player + contextual check. */
-function missionGateOk(def: ActionDef, unitId: string, unit: Dict, player: number, board: State): boolean {
+function missionGateOk(ctx: EngineContext, def: ActionDef, unitId: string, unit: Dict, player: number, board: State): boolean {
   if (Object.hasOwn(def, 'player')) {
     const owner = gdIntOf(get(unit, 'owner', player));
     if (gdIntOf(def.player) !== owner) return false;
   }
   if (get<unknown>(def, 'mission_check', '') !== '') {
+    if (publishedMissions(board)) return actionTargets(ctx, board, str(def.mission_check), unitId, gdIntOf(get(unit, 'owner', player))).length > 0;
     if (!canStartMissionAction11e(board, str(def.mission_check), unitId, gdIntOf(get(unit, 'owner', player)))) return false;
   }
   return true;
@@ -289,6 +302,8 @@ export interface StartableAction {
   id: string;
   name: unknown;
   description: unknown;
+  /** Games with the published cards: what the unit may name, the VP it earns and whether it would complete as things stand. */
+  targets?: (ActionTarget & { vp_value: number; on_track: boolean })[];
 }
 
 /** ActionsManager.get_startable_actions(unit_id, board, player = -1, turn = -1). */
@@ -316,8 +331,14 @@ export function getStartableActions(
     if (get<unknown>(def, 'use_limit', '') === 'once_per_turn' && player >= 0 && turn >= 0) {
       if (actionUseCount(board, player, actionId, turn) >= 1) continue;
     }
-    if (!missionGateOk(def, unitId, unit, player, board)) continue;
-    out.push({ id: actionId, name: get(def, 'name', actionId), description: get(def, 'description', '') });
+    if (!missionGateOk(ctx, def, unitId, unit, player, board)) continue;
+    const entry: StartableAction = { id: actionId, name: get(def, 'name', actionId), description: get(def, 'description', '') };
+    if (publishedMissions(board) && get<unknown>(def, 'mission_check', '') !== '') {
+      const check = str(def.mission_check);
+      const owner = gdIntOf(get(unit, 'owner', player));
+      entry.targets = actionTargets(ctx, board, check, unitId, owner).map((t) => ({ ...t, vp_value: actionVp(board, check, unitId, owner, t.id), on_track: actionCompletes(ctx, board, check, unitId, owner, t.id) }));
+    }
+    out.push(entry);
   }
   return out;
 }
@@ -357,7 +378,7 @@ export function startAction(
   for (const kw of arrOf(get(dictOf(get(def, 'units', {})), 'keywords', []))) {
     if (!kws.includes(str(kw))) return { success: false, errors: [`unit lacks required keyword ${str(kw)}`], changes: [] };
   }
-  if (!missionGateOk(def, unitId, unit, player, board)) {
+  if (!missionGateOk(ctx, def, unitId, unit, player, board)) {
     return { success: false, errors: [`${str(get(def, 'name', actionId))} is not available to this unit right now`], changes: [] };
   }
   const counterChanges: Change[] = [];
@@ -399,6 +420,7 @@ export function completeActions(
   state: State,
   trigger: string,
   registry: ActionRegistry = EMPTY_ACTION_REGISTRY,
+  completes: (unitId: string, def: ActionDef) => boolean = () => true,
 ): { completed: CompletedAction[]; changes: Change[] } {
   const completed: CompletedAction[] = [];
   const changes: Change[] = [];
@@ -410,7 +432,7 @@ export function completeActions(
     if (actionId === '') continue;
     const def = getAction(state, actionId, registry);
     if (Object.keys(def).length === 0 || str(get(def, 'completes', '')) !== trigger) continue;
-    if (truthy(get(flags, 'battle_shocked', false))) {
+    if (truthy(get(flags, 'battle_shocked', false)) || !completes(unitId, def)) {
       changes.push({ op: 'set', path: flagPath(unitId, 'performing_action'), value: '' });
       changes.push({ op: 'set', path: flagPath(unitId, 'action_failed'), value: true });
       continue;
@@ -435,11 +457,19 @@ export function onMissionActionStarted11e(
   unitId: string,
   player: number,
   registry: ActionRegistry = EMPTY_ACTION_REGISTRY,
+  targetId = '',
 ): void {
   withMm(ctx, state, tx, (w) => {
     const st = w.pst(player);
     if (Object.keys(st).length === 0) return;
     const def = getAction(state, actionId, registry);
+    if (publishedMissions(state)) {
+      const check = str(get(def, 'mission_check', ''));
+      noteActionStarted(w, check, unitId, player, targetId !== '' ? targetId : (actionTargets(ctx, state, check, unitId, player)[0]?.id ?? ''));
+      w.log(`11e mission action ${actionId} started by ${unitId} (P${player})`);
+      refreshCardActionVisuals11e(w);
+      return;
+    }
     switch (str(get(def, 'effect', ''))) {
       case 'mission:sabotage':
         st.sabotage_started_this_turn = true;
@@ -469,6 +499,11 @@ export function onMissionActionCompleted11e(ctx: EngineContext, state: State, tx
     const player = gdIntOf(get(unit, 'owner', 0));
     const st = w.pst(player);
     if (Object.keys(st).length === 0) return;
+    if (publishedMissions(state)) {
+      applyActionEffect(w, effect.slice('mission:'.length), unitId, player);
+      refreshCardActionVisuals11e(w);
+      return;
+    }
     switch (effect) {
       case 'mission:sabotage': {
         const objId = nearestObjectiveInRange11e(state, unitId, 'non_home', player);
@@ -521,7 +556,19 @@ export function onMissionActionCompleted11e(ctx: EngineContext, state: State, tx
  * mission effects resolved in MissionManager.
  */
 export function completeActions11e(ctx: EngineContext, state: State, tx: Tx, _player: number, registry: ActionRegistry = EMPTY_ACTION_REGISTRY): CompletedAction[] {
-  const result = completeActions(state, 'end_of_turn', registry);
+  const published = publishedMissions(state);
+  if (published) {
+    // 14.02.01: "the first thing players do" at the end of the turn is to determine control; the actions ask for it
+    const control = checkAllObjectives(state, ctx, { phaseEnd: true });
+    tx.apply('turn_ending_hook', control.changes);
+    for (const e of control.events) tx.emit(e);
+  }
+  const result = completeActions(state, 'end_of_turn', registry, (unitId, def) => {
+    if (!published || get<unknown>(def, 'mission_check', '') === '') return true;
+    const player = gdIntOf(get(dictOf(get(unitsOf(state), unitId, {})), 'owner', 0));
+    const target = str(get(dictOf(get(dictOf(get(mmView(state).d.primary_state_11e, String(player), {})), 'action_targets', {})), unitId, ''));
+    return actionCompletes(ctx, state, str(def.mission_check), unitId, player, target);
+  });
   if (result.changes.length > 0) tx.apply('turn_ending_hook', result.changes);
   for (const c of result.completed) {
     ctx.logger.debug(`PhaseManager: [11e ACTIONS] ${c.unit_id} completed action '${c.action_id}' (effect: ${str(c.effect)})`);
@@ -546,6 +593,6 @@ export const MISSIONS_ACTIONS_MANAGER = Object.freeze({
 });
 
 /** MissionManager.on_mission_action_started_11e as the Shooting phase calls it (its live state and Tx). */
-export function missionActionStartedHook(ctx: EngineContext, sp: { state: State; tx: Tx }, actionId: string, unitId: string, player: number): void {
-  onMissionActionStarted11e(ctx, sp.state, sp.tx, actionId, unitId, player);
+export function missionActionStartedHook(ctx: EngineContext, sp: { state: State; tx: Tx }, actionId: string, unitId: string, player: number, targetId = ''): void {
+  onMissionActionStarted11e(ctx, sp.state, sp.tx, actionId, unitId, player, EMPTY_ACTION_REGISTRY, targetId);
 }

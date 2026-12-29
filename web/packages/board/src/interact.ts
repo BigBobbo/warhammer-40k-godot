@@ -8840,7 +8840,9 @@ export class BoardUI {
         }
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         out.push('</div>');
-        if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
+        // like the targets, they stand down while a stratagem window waits
+        const instead = stagePause ? '' : this.#shootingActionsHtml(this.selected);
+        out.push(w && instead ? `<div inert aria-disabled="true" style="opacity:0.45">${instead}</div>` : instead);
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: the step line (ChargeController charge_info_label, gap sweep row 36)
       if (av.phase === F.Phase.CHARGE && this.selected) out.push(this.#chargeStepHtml(this.selected, kind === 'charge'));

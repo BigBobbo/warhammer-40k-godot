@@ -19,6 +19,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
 import { phaseToString } from '../../stratagems/registry.ts';
 import { getDeadlyDemiseValue, hasDeadlyDemise } from '../../abilities/unit.ts';
+import { noteDestroyedBy } from '../../missions/primary/published.ts';
 import { base, hasPendingStratagemWindow, setBase } from './state.ts';
 import type { Dict, WindowCtx, WindowEntry } from './state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from './queue.ts';
@@ -124,6 +125,7 @@ export function windowEventsDetect(w: WindowCtx): void {
     }
     deferred.push({ player: owner, window_id: 'unit_destroyed', ctx: udCtx });
     if (byEnemy) {
+      w.tx.apply('window', noteDestroyedBy(w.state, uid, unitAttacker)); // GODOT DEFECT MISSION-CARDS fixed: Purge and Secure
       if (!Object.prototype.hasOwnProperty.call(attacks, unitAttacker)) attacks[unitAttacker] = [];
       attacks[unitAttacker].push(uid);
     }

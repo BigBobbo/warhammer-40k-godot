@@ -101,6 +101,8 @@ export function humanizeCondition(check: string, params: Dict = {}): string {
       return 'No enemy units wholly in your DZ';
     case 'holds_enemy_home_objective':
       return "Control opponent's home / an expansion objective";
+    case 'holds_enemy_home_or_each_expansion':
+      return "Control opponent's home, or every expansion objective";
     case 'units_near_board_edges':
       return params.opposite_edges === true ? 'Units near opposite battlefield edges' : 'Unit near a battlefield edge, outside your territory';
     case 'unit_outside_own_dz':

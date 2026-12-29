@@ -93,7 +93,7 @@ export interface MissionActionsPort {
   /** has_method("on_mission_action_started_11e") — true in Godot (MissionManager.gd:2055). */
   has_on_mission_action_started_11e(ctx: EngineContext, state: State): boolean;
   /** on_mission_action_started_11e(action_id, unit_id, player) (MissionManager.gd:2055). */
-  on_mission_action_started_11e(ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void;
+  on_mission_action_started_11e(ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number, targetId?: string): void;
   get_burnable_objectives_for_unit(ctx: EngineContext, sp: ShootingPhase, unitId: string): Dict[];
   register_burn_action(ctx: EngineContext, sp: ShootingPhase, unitId: string, objectiveId: string): boolean;
   get_ritual_objectives_for_unit(ctx: EngineContext, sp: ShootingPhase, unitId: string): Dict[];
@@ -112,7 +112,7 @@ export const DEFAULT_MISSION_ACTIONS: MissionActionsPort = Object.freeze({
   is_ritual_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'the_ritual' || (currentMission(state).scoring_type ?? '') === 'ritual',
   is_terraform_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'terraform' || (currentMission(state).scoring_type ?? '') === 'terraform',
   has_on_mission_action_started_11e: (): boolean => true,
-  on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => missionActionStartedHook(ctx, sp, actionId, unitId, player),
+  on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number, targetId = ''): void => missionActionStartedHook(ctx, sp, actionId, unitId, player, targetId),
   // GODOT DEFECT R1-5 (copied; fix plan .llm/defect-fix-plan.md): Scorched Earth BURN_OBJECTIVE never offered (MissionManager lost the burn functions).
   // Fixed: Godot commit 5085ea6ed's MissionManager burn functions (missions/primary/burn.ts). Its own switch, not Y4-10's: a game
   // created with Y4-10 fixed and R1-5 faithful (an earlier build) keeps "no burn options".
@@ -490,7 +490,11 @@ export function validateStartAction(sp: ShootingPhase, action: Action): Validati
   const am = actionsManager(sp.ctx);
   const board = sp.state;
   for (const s of am.get_startable_actions(sp.ctx, unitId, board, sp.currentPlayer(), battleRound(sp.state))) {
-    if ((s.id ?? '') === actionId) return { valid: true, errors: [] };
+    if ((s.id ?? '') !== actionId) continue;
+    // GODOT DEFECT MISSION-CARDS fixed: the objective, terrain area or enemy unit it is for, when the action names one
+    const targetId = gdStr(dictOf(action.payload).target_id ?? '');
+    if (targetId !== '' && Array.isArray(s.targets) && !s.targets.some((t: Dict) => t.id === targetId)) return { valid: false, errors: [`${gdStr(s.name)} cannot name ${targetId} now`] };
+    return { valid: true, errors: [] };
   }
   const elig = am.can_start_action(sp.ctx, unitId, board);
   return { valid: false, errors: !elig.eligible ? elig.reasons : [`Action '${actionId}' is not available to this unit`] };
@@ -512,12 +516,17 @@ export function processStartAction(sp: ShootingPhase, action: Action): ProcessRe
   // Mission-card actions flip their card's scoring to the action path for
   // this turn (started = authoritative, even if the action later fails).
   const mm = missionActions(sp.ctx);
-  if (actionId.startsWith('mission_') && mm.has_on_mission_action_started_11e(sp.ctx, sp.state)) mm.on_mission_action_started_11e(sp.ctx, sp, actionId, unitId, player);
-  const actionName = gdStr(am.get_action(sp.ctx, actionId, sp.state).name ?? actionId);
+  if (actionId.startsWith('mission_') && mm.has_on_mission_action_started_11e(sp.ctx, sp.state)) mm.on_mission_action_started_11e(sp.ctx, sp, actionId, unitId, player, gdStr(dictOf(action.payload).target_id ?? ''));
+  const def = am.get_action(sp.ctx, actionId, sp.state);
+  const actionName = gdStr(def.name ?? actionId);
+  // 16.01 COMPLETES "Immediately" (Surveil the Foe): done; it still counts as the unit's action this turn
+  const atOnce = def.completes === 'immediately';
+  if (atOnce) changes.push({ op: 'set', path: `units.${unitId}.flags.performing_action`, value: '' }, { op: 'set', path: `units.${unitId}.flags.action_completed`, value: actionId });
+  const ends = atOnce ? 'completed at once' : 'completes end of turn';
   // Codex: Adeptus Custodes CONSERVAI ka'tah (CustodesKatah.gd): starting an
   // action does not prevent the unit from being eligible to shoot.
   if (cus11eConservaiActive(sp, unit)) {
-    sp.log(`${unitName} started action '${actionName}' (CONSERVAI: the unit can still shoot this phase; cannot charge; completes end of turn)`);
+    sp.log(`${unitName} started action '${actionName}' (CONSERVAI: the unit can still shoot this phase; cannot charge; ${ends})`);
     changes.push(...sp.mirrorActionToAttachedGroup(unitId, changes));
     return createResult(true, changes);
   }
@@ -528,7 +537,7 @@ export function processStartAction(sp: ShootingPhase, action: Action): ProcessRe
   // 19.01: an Attached unit is one unit — its attached CHARACTER(s) /
   // bodyguard gave up shooting with it.
   changes.push(...sp.mirrorActionToAttachedGroup(unitId, changes));
-  sp.log(`${unitName} started action '${actionName}' (16.01: gives up shooting, cannot charge; completes end of turn)`);
+  sp.log(`${unitName} started action '${actionName}' (16.01: gives up shooting, cannot charge; ${ends})`);
   return createResult(true, changes);
 }
 

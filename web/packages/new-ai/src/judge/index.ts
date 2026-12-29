@@ -105,6 +105,16 @@ function turnsLeft(w: World, seat: Seat): number {
   return Math.max(0, LAST - w.round + 1 - done);
 }
 
+/** Chance of holding at least `min` of the objectives, each held with its own chance. */
+function atLeast(p: readonly number[], min: number): number {
+  let ways = [1];
+  for (const q of p) ways = Array.from({ length: ways.length + 1 }, (_x, k) => (ways[k] ?? 0) * (1 - q) + (k > 0 ? ways[k - 1] * q : 0));
+  return ways.slice(min).reduce((s, x) => s + x, 0);
+}
+
+/** How often a unit in place takes the card's action and completes it, rather than shooting or being driven off. */
+const ACTS = 0.6;
+
 function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly number[], enemyLoss: number, killChance: number, k: Weights): number {
   const mine = w.turn === seat;
   const turns = turnsLeft(w, seat);
@@ -136,13 +146,47 @@ function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly
         break;
       }
       case 'hold_new': {
-        const fresh = w.table.objectives.filter((o, i) => !(rule.exclude_home && o.home) && now[i] === seat && w.heldAtStart[o.id] !== undefined && Number(w.heldAtStart[o.id]) !== seat).length;
+        const fresh = w.table.objectives.filter((o, i) => !(rule.exclude_home && o.home) && now[i] === seat && !w.heldAtStart[seat].includes(o.id)).length;
         for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 ? Math.min(1, fresh) : 0.45 * fade(j));
         break;
       }
       case 'destroyed_min':
         for (const j of ahead) vp += Number(rule.vp) * (mine && j === 0 && w.kills[seat] >= Number(rule.min ?? 1) ? 1 : killChance * fade(j));
         break;
+      case 'hold_min': {
+        const counted = (p: readonly number[]): number[] => p.filter((_x, i) => !(rule.exclude_home && w.table.objectives[i].home !== 0));
+        const later = atLeast(counted(hold), Number(rule.min ?? 1));
+        const real = counted(now.map((c) => (c === seat ? 1 : 0))).reduce((s, x) => s + x, 0) >= Number(rule.min ?? 1) ? 1 : 0;
+        for (const j of ahead) {
+          if (mine && j === 0) { if (w.round >= LAST || rule.when !== 'command') vp += Number(rule.vp) * real; continue; }
+          vp += Number(rule.vp) * later * fade(j);
+        }
+        break;
+      }
+      // the cards' actions (16.01): this turn's are priced by the shooting expert, when a unit can start one
+      case 'asset_secured': {
+        const away = atLeast(hold.filter((_x, i) => w.table.objectives[i].home === 0), 1);
+        for (const j of ahead) if (!(mine && j === 0)) vp += Number(rule.vp) * ACTS * away * fade(j);
+        break;
+      }
+      case 'sabotage_per_unit':
+        for (const j of ahead) if (!(mine && j === 0)) vp += Math.min(15, (Number(rule.vp_per) + 1) * ACTS * count({ exclude_home: true }, hold)) * fade(j);
+        break;
+      case 'intel_completed': {
+        const marks = (w.progress[seat].intel_tokens ?? []) as string[];
+        let left = w.table.objectives.reduce((s, o, i) => s + (o.home !== 0 || marks.includes(o.id) ? 0 : hold[i]), 0) * ACTS;
+        for (const j of ahead) if (!(mine && j === 0)) { vp += Math.min(15, Number(rule.vp_per) * left) * fade(j); left *= 1 - ACTS; }
+        break;
+      }
+      case 'surveilled':
+      case 'vanguard_completed':
+        for (const j of ahead) if (!(mine && j === 0)) vp += Number(rule.vp) * (rule.type === 'surveilled' ? ACTS : ACTS / 2) * fade(j);
+        break;
+      case 'destroyed_started_on_objective':
+        for (const j of ahead) if (!(mine && j === 0)) vp += Number(rule.vp) * killChance * fade(j) * 0.8;
+        break;
+      case 'destroyed_from_objective':
+        break; // the same points as destroyed_started_on_objective, one or the other
       default:
         for (const j of ahead) vp += 2 * count({ exclude_home: false }, hold) * fade(j) * 0.4;
     }

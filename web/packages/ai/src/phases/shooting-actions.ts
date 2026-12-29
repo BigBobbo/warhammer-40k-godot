@@ -96,6 +96,29 @@ export const evaluateSecondaryActions: Eval = (c, snapshot, at) => {
   return bestScore > 0 ? structuredClone(best) : {};
 };
 
+/**
+ * GODOT DEFECT MISSION-CARDS fixed (new games): the mission cards' own actions (START_ACTION, offered per target by the
+ * engine). Weighed like a secondary action; one that would not complete as things stand is not worth the shots.
+ */
+export const evaluateMissionActions: Eval = (c, snapshot, at) => {
+  let best: Dict = {};
+  let bestScore = 0.0;
+  for (const a of at.get('START_ACTION') ?? []) {
+    const uid = str(get(a, 'actor_unit_id', ''));
+    const payload = get(a, 'payload', {}) as Dict;
+    const vp = gdFloat(get(payload, 'vp_value', 0));
+    if (uid === '' || vp <= 0 || !truthy(get(payload, 'on_track', false))) continue;
+    const sv = estimateUnitShootingValue(snapshot, uid, ai13Fixed(c));
+    const score = vp * 1.5 - sv;
+    c.log(gdFormat('AIDecisionMaker: [MissionAction] %s — %s: VP=%d, shooting_value=%.1f, score=%.1f', [dn(get(get(snapshot, 'units', {}), uid, {}), uid), str(get(payload, 'action_name', '')), vp, sv, score]));
+    if (score > bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  }
+  return bestScore > 0 ? structuredClone(best) : {};
+};
+
 /** _evaluate_burn_objective_actions: burn_vp * 2 - shooting value (> 0). */
 export const evaluateBurnObjectiveActions: Eval = (c, snapshot, at) => {
   let best: Dict = {};

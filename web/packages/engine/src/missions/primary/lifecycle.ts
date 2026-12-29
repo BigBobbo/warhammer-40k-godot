@@ -38,6 +38,7 @@ import {
   unitsOf,
 } from './helpers.ts';
 import { scorePrimary11e } from './rules.ts';
+import { publishedCard, publishedMissions, startTurn } from './published.ts';
 import { blankPrimaryState11e, MmWork, primaryCards, withMm } from './state.ts';
 
 /** Godot `str(Array)` for log lines. */
@@ -114,7 +115,9 @@ export function initializeDispositions11e(ctx: EngineContext, state: State, tx: 
       p2 = 'take_and_hold';
     }
     w.d.player_dispositions = { '1': p1, '2': p2 };
-    w.d.player_primary_missions = { '1': primaryCards(w.ctx).getCard(p1, p2), '2': primaryCards(w.ctx).getCard(p2, p1) };
+    // GODOT DEFECT MISSION-CARDS: seven cards score differently from the published ones (./published.ts)
+    const drawn = (own: string, opp: string): Dict => { const c = primaryCards(w.ctx).getCard(own, opp); return publishedMissions(state) ? publishedCard(c) : c; };
+    w.d.player_primary_missions = { '1': drawn(p1, p2), '2': drawn(p2, p1) };
     w.d.primary_vp_this_turn = { '1': 0, '2': 0 };
     w.d.control_at_turn_start = {};
     w.d.eog_primary_scored = false;
@@ -181,6 +184,7 @@ export function onTurnStart11e(ctx: EngineContext, state: State, tx: Tx, player:
       st.intel_started_this_turn = false;
       st.intel_units_this_turn = 0;
     }
+    if (publishedMissions(state)) startTurn(w, player);
     if (w.cardId(pk) === 'punishment') {
       const key = turnKey(state, player);
       const st = w.pst(pk);
@@ -254,7 +258,8 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
   if (Object.keys(st).length === 0) return;
   const cardId = w.cardId(pk);
 
-  for (const spk of Object.keys(dictOf(w.d.primary_state_11e))) {
+  // GODOT DEFECT MISSION-CARDS fixed: markers go when a Surveil the Foe unit ends a move there (onMovesEnded), not now
+  for (const spk of publishedMissions(w.state) ? [] : Object.keys(dictOf(w.d.primary_state_11e))) {
     const owner = gdIntOf(spk);
     const sst = w.pst(spk);
     const kept: unknown[] = [];
@@ -326,7 +331,7 @@ function runPrimaryAutoActions11e(w: MmWork, player: number, br: number): void {
         break;
       }
       case 'gather_intel':
-        if (br >= 2) {
+        if (br >= 2 && !publishedMissions(w.state)) {
           for (const obj of stateObjectives(w.state)) {
             const objId = get<unknown>(obj, 'id', '');
             if (get<unknown>(obj, 'zone', '') !== 'no_mans_land' || inArr(st.intel_tokens, objId)) continue;

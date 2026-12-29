@@ -217,6 +217,8 @@ export function checkCondition(v: SmmView, player: number, check: string, params
       return checkHighValueUnitDestroyed(v, player, params);
     case 'holds_enemy_home_objective':
       return checkEnemyHomeObjective(v, player);
+    case 'holds_enemy_home_or_each_expansion': // GODOT DEFECT MISSION-CARDS fixed (./deck.ts publishedSecondary)
+      return checkEnemyHomeOrEachExpansion(v, player);
     case 'objectives_held_since_turn_start':
       return checkObjectivesHeldSinceTurnStart(v, player, params);
     case 'units_near_board_edges':
@@ -679,6 +681,13 @@ export function checkEnemyHomeObjective(v: SmmView, player: number): boolean {
   }
   for (const objId of objectiveIdsByDesignation(v.state, 'expansion')) if (controllerOf(v, objId) === player) return true;
   return false;
+}
+
+/** Forward Position as published: the opponent's home objective, or every expansion objective. */
+export function checkEnemyHomeOrEachExpansion(v: SmmView, player: number): boolean {
+  if (stateObjectives(v.state).some((o) => get<unknown>(o, 'zone', '') === `player${3 - player}` && controllerOf(v, get(o, 'id', null)) === player)) return true;
+  const expansions = objectiveIdsByDesignation(v.state, 'expansion');
+  return expansions.length > 0 && expansions.every((id) => controllerOf(v, id) === player);
 }
 
 /** SMM._check_objectives_held_since_turn_start */

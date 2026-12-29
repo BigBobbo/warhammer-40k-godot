@@ -77,7 +77,9 @@ export interface World {
   readonly primary: Readonly<Record<Seat, readonly Dict[]>>;
   readonly cards: Readonly<Record<Seat, readonly Dict[]>>;
   /** Objectives each seat controlled when this turn began. */
-  readonly heldAtStart: Readonly<Record<string, number>>;
+  readonly heldAtStart: Readonly<Record<Seat, readonly string[]>>;
+  /** What each seat's primary mission has on the table: markers placed, actions done this turn (open to both players). */
+  readonly progress: Readonly<Record<Seat, Dict>>;
 }
 
 const n = (v: unknown, d = 0): number => { const x = Number(v); return Number.isFinite(x) ? x : d; };
@@ -207,7 +209,8 @@ export function readWorld(ctx: EngineContext, state: State, table: Table, before
     kills: both((s) => n(mm.kills_this_round?.[String(s)])),
     primary: both((s) => (mm.player_primary_missions?.[String(s)]?.rules ?? []) as Dict[]),
     cards: both((s) => (sm.player_state?.[String(s)]?.active ?? []) as Dict[]),
-    heldAtStart: (mm.control_at_turn_start ?? {}) as Record<string, number>,
+    heldAtStart: both((s) => ((mm.control_at_turn_start?.[String(s)] ?? []) as unknown[]).map(String)),
+    progress: both((s) => (mm.primary_state_11e?.[String(s)] ?? {}) as Dict),
   };
 }
 

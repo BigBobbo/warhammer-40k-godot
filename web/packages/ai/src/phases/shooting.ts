@@ -36,7 +36,7 @@ import {
   unitInEngagement,
 } from '../eval/shooting.ts';
 import { evaluateGrenadeUsage, evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
-import { evaluateBurnObjectiveActions, evaluateRitualActions, evaluateSecondaryActions, evaluateTerraformActions } from './shooting-actions.ts';
+import { evaluateBurnObjectiveActions, evaluateMissionActions, evaluateRitualActions, evaluateSecondaryActions, evaluateTerraformActions } from './shooting-actions.ts';
 
 /** Available actions grouped by type, in first-seen order (Godot's action_types dict). */
 export function groupActionTypes(available: readonly Dict[]): Map<string, Dict[]> {
@@ -123,6 +123,13 @@ function decideShootingImpl(c: AiContext, snapshot: Dict, available: readonly Di
       c.log(`AIDecisionMaker: ${name} performs action '${desc}' instead of shooting`);
       addThinkingStep(m, `${name} performs ${desc} (secondary mission action)`);
       best._ai_description = `${name} performs ${desc}`;
+    }],
+    ['START_ACTION', evaluateMissionActions, (best) => {
+      const name = dn(get(units, str(get(best, 'actor_unit_id', '')), {}), get(best, 'actor_unit_id', ''));
+      const desc = str(get(get(best, 'payload', {}), 'action_name', ''));
+      c.log(`AIDecisionMaker: ${name} starts the mission action '${desc}' instead of shooting`);
+      addThinkingStep(m, `${name} starts ${desc} (primary mission action)`);
+      best._ai_description = `${name} starts ${desc}`;
     }],
     ['BURN_OBJECTIVE', evaluateBurnObjectiveActions, (best) => {
       const name = dn(get(units, str(get(best, 'actor_unit_id', '')), {}), get(best, 'actor_unit_id', ''));

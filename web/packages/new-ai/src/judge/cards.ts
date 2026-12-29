@@ -53,6 +53,10 @@ function conditionCount(check: string, c: Dict, card: Dict, w: World, seat: Seat
     case 'control_center_objective':
     case 'control_central_objective': return held((i) => obj[i].central) > 0 ? 1 : 0;
     case 'control_enemy_home_objective': return held((i) => obj[i].home === foe) > 0 ? 1 : 0;
+    case 'holds_enemy_home_or_each_expansion': {
+      const each = obj.flatMap((o, i) => (o.noMansLand && !o.central ? [i] : []));
+      return held((i) => obj[i].home === foe) > 0 || (each.length > 0 && each.every((i) => now[i] === seat)) ? 1 : 0;
+    }
     case 'enemy_units_destroyed_this_turn':
     case 'enemy_unit_destroyed_this_turn': return w.kills[seat];
     default: return 0;

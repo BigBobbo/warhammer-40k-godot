@@ -1816,6 +1816,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-RIDE')` `engine/rules/ride-along.ts` takes the nearest spot that keeps all of these, else the leader stays where it is. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/attached-ride.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
 
+#### MISSION-CARDS — seven primary missions and Forward Position score differently from the published cards
+- **Rule**: Warhammer Event Companion v1.4, the Primary Mission and Secondary Mission decks; 11e 16.01 (actions), 14.02 (a unit controls an objective), 19.01.
+- **Class**: `rules bug`. Godot `PrimaryMissionData` / `MissionManager`: Determined Acquisition pays per new objective and counts home; Purge and Secure only looks at where the destroyed unit died; Secure Asset, Sabotage, Vanguard Operation and Gather Intel pay for standing there without the action; Surveil the Foe has no action; no action is checked for control when it completes, or cancelled by a move; Forward Position takes any one expansion objective.
+- **Fix (web)**: `engine/missions/primary/published.ts`. A game that plays the fix draws `publishedCard(card)` (so a saved game keeps its cards), offers the cards' actions with their targets (`START_ACTION` `payload.target_id`), completes them only when the card says so, notes who destroyed what from where, and cancels an action when its unit moves (`onActionApplied`). Forward Position: `holds_enemy_home_or_each_expansion`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/mission-cards-published.test.ts` (both profiles). **Risk**: M.
+
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `AttackSequence.check_unit_coherency` only asks that each model has one mate within 2" and every other within 9", so two pairs 5" apart pass, and `attached_coherency_offenders` clears a leader left out of reach of its unit because a lone model is coherent on its own. Neither lost models at the End of Turn step.

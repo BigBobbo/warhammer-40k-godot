@@ -30,6 +30,7 @@ import { CodexHooks } from '../codex/hooks.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 import type { Change } from '../core/diff.ts';
 import type { CoreHooks, EngineOptions, PhaseRegistry, SeatConfig, State, TurnEndingHook } from '../core/registry.ts';
+import { onMovesEnded } from '../missions/primary/published.ts';
 import { SeedSource } from '../rng/seeds.ts';
 import type { LeaderPairings, LeaderPairingsData } from '../data/leaders/pairings.ts';
 import type { TerrainLayouts } from '../data/terrain/layouts.ts';
@@ -277,7 +278,8 @@ export function coreHooksFromCodex(codex: CodexHooks): CoreHooks {
       // Each module's in-place expiry sees the previous module's (PhaseManager.gd:160-174).
       codex.eachApplied('on_phase_transition', { ctx, state }, (d) => tx.apply('phase_transition', d), from, to);
     },
-    onActionApplied(ctx, state, phase): Change[] | void {
+    onActionApplied(ctx, state, phase, tx): Change[] | void {
+      tx.apply('action_hook', onMovesEnded(ctx, state, tx)); // GODOT DEFECT MISSION-CARDS fixed: 16.01, Surveil the Foe
       if (!codex.has('on_action_applied')) return;
       return codex.concat('on_action_applied', { ctx, state }, PHASE_NAMES[phase] ?? String(phase)) as Change[];
     },

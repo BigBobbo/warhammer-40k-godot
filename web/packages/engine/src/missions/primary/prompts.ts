@@ -38,6 +38,7 @@ import {
 } from './helpers.ts';
 import type { MmRead } from './helpers.ts';
 import { refreshCardActionVisuals11e, turnKey } from './lifecycle.ts';
+import { publishedMissions } from './published.ts';
 import { MmWork, withMm } from './state.ts';
 
 export interface CardActionTarget {
@@ -151,7 +152,7 @@ export function pendingCardAction11e(v: MmRead, player: number, battleRoundArg =
       break;
     }
     case 'gather_intel':
-      if (br < 2) return {};
+      if (br < 2 || publishedMissions(v.state)) return {}; // GODOT DEFECT MISSION-CARDS fixed: only the Extract Intelligence action
       pending.action_name = 'Extract Intelligence';
       pending.description = "From Round 2: place intel tokens on No Man's Land objectives your units are in range of (7 VP each this turn).";
       pending.mode = 'multi';

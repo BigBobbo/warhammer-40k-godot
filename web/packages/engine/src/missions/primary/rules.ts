@@ -36,6 +36,7 @@ import {
   vanguardAreaHeld11e,
 } from './helpers.ts';
 import type { MmRead } from './helpers.ts';
+import { objectivesInRange, surveilPays } from './published.ts';
 import type { MmWork } from './state.ts';
 
 /** `rule.get(key, dflt)` returning Godot's stored value (ints stay ints). */
@@ -254,6 +255,30 @@ export const RULE_EVALUATORS: { readonly [type: string]: RuleEvaluator } = Objec
   },
   no_enemy_wholly_in_my_dz(v, player, rule) {
     return vpIf(rule, !enemyWhollyInMyDz11e(v.state, player));
+  },
+  // GODOT DEFECT MISSION-CARDS fixed: the published cards' own rules (./published.ts)
+  asset_secured(v, player, rule) {
+    return vpIf(rule, truthy(get(pstOf(v, player), 'asset_secured_this_turn', false)));
+  },
+  surveilled(v, player, rule) {
+    return vpIf(rule, surveilPays(v.state, player, pstOf(v, player)));
+  },
+  destroyed_from_objective(v, player, rule) {
+    return vpIf(rule, truthy(get(pstOf(v, player), 'destroyed_from_objective_this_turn', false)));
+  },
+  sabotage_per_unit(v, player, rule) {
+    let total = 0;
+    for (const unitId of arrOf(get(pstOf(v, player), 'saboteurs_this_turn', []))) {
+      total += gdIntOf(rv(rule, 'vp_per', 3));
+      if (objectivesInRange(v.state, str(unitId)).some((id) => objectiveInEnemyTerritory11e(v.state, id, player))) total += gdIntOf(rv(rule, 'enemy_territory_bonus', 2));
+    }
+    return total;
+  },
+  vanguard_completed(v, player, rule) {
+    return vpIf(rule, truthy(get(pstOf(v, player), 'vanguard_completed_this_turn', false)));
+  },
+  intel_completed(v, player, rule) {
+    return gdIntOf(get(pstOf(v, player), 'intel_units_this_turn', 0)) * gdIntOf(rv(rule, 'vp_per', 7));
   },
   action(_v, _player, rule, _round, w) {
     const actionName = rv(rule, 'action_name', '?');
