@@ -526,6 +526,10 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **D-UNIT-WEAPONS** (switch: `godotDefectOn(board,'D-UNIT-WEAPONS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot arms any unit called U_GRETCHIN_A, U_BOYZ_A, U_INTERCESSORS_A or U_TACTICAL_A from a debug table of five models, so
   models 6-10 never shoot. Faithful profile = Godot's; fixed profile (new games) uses the unit's own datasheet weapons.
+- **ATTACHED-RIDE** (switch: `godotDefect(ctx,'ATTACHED-RIDE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  When a move or charge names no place for an attached leader, Godot takes the leader along by the same step and only nudges it
+  off other models, so it can end in a wall, off the table, too far away or next to an enemy it did not charge. Faithful
+  profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays.
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
@@ -641,6 +645,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | R5 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/codex/hooks.ts`; `engine/rules/movetypes/charge-move.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
 | SIM-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/other.ts ×2`; `sim/metrics.ts ×2` | `engine/test/custodes-unleash-command.test.ts`; `sim/test/metrics.test.ts` (+1) |
 | ATTACHED-ENGAGED | fixed (FIXED_DEFECT_IDS) | `engine/rules/engagement.ts`; `engine/phases/movement/geometry.ts ×2`; `engine/phases/charge/queries.ts`; `engine/rules/charge.ts` | `engine/test/attached-engaged.test.ts` |
+| ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |

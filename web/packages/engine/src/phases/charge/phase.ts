@@ -64,6 +64,7 @@ import type { ChargeMoveValidation, PathPoint } from '../../rules/charge.ts';
 import { attachedCharacterIds } from '../../rules/attached.ts';
 import { checkAllObjectives } from '../../missions/control.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
+import { rideAlong } from '../../rules/ride-along.ts';
 import { nearestFreeSpot } from '../../geometry/measure.ts';
 import { toIn, toPx } from '../../compat/f32.ts';
 import { geomModel } from '../setup/placement.ts';
@@ -840,8 +841,24 @@ function buildChargeOccupancy(state: State, bodyguardId: string, paths: Dict): M
   return occ;
 }
 
+/** Who a riding character stands with, must stay clear of and must get closer to (19.01, 11.04). */
+function rideCompany(state: State, bodyguardId: string, char: Dict, occ: ReadonlyMap<string, Dict>, key: string, charge: Dict): { keywords: string[]; mates: Dict[]; avoid: Dict[]; towards: Dict[] } {
+  const targets = new Set(((charge.targets ?? []) as unknown[]).map(str));
+  for (const t of [...targets]) for (const c of attachedCharacterIds(t, state)) targets.add(str(c));
+  const mates: Dict[] = [];
+  const avoid: Dict[] = [];
+  const towards: Dict[] = [];
+  for (const [k, v] of occ) {
+    if (k === key) continue;
+    const uid = k.slice(0, k.lastIndexOf(':'));
+    if (uid === bodyguardId) mates.push(v);
+    if (getUnit(state, uid).owner !== char.owner) (targets.has(uid) ? towards : avoid).push(v);
+  }
+  return { keywords: ((char.meta?.keywords ?? []) as unknown[]).map(str), mates, avoid, towards };
+}
+
 /** ChargePhase._charge_attached_character_changes: attached CHARACTERs ride the bodyguard's charge (nudged off overlaps) and get its flags. */
-export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State, bodyguardId: string, paths: Dict, grantFightsFirst = true): Change[] {
+export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State, bodyguardId: string, paths: Dict, grantFightsFirst = true, charge: Dict = {}): Change[] {
   const changes: Change[] = [];
   if (isEmpty(getUnit(state, bodyguardId))) return changes;
   const chars = attachedCharacterIds(bodyguardId, state);
@@ -870,7 +887,9 @@ export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State,
       const key = `${charId}:${mid}`;
       const others: Dict[] = [];
       for (const [k, v] of occ) if (k !== key) others.push(v);
-      const found = toPx(nearestFreeSpot(geomModel(model), toIn(ideal), others.map((o) => geomModel(o))));
+      // GODOT DEFECT ATTACHED-RIDE: Godot only looks at the other models, not at walls, the table edge, the roll or enemies
+      const fixed = !godotDefect(ctx, 'ATTACHED-RIDE');
+      const found = fixed ? rideAlong(ctx, state, { model, ideal, inches: Number(charge.distance ?? Infinity), others, ...rideCompany(state, bodyguardId, charUnit, occ, key, charge) }) : toPx(nearestFreeSpot(geomModel(model), toIn(ideal), others.map((o) => geomModel(o))));
       if (found.x !== ideal.x || found.y !== ideal.y) ctx.logger.info(() => `ChargePhase: attached character ${charId}.${mid} nudged off overlap: ideal (${ideal.x}, ${ideal.y}) -> (${found.x}, ${found.y})`);
       occ.set(key, { ...clone(model), position: { x: found.x, y: found.y } });
       changes.push({ op: 'set', path: `units.${charId}.models.${i}.position`, value: { x: found.x, y: found.y } });
@@ -956,7 +975,7 @@ function processApplyChargeMove(r: Run, action: Action): ProcessResult {
   changes.push({ op: 'set', path: `units.${unitId}.flags.charged_this_turn`, value: true });
   changes.push({ op: 'set', path: `units.${unitId}.flags.fights_first`, value: true });
   for (const tid of (charge.targets ?? []) as unknown[]) changes.push({ op: 'set', path: `units.${str(tid)}.flags.has_been_charged`, value: true });
-  changes.push(...chargeAttachedCharacterChanges(r.ctx, r.state, unitId, paths));
+  changes.push(...chargeAttachedCharacterChanges(r.ctx, r.state, unitId, paths, true, charge));
   r.l.units_that_charged.push(unitId);
   delete r.l.pending_charges[unitId];
   logPhase(r, `Successful charge: ${unitName(r.state, unitId)} moved into engagement range`);
@@ -1238,7 +1257,7 @@ function processApplyHeroicInterventionMove(r: Run, action: Action): ProcessResu
   } else {
     changes.push({ op: 'set', path: `units.${unitId}.flags.heroic_intervention`, value: true });
   }
-  changes.push(...chargeAttachedCharacterChanges(r.ctx, r.state, unitId, paths, selfless));
+  changes.push(...chargeAttachedCharacterChanges(r.ctx, r.state, unitId, paths, selfless, charge));
   const name = unitName(r.state, unitId);
   if (selfless) logPhase(r, `SELFLESS SERVICE successful: ${name} charged into engagement range`);
   else logPhase(r, `HEROIC INTERVENTION successful: ${name} counter-charged into engagement range`);

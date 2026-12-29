@@ -11,6 +11,7 @@
         "Two terrain areas the card joins now count as one area for missions such as Vanguard Operation, Booby Trap and Plunder.",
         "On these boards \"your opponent's territory\" is their half of the board, as the cards say, not only their deployment zone.",
         "Plans saved in the Plan Editor work on the official boards. An AI set to Auto no longer uses a plan made for an old board; you can still pick one yourself.",
+        "A leader the game moves along with their unit no longer ends in a wall, off the table or out of reach of the unit (new games).",
         "Games you have already started keep the old boards."
       ]
     },

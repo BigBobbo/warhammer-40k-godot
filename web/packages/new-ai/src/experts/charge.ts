@@ -105,6 +105,8 @@ function land(look: Look, b: Body, ids: readonly string[], inches: number, type:
       const per: Dict = {};
       b.models.forEach((m, i) => { if (way.paths[i].length > 1) per[m.unit === b.id ? m.id : `${m.unit}:${m.id}`] = way.paths[i].map((p) => [p.x, p.y]); });
       if (Object.keys(per).length === 0) continue;
+      // a leader that stays is named too, or the game takes it along with its unit
+      b.models.forEach((m, i) => { if (m.unit !== b.id && way.paths[i].length < 2) per[`${m.unit}:${m.id}`] = [[m.base.x, m.base.y], [m.base.x, m.base.y]]; });
       const payload: Dict = { per_model_paths: per };
       if (type === 'APPLY_CHARGE_MOVE') {
         // 19.01 an Attached unit is one unit, but the engine names its characters one by one: name those we end engaged with

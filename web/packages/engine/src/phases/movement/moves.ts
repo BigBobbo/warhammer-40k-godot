@@ -40,6 +40,7 @@ import { result, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { modelsOverlapPx } from '../setup/placement.ts';
 import { checkUnitCoherency, oneGroup } from '../../rules/coherency.ts';
+import { rideAlong } from '../../rules/ride-along.ts';
 import {
   alive,
   checkDenseTerrainGate,
@@ -894,6 +895,20 @@ function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: reado
       if (mo.position === null || mo.position === undefined) continue;
       const p = toV(mo.position);
       const ideal = vec(p.x + delta.x, p.y + delta.y);
+      // GODOT DEFECT ATTACHED-RIDE: Godot only looks at the other models, not at walls, the table edge, the distance or enemies
+      if (!godotDefect(m.ctx, 'ATTACHED-RIDE')) {
+        const rest = [...occ].filter(([k]) => k !== key);
+        const at = rideAlong(m.ctx, m.state, {
+          model: mo, ideal, keywords: keywordsOf(cu).map(gdStr),
+          mates: rest.filter(([k]) => k.startsWith(`${bodyguardId}:`)).map(([, v]) => v),
+          others: rest.map(([, v]) => v),
+          avoid: rest.filter(([k]) => getUnit(m.state, k.slice(0, k.lastIndexOf(':'))).owner !== bodyguard.owner).map(([, v]) => v),
+          inches: Number(activeMoves(m.state)[bodyguardId]?.move_cap_inches ?? Infinity),
+        });
+        occ.set(key, { ...cloneStructured(mo), position: posDict(at) });
+        changes.push({ op: 'set', path: `units.${cid}.models.${i}.position`, value: owned(posDict(at)) });
+        continue;
+      }
       const others = [...occ.entries()].filter(([k]) => k !== key).map(([, v]) => geomModel(v));
       const found = toPx(nearestFreeSpot(geomModel(mo), toIn(ideal), others));
       let newPos = found.x === ideal.x && found.y === ideal.y ? ideal : found;

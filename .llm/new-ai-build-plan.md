@@ -64,6 +64,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D14 | Where a card's drawing and its printed distance differ (pages 22, 24, 29, 41, 46, up to 1"), the board uses the printed distance | The number is what a player would measure |
 | D15 | On the official boards, bases joined by the open eye are one terrain area for every mission, and "territory" is the drawn half, not the deployment zone | The cards say so. It changes Vanguard Operation, Booby Trap, Extract Relic, Locate and Deny, Sabotage, Smoke and Mirrors, Determined Acquisition, Search and Scour and Plunder. Other boards keep the old reading |
 | D16 | Two of the three hand-written plans of the current AI are no longer picked automatically in new web games. The third still is, and any plan can still be picked by hand | They were made for the old Take and Hold board. The automatic choice only takes a plan made for the board in play |
+| D17 | One more engine rule fixed, for new games only: a leader that nobody placed when its unit moved or charged could end in a wall. It now takes the nearest legal spot, or stays | The new AI's test games caught it. The person at the table can still place the leader by hand, as before |
 
 ### Simple for now
 

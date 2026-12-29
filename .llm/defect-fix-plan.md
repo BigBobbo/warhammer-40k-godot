@@ -1810,6 +1810,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `data/loadout/stamping.ts` `getUnitWeapons`: with the fix on, the table only serves a unit that has no weapons of its own. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/unit-weapons-legacy.test.ts` (both profiles). Found by the new AI's referee. **Risk**: L.
 
+#### ATTACHED-RIDE — a leader taken along with its unit can end in a wall
+- **Rule**: 11e 19.01 an Attached unit is one unit, so its leader keeps to 03.01 (on the table, not on a model), 03.03, 03.04, 11.04 and 13.06 like the rest.
+- **Class**: `rules bug`. Godot `ChargePhase._charge_attached_character_changes` and `MovementPhase._move_attached_characters` move a leader nobody placed by the bodyguard's step and only nudge it off other models.
+- **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-RIDE')` `engine/rules/ride-along.ts` takes the nearest spot that keeps all of these, else the leader stays where it is. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/attached-ride.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
+
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `AttackSequence.check_unit_coherency` only asks that each model has one mate within 2" and every other within 9", so two pairs 5" apart pass, and `attached_coherency_offenders` clears a leader left out of reach of its unit because a lone model is coherent on its own. Neither lost models at the End of Turn step.
