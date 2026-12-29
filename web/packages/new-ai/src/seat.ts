@@ -12,14 +12,20 @@ export interface Host {
   waitingOn(): number;
   /** Open questions for this seat. */
   questions(): readonly Decision[];
-  send(action: Dict): { ok: boolean; reason?: string };
+  send(action: Dict): Reply;
+  /** Answers an open question (the action may belong to the other player's turn). */
+  answer(question: Decision, action: Dict): Reply;
 }
 
-export interface SeatStats { steps: number; actions: number; fallbacks: number; refused: string[] }
+export interface Reply { ok: boolean; reason?: string }
+
+export interface SeatStats { steps: number; actions: number; fallbacks: number; refused: string[]; /** The last action sent, as JSON. */ last: string }
 
 export class NewAiSeat {
-  readonly stats: SeatStats = { steps: 0, actions: 0, fallbacks: 0, refused: [] };
+  readonly stats: SeatStats = { steps: 0, actions: 0, fallbacks: 0, refused: [], last: '' };
   private plan: Dict[] = [];
+  /** What the game has refused since the last action it took. */
+  private readonly avoid = new Set<string>();
   private readonly brain: Brain;
   private readonly onStep?: (step: Step) => void;
 
@@ -27,10 +33,11 @@ export class NewAiSeat {
 
   /** Sends at most one action. False: nothing to do now. */
   act(host: Host): boolean {
+    if (host.state().meta.game_ended) return false;
     const mine = host.questions().find((q) => q.player === this.brain.seat) ?? null;
     if (!mine && host.waitingOn() !== this.brain.seat) { this.plan = []; return false; }
     if (mine || this.plan.length === 0) {
-      const step = this.brain.next(host.state(), mine);
+      const step = this.brain.next(host.state(), mine, this.avoid);
       if (!step) return false;
       this.stats.steps++;
       if (step.fallback) this.stats.fallbacks++;
@@ -39,8 +46,14 @@ export class NewAiSeat {
     }
     const action = this.plan.shift()!;
     this.stats.actions++;
-    const r = host.send(action);
-    if (!r.ok) { this.stats.refused.push(`${String(action.type)}: ${r.reason ?? ''}`); this.plan = []; }
+    this.stats.last = JSON.stringify(action);
+    const r = mine && mine.responses.length > 0 ? host.answer(mine, action) : host.send(action);
+    if (r.ok) this.avoid.clear();
+    else {
+      this.avoid.add(JSON.stringify(action));
+      this.stats.refused.push(`${String(action.type)}: ${r.reason ?? ''}`);
+      this.plan = [];
+    }
     return true;
   }
 }

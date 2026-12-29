@@ -213,6 +213,13 @@ class Placement implements PlacementTool {
     });
   }
 
+  /** Straight at the enemy model, stopping `off` px short. */
+  private straight(m: Model, foe: Base, off: number): Spot {
+    const len = dist(m.base, foe) || 1;
+    const go = Math.max(0, gap(m.base, foe) - off);
+    return { x: m.base.x + ((foe.x - m.base.x) * go) / len, y: m.base.y + ((foe.y - m.base.y) * go) / len, rot: m.base.rot };
+  }
+
   private path(g: Ground, m: Model, at: Spot, inches: number, priced: boolean): Spot[] | null {
     const from = { x: m.base.x, y: m.base.y, rot: at.rot };
     const straight = dist(from, at) / PX;
@@ -249,11 +256,11 @@ class Placement implements PlacementTool {
           if (p) best = { s, p, c };
         };
         // base contact (counts as within 1", 11.04), then within 1", then engaged, then as close as it gets
-        for (const off of [HAIR + 0.2, PX * 0.6, PX * 1.6]) {
+        for (const off of [HAIR + 0.2, PX * 0.6, PX * 1.3, PX * 1.95]) {
           for (const f of foes) {
             if (dist(m.base, f.base) - m.base.r - f.base.r > (inches + 0.5) * PX) continue;
             const wanted = met.has(f.id) || bias === 2 ? 0 : -400;
-            for (const s of this.touching(m, f.base, off)) consider(s, wanted + (done.length > 0 && !joins(moveBase(m.base, s, s.rot), done) ? 5000 : 0));
+            for (const s of [this.straight(m, f.base, off), ...this.touching(m, f.base, off)]) consider(s, wanted + (done.length > 0 && !joins(moveBase(m.base, s, s.rot), done) ? 5000 : 0));
           }
           if (best) break;
         }

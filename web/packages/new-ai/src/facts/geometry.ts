@@ -1,6 +1,7 @@
 // Plain board geometry for the AI's own estimates. Positions are board pixels (40 px = 1").
 // Legality is never decided here: the placement tool asks the engine's rules for that.
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
+import { placement } from '@w40k/engine/phases/setup';
 import type { Dict } from '../position.ts';
 
 export const PX = 40;
@@ -78,5 +79,24 @@ export function gap(a: Base, b: Base): number {
   if (a.round && b.round) return Math.max(0, c - a.r - b.r);
   const far = c - a.r - b.r;
   if (far > 6 * PX) return far; // far apart the circle round the base is close enough
-  return modelDistancePxState({ ...a.geo, position: { x: a.x, y: a.y }, rotation: a.rot }, { ...b.geo, position: { x: b.x, y: b.y }, rotation: b.rot });
+  // the engine's distance is between outlines: it is above 0 for bases that overlap, so rule that out first
+  if (a.geo.base_type === 'rectangular' && b.round) return toRectangle(a, b);
+  if (b.geo.base_type === 'rectangular' && a.round) return toRectangle(b, a);
+  if (modelsOverlap(a, b)) return 0;
+  return modelDistancePxState(dictOf(a), dictOf(b));
 }
+
+/** px from a round base to a rectangular hull. */
+function toRectangle(hull: Base, o: Base): number {
+  const c = Math.cos(-hull.rot);
+  const s = Math.sin(-hull.rot);
+  const dx = o.x - hull.x;
+  const dy = o.y - hull.y;
+  const d = hull.geo.base_dimensions as Dict;
+  const u = Math.max(0, Math.abs(dx * c - dy * s) - (Number(d.length ?? hull.geo.base_mm) / 2) * MM);
+  const v = Math.max(0, Math.abs(dx * s + dy * c) - (Number(d.width ?? hull.geo.base_mm) / 2) * MM);
+  return Math.max(0, Math.hypot(u, v) - o.r);
+}
+
+const dictOf = (b: Base): Dict => ({ ...b.geo, position: { x: b.x, y: b.y }, rotation: b.rot });
+const modelsOverlap = (a: Base, b: Base): boolean => placement.modelsOverlapPx(dictOf(a) as never, dictOf(b) as never);

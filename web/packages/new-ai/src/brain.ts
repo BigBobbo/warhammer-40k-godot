@@ -73,8 +73,8 @@ export class Brain {
     this.random = dice(o.seed ?? 1);
   }
 
-  /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it. */
-  next(live: State, decision: Decision | null = null): Step | null {
+  /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it; `avoid`: actions (as JSON) the game has just refused. */
+  next(live: State, decision: Decision | null = null, avoid: ReadonlySet<string> = new Set()): Step | null {
     const state = redact(live, this.seat);
     this.rules ??= new Rules(this.o.data, state);
     this.rules.state = state;
@@ -83,8 +83,9 @@ export class Brain {
     const offers = this.offers();
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, random: this.random };
     const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
-    const options = decision ? ((this.team[KIND_EXPERT[decision.kind] ?? (PHASE_EXPERT[this.world.phase] ?? 'setup')].answer?.(look, decision)) ?? []) : phase.suggest(look);
-    return this.pick(options) ?? this.fallback(decision, offers);
+    // some questions only announce that it is this seat's go: they are answered by an ordinary step
+    const options = decision && (decision.responses.length > 0 || KIND_EXPERT[decision.kind]) ? ((this.team[KIND_EXPERT[decision.kind] ?? (PHASE_EXPERT[this.world.phase] ?? 'setup')].answer?.(look, decision)) ?? []) : phase.suggest(look);
+    return this.pick(options, avoid) ?? this.fallback(decision, offers);
   }
 
   private offers(): Dict[] {
@@ -100,7 +101,7 @@ export class Brain {
   }
 
   /** The best option that works out exactly and that the rules accept. */
-  private pick(options: readonly Option[]): Step | null {
+  private pick(options: readonly Option[], avoid: ReadonlySet<string>): Step | null {
     const ranked = options.map((o) => ({ o, v: this.chance(o) })).sort((a, b) => b.v - a.v);
     let top: { o: Option; v: number; actions: readonly Dict[] } | null = null;
     let tries = 0;
@@ -108,7 +109,7 @@ export class Brain {
       if (top && (v <= top.v || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
-      if (!exact || exact.actions.length === 0) continue;
+      if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
       const worth = o.finish ? this.chance(exact) : v;
       if (top && worth <= top.v) continue;
       const run = this.rules!.rehearse(exact.actions);
@@ -121,7 +122,7 @@ export class Brain {
   /** The default answer, when no expert has one: decline, or move the phase along. */
   private fallback(d: Decision | null, offers: readonly Dict[]): Step | null {
     const wrap = (a: Dict): Step => ({ actions: [a], by: 'fallback', label: String(a.type), chance: 0, fallback: true });
-    if (d) {
+    if (d && d.responses.length > 0) {
       const a = timeoutAnswer(d, this.rules!.state as Dict);
       if (a) { const { auto_timeout: _t, ...rest } = a; return wrap(rest); }
     }

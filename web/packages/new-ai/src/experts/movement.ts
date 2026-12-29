@@ -1,7 +1,7 @@
 // The movement expert: which unit moves next, how and where to; arrivals from reserve, getting out of
 // transports, and Rapid Ingress. Units move one after another and the plan is made afresh each time.
 import type { Decision } from '@w40k/net';
-import { dist, PX } from '../facts/geometry.ts';
+import { dist, gap, moveBase, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
 import { bodyGap, engaged, ENGAGED } from '../facts/threat.ts';
 import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
@@ -102,8 +102,9 @@ function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind:
         const at = look.place.move(b, s, cap, mode);
         if (!at) return null;
         const acts: Dict[] = first ? [o.flying ? { ...first, payload: { ...first.payload, take_to_skies: true } } : first] : [];
-        // the model with the most room ahead goes first; the engine lets every model of the unit pass its own
-        for (let i = 0; i < b.models.length; i++) {
+        const order = marching(b, at.spots);
+        if (!order) return null;
+        for (const i of order) {
           const m = b.models[i];
           const p = at.spots[i];
           if (dist(m.base, p) < 1 && Math.abs(p.rot - m.base.rot) < 1e-6) continue;
@@ -122,6 +123,24 @@ function thin(list: { s: MoveSpot; v: number }[], count: number): { s: MoveSpot;
   for (const x of list.sort((a, b) => b.v - a.v)) {
     if (out.length >= count) break;
     if (out.every((o) => dist(o.s.at, x.s.at) > 1.2 * PX)) out.push(x);
+  }
+  return out;
+}
+
+/** The order in which the models can take their places without ending on one that has yet to move. */
+function marching(b: Body, spots: readonly { x: number; y: number; rot: number }[]): number[] | null {
+  const waiting = new Set(b.models.map((_m, i) => i));
+  const out: number[] = [];
+  while (waiting.size > 0) {
+    let moved = false;
+    for (const i of waiting) {
+      const to = moveBase(b.models[i].base, spots[i], spots[i].rot);
+      if ([...waiting].some((j) => j !== i && gap(to, b.models[j].base) < 1)) continue;
+      out.push(i);
+      waiting.delete(i);
+      moved = true;
+    }
+    if (!moved) return null; // two models swapping places: another spot will do
   }
   return out;
 }

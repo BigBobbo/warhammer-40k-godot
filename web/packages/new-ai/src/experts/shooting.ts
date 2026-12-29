@@ -2,7 +2,7 @@
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
-import { getEligibleShooterModels, getEligibleTargets } from '@w40k/engine/targeting';
+import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import { addDamage, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
 import { PX } from '../facts/geometry.ts';
@@ -65,7 +65,7 @@ function aims(look: Look, b: Body): Aim[] {
     const cover = hidden(d, look.world.table);
     for (const wid of (t.weapons_in_range ?? []) as string[]) {
       const weapon = byId.get(wid);
-      if (!weapon) continue;
+      if (!weapon || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String);
       if (models.length === 0) continue;
       const damage = damageOf(weapon, models.length, asTarget(d), { cover, half: bodyGap(b, d) / PX <= weapon.range / 2, stationary: !b.flags.moved });

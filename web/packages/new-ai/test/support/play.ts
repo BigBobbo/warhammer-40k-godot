@@ -7,17 +7,22 @@ import type { GameSetup } from './game.ts';
 
 type Dict = Record<string, any>;
 
-export function roomHost(room: Room, seat: Seat, onSend?: (action: Dict, before: Dict, ok: boolean, reason: string) => void): Host {
+export type Heard = (action: Dict, before: Dict, ok: boolean, reason: string) => void;
+
+export function roomHost(room: Room, seat: Seat, onSend?: Heard): Host {
+  const sent = (action: Dict, run: () => unknown): { ok: boolean; reason: string } => {
+    const before = onSend ? structuredClone(room.state as Dict) : {};
+    const r = run() as Dict;
+    const out = { ok: Boolean(r.ok), reason: String(r.reason ?? r.error ?? '') };
+    onSend?.(action, before, out.ok, out.reason);
+    return out;
+  };
   return {
     state: () => room.state,
     waitingOn: () => room.waitingOn(),
     questions: () => room.openDecisions().filter((d) => d.player === seat),
-    send: (action) => {
-      const before = onSend ? structuredClone(room.state as Dict) : {};
-      const r = room.submit(seat, action) as Dict;
-      onSend?.(action, before, Boolean(r.ok), String(r.reason ?? r.error ?? ''));
-      return { ok: Boolean(r.ok), reason: String(r.reason ?? r.error ?? '') };
-    },
+    send: (action) => sent(action, () => room.submit(seat, action)),
+    answer: (q, action) => sent(action, () => room.decide(seat, q.id, action)),
   };
 }
 
@@ -51,11 +56,18 @@ export function playGame(setup: GameSetup, o: PlayOptions = {}): Report {
   });
   const seats = { 1: make(1), 2: make(2) };
   let actions = 0;
-  while (!room.gameOver && actions < (o.limit ?? 6000)) {
+  let last = '';
+  let same = 0;
+  while (!room.state.meta.game_ended && actions < (o.limit ?? 6000)) {
     const a = seats[1].ai.act(seats[1].host);
     const b = !a && seats[2].ai.act(seats[2].host);
     if (!a && !b) break;
+    if (seats[1].ai.stats.refused.length + seats[2].ai.stats.refused.length > 60) break; // going round in circles
     actions++;
+    const now = `${JSON.stringify(room.state.meta)}|${seats[1].ai.stats.last}|${seats[2].ai.stats.last}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same > 20) break; // the same answer again and again: the game is not moving
   }
   const s = room.state as Dict;
   return {

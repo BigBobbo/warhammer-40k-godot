@@ -2,7 +2,7 @@
 // model ends, or no move at all (11.03–11.04). The fight that follows is judged together with the move.
 import type { Decision } from '@w40k/net';
 import { chanceToLose } from '../facts/attack.ts';
-import { PX } from '../facts/geometry.ts';
+import { gap, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
 import { twoD6 } from '../facts/dice.ts';
 import { bodyGap, brawl, ENGAGED } from '../facts/threat.ts';
@@ -106,7 +106,10 @@ function land(look: Look, b: Body, ids: readonly string[], inches: number, type:
       b.models.forEach((m, i) => { if (way.paths[i].length > 1) per[m.unit === b.id ? m.id : `${m.unit}:${m.id}`] = way.paths[i].map((p) => [p.x, p.y]); });
       if (Object.keys(per).length === 0) continue;
       const payload: Dict = { per_model_paths: per };
-      if (type === 'APPLY_CHARGE_MOVE') payload.target_unit_ids = set.map((d) => d.id);
+      if (type === 'APPLY_CHARGE_MOVE') {
+        // 19.01 an Attached unit is one unit, but the engine names its characters one by one: name those we end engaged with
+        payload.target_unit_ids = set.flatMap((d) => d.parts.filter((p) => ids.includes(p) && d.models.some((x) => x.unit === p && at.models.some((m) => gap(m.base, x.base) <= ENGAGED))));
+      }
       out.push({ by: NAME, label: `${b.name} charges ${set.map((d) => d.name).join(' and ')}`, actions: [{ type, actor_unit_id: b.id, player: b.owner, payload }], outcomes: fought(look, b, at, set) });
     }
   }

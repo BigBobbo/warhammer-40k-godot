@@ -6,6 +6,7 @@ const [board = 'A', first = 'custodes', seed = '1'] = process.argv.slice(2).filt
 const steps = process.argv.includes('--steps');
 let last = '';
 const r = playGame({ board: board as BoardId, first: first as ArmyId, seed: Number(seed) }, {
+  limit: Number(process.argv.find((a) => a.startsWith('--limit='))?.slice(8) ?? 6000),
   onStep: steps ? (seat, s, room) => {
     const m = room.state.meta as Record<string, unknown>;
     const head = `round ${String(m.battle_round)} phase ${String(m.phase)} turn of ${String(m.active_player)}`;
