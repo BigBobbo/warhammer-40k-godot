@@ -13,7 +13,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { applyChanges } from '@w40k/engine/core';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import { engineDataFromJson, ENGINE_DATA_FILES } from '@w40k/engine/engine-context';
-import { buildNewGame, setupOptions } from '@w40k/board/setup';
+import { buildNewGame } from '@w40k/board/setup';
 import type { SetupTables } from '@w40k/board/setup';
 import { REPO, userDataDir } from './bench.ts';
 
@@ -76,8 +76,9 @@ export function buildPlanSimStart(opts: PlanSimOptions): { state: Dict; problems
   const T = setupTables();
   let layout = o.layout;
   if (layout === '' && o.disposition1 !== '' && o.disposition2 !== '') {
-    const m = setupOptions(T).layoutsFor(o.disposition1, o.disposition2);
-    if (m.length > 0) layout = m[Math.min(Math.max(o.layoutVariant - 1, 0), m.length - 1)].id;
+    // Godot's list, as the Godot PlanSimulator; an official board is played by naming it in `layout`
+    const m = T.terrainLayouts.getLayoutsForMatchup(o.disposition1, o.disposition2);
+    if (m.length > 0) layout = String(m[Math.min(Math.max(o.layoutVariant - 1, 0), m.length - 1)].id);
   }
   const armies: Dict = {};
   for (const [p, name] of [[1, o.army1], [2, o.army2]] as const) {
