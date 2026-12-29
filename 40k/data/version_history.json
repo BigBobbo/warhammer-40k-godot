@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.243.0",
+      "date": "2026-12-29",
+      "summary": "Web game: all 45 official boards",
+      "changes": [
+        "Every mission pairing now uses Layouts A, B and C of the Warhammer Event Companion v1.4 (December 2026), with the terrain, walls, deployment and objectives the cards show.",
+        "Boards have one, two or three central objectives, as their card marks them.",
+        "Two terrain areas the card joins now count as one area for missions such as Vanguard Operation, Booby Trap and Plunder.",
+        "On these boards \"your opponent's territory\" is their half of the board, as the cards say, not only their deployment zone.",
+        "Plans saved in the Plan Editor work on the official boards. Plans made for an old board only apply to that board.",
+        "Games you have already started keep the old boards."
+      ]
+    },
+    {
       "version": "1.242.0",
       "date": "2026-12-29",
       "summary": "Web game: Take and Hold vs Purge the Foe now uses the official boards",

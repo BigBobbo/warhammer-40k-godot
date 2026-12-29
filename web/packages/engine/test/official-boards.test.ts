@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { OFFICIAL_BOARDS } from '../src/data/terrain/index.ts';
 import { newGameState } from '../src/phases/setup/new-game.ts';
+import { areaInDeploymentZone, areaInTerritory, areaObjective, officialAreas } from '../src/missions/areas.ts';
 import { buildObjectives } from '../src/missions/objectives.ts';
 import { boardTerritoryPx, polygonsOverlapPx } from '../src/missions/zones.ts';
-import { centralObjectiveIds11e, mmView } from '../src/missions/primary/helpers.ts';
+import { boobyTrapCandidates11e, centralObjectiveIds11e, enemyWhollyInMyDz11e, mmView, objectiveInEnemyTerritory11e, playerModelInTerrain11e, relicEligibleFeatures11e, unitTerrainAreaInEnemyTerritory11e, vanguardAreaHeld11e } from '../src/missions/primary/helpers.ts';
 import { evaluatePrimaryRule11e } from '../src/missions/primary/rules.ts';
 import { checkUnitOutsideOwnTerritory } from '../src/missions/secondary/conditions.ts';
 import { isPointInPolygonPx } from '../src/geometry/godot2d.ts';
@@ -201,4 +202,82 @@ test('Outflank and Beacon read the real territory: Layout B is split corner to c
   const move = (x: number, y: number): Dict => ({ ...s, units: { U: { ...s.units.U, models: [{ ...s.units.U.models[0], position: { x: x * 40, y: y * 40 } }] } } });
   const beacon = (st: Dict): boolean => checkUnitOutsideOwnTerritory({ state: st } as never, 1, {}, { mission_data: { beacon_unit_id: 'U' } });
   assert.deepEqual([beacon(s), beacon(move(40, 3)), beacon(move(3, 50)), beacon(move(10, 55))], [true, false, false, true]);
+});
+
+// ── joined areas and drawn territories in the missions (the cards' own words, Event Companion v1.4) ──
+
+/** The board with one-model units of a 32 mm base: { id: [owner, x, y] } in inches. */
+function withUnits(key: string, at: { [id: string]: [number, number, number] }): Dict {
+  const s = state(key);
+  s.board.objectives = buildObjectives(s, '', data.terrainLayouts.load(ID(key)).layout_objectives);
+  s.units = Object.fromEntries(Object.entries(at).map(([id, [owner, x, y]]) => [id, { id, owner, status: 2, meta: { keywords: ['INFANTRY'] }, flags: {}, models: [{ id: 'm1', alive: true, base_mm: 32, position: { x: x * 40, y: y * 40 } }] }]));
+  return s;
+}
+const middle = (poly: Array<{ x: number; y: number }>): [number, number] => [poly.reduce((n, p) => n + p.x, 0) / poly.length / 40, poly.reduce((n, p) => n + p.y, 0) / poly.length / 40];
+
+test('joined bases are one terrain area for the missions, on every board', () => {
+  for (const { key, page } of PAGES) {
+    const s = withUnits(key, {});
+    const joined = areas(key).filter((a) => a.link_group).length / 2;
+    const all = officialAreas(s)!;
+    assert.equal(all.length, 16 - joined, `page ${page}`);
+    // Locate and Deny: "five terrain areas not within your deployment zone", never a wall and never half an area
+    for (const p of [1, 2]) {
+      const ids = relicEligibleFeatures11e(s as never, p);
+      assert.deepEqual(ids, all.filter((a) => !areaInDeploymentZone(s, a, p)).map((a) => a.id), `page ${page}`);
+      assert.ok(ids.length >= 5, `page ${page}: ${ids.length} areas for the markers`);
+    }
+  }
+  assert.equal(officialAreas({ board: { terrain_features: [{ id: 'a', piece_class: 'area', polygon: [] }] } }), null, "boards without their own territories keep Godot's reading");
+});
+
+test('Vanguard Operation: an enemy anywhere in the joined area stops it, and the area counts by the drawn territory', () => {
+  let checked = 0;
+  for (const { key, page } of PAGES) {
+    for (const a of officialAreas(withUnits(key, {}))!.filter((x) => x.polys.length === 2)) {
+      const [p, q] = a.polys.map((x) => middle(x as never));
+      const base = withUnits(key, {});
+      if (!areaInTerritory(base, a, 2)) continue;
+      const alone = withUnits(key, { U: [1, ...p] });
+      const watched = withUnits(key, { U: [1, ...p], E: [2, ...q] });
+      assert.equal(unitTerrainAreaInEnemyTerritory11e(alone as never, 'U', 1), a.id, `page ${page}`);
+      assert.deepEqual([playerModelInTerrain11e(alone as never, 2, a.feature), playerModelInTerrain11e(watched as never, 2, a.feature)], [false, true], `page ${page}`);
+      assert.deepEqual([vanguardAreaHeld11e(alone as never, 1), vanguardAreaHeld11e(watched as never, 1)], [true, false], `page ${page}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 40, String(checked));
+});
+
+test("Booby Trap: not an area within your own deployment zone, nor your home objective; joined bases once", () => {
+  for (const { key, page } of PAGES) {
+    const all = officialAreas(withUnits(key, {}))!;
+    // a unit of player 1 on every base of the board
+    const s = withUnits(key, Object.fromEntries(all.flatMap((a) => a.polys.map((p, i) => [`${a.id}.${i}`, [1, ...middle(p as never)]]))) as never);
+    const got = boobyTrapCandidates11e(mmView(s as never), 1).map((c) => c.id).sort();
+    const want = all.filter((a) => { const o = areaObjective(s, a); return (o !== null && o.zone !== 'player1') || !areaInDeploymentZone(s, a, 1); }).map((a) => a.id).sort();
+    assert.deepEqual(got, want, `page ${page}`);
+    assert.ok(!got.includes(all.find((a) => areaObjective(s, a)?.zone === 'player1')!.id), `page ${page}: home`);
+  }
+});
+
+test("objectives in the opponent's territory: their home always, yours never, the others by the drawn line", () => {
+  for (const { key, page } of PAGES) {
+    const s = withUnits(key, {});
+    for (const p of [1, 2]) {
+      const byZone = (z: string): string => s.board.objectives.find((o: Dict) => o.zone === z).id;
+      assert.deepEqual([objectiveInEnemyTerritory11e(s as never, byZone(`player${3 - p}`), p), objectiveInEnemyTerritory11e(s as never, byZone(`player${p}`), p)], [true, false], `page ${page}`);
+    }
+    // every other objective lies in one territory at least, and a twin half a turn away answers the other way round
+    for (const o of s.board.objectives.filter((x: Dict) => x.zone === 'no_mans_land')) assert.ok(objectiveInEnemyTerritory11e(s as never, o.id, 1) || objectiveInEnemyTerritory11e(s as never, o.id, 2), `page ${page} ${o.id}`);
+  }
+  // page 12 (Hammer and Anvil, line at 30"): each expansion objective is wholly in one half
+  const s = withUnits('a', {});
+  assert.deepEqual(s.board.objectives.filter((o: Dict) => o.designation === 'expansion').map((o: Dict) => [1, 2].filter((p) => objectiveInEnemyTerritory11e(s as never, o.id, p)).length), [1, 1]);
+});
+
+test('Search and Scour: "no enemy units are wholly within your territory", not just your deployment zone', () => {
+  // page 12: player 1 deploys in the top 18"; the territory line is at 30"
+  const at = (y: number): boolean => enemyWhollyInMyDz11e(withUnits('a', { E: [2, 30, y] }) as never, 1);
+  assert.deepEqual([at(5), at(25), at(30), at(40)], [true, true, false, false]);
 });

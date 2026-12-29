@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildPlan, ownArmy } from '../src/plans/record.ts';
 import { SHIPPED_PLANS_DIR, USER_PLANS_DIR } from '../src/plans/match.ts';
 import { deletePlan, importPlanText, kvPlanFiles, listPlanEntries, memoryPlanFiles, parsePlanText, planFileText, renamePlan, savePlan, slugify, userPlansOf } from '../src/plans/store.ts';
+import { validatePlan } from '../src/plans/validate.ts';
 import { loadAiData } from './support/setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,6 +24,13 @@ function recordedPlan(name: string): { plan: Obj; army: Obj } {
   const c = GOLDEN.cases.find((x: Obj) => x.save === 'asym_2000_postdeploy' && x.variant === 'config' && x.player === 1) as Obj;
   return { plan: buildPlan(DATA.planEnv, structuredClone(c.input), { ...c.info, name }, c.terrain), army: ownArmy(c.input, 1) };
 }
+
+test('a plan made on one of the official boards is valid; an unknown layout still is not', () => {
+  const { plan, army } = recordedPlan('Official');
+  const errors = (layout: string): string[] => validatePlan(DATA.planEnv, { ...plan, keys: { ...plan.keys, terrain_layout_id: layout } }, army as never, false).errors.filter((e) => /terrain_layout_id/.test(e));
+  assert.deepEqual([errors('ec14_disruption_vs_reconnaissance_a'), errors('take_and_hold_mirror_1')], [[], []]);
+  assert.equal(errors('ec14_disruption_vs_reconnaissance_d').length, 1);
+});
 
 test('slugify = PlanManager.slugify', () => {
   assert.equal(slugify('Orks — Free-Grab Grip!'), 'orks_free_grab_grip');

@@ -68,14 +68,14 @@ test('setup options come from the engine tables (dispositions, deployments, layo
   assert.deepEqual(o.dispositions.map((d) => d.id), ['take_and_hold', 'purge_the_foe', 'reconnaissance', 'priority_assets', 'disruption']);
   assert.ok(o.deployments.some((d) => d.id === 'hammer_anvil'));
   const l = o.layoutsFor('take_and_hold', 'disruption');
-  assert.ok(l.length >= 3 && l.every((x) => x.id.startsWith('take_and_hold_vs_disruption')));
+  assert.deepEqual(l.map((x) => x.id), ['a', 'b', 'c'].map((x) => `ec14_take_and_hold_vs_disruption_${x}`), 'the official boards of the matchup');
 });
 
 test('new game -> FORMATIONS -> roll-off -> deployment (engine-validated) -> first-turn roll-off -> COMMAND; save / load replays it', () => {
   const { session: s, problems } = newGame();
   assert.deepEqual(problems, []);
   assert.equal(s.phase, 0, 'FORMATIONS entered');
-  assert.equal(s.state.board.objectives.length, 5);
+  assert.equal(s.state.board.objectives.length, 6, 'page 15 of the Event Companion: two home, two expansion, two central');
   assert.deepEqual(s.state.meta.dispositions_11e, { '1': 'take_and_hold', '2': 'disruption' });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   assert.ok(Object.values(s.state.units).every((u: any) => u.status === 0), 'every unit undeployed');

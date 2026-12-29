@@ -50,7 +50,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 |---|---|---|
 | D1 | New-AI seats count as human to the engine | Otherwise the engine makes some choices itself, using current-AI logic |
 | D2 | The current AI stays the default opponent; the new one is a menu choice ("New AI (early version)") | Design A7 |
-| D3 | The three boards are now the official ones (Event Companion v1.4), for new web games. They have ids of their own | You asked. The old boards stay for saved games, recordings and Godot. See `new-ai-boards-check.md` |
+| D3 | All 45 boards are now the official ones (Event Companion v1.4), for new web games. They have ids of their own | You asked. The old boards stay for saved games, recordings and Godot. See `new-ai-boards-check.md` |
 | D4 | Four engine rules fixed, for **new games only** (saved games keep the old behaviour) | The AI's games broke, or were shaped by, wrong rules. Vehicles paid extra inches for entering terrain areas (TERRAIN-FLAT-COST). A leader's engagement did not count for its unit (ATTACHED-ENGAGED). A unit could stay split in two groups (COHERENCY-ONE-GROUP). Only five of the ten Gretchin could shoot (D-UNIT-WEAPONS) |
 | D5 | Those fixes also apply to the current AI's new games; its strategy was not changed. One slip in its move planner was: a detour could send a model off the board or onto a squad mate | One set of rules for everyone. The slip was old, but the "one group" fix made an existing test catch it. Its units can now lose models if it leaves them split |
 | D6 | Deploying a unit can now say where its leader stands | Before, the engine put leaders down itself |
@@ -61,6 +61,9 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D11 | Missions that score for "one or more central objectives" now count every central objective, also in games started from the Combat Calc | The official cards have two. The engine only knew one |
 | D12 | Territory on these boards is the card's own dotted line | The engine used half the board, which is wrong on Layouts B and C. Other boards keep the old way |
 | D13 | Fixed a bug the browser games found: the Plunder action was refused in every newly started web game, for people and both AIs, on any board | The game kept terrain outlines in a form the Plunder check could not read. The current AI kept asking and the game stood still |
+| D14 | Where a card's drawing and its printed distance differ (pages 22, 24, 29, 41, 46, up to 1"), the board uses the printed distance | The number is what a player would measure |
+| D15 | On the official boards, bases joined by the open eye are one terrain area for every mission, and "territory" is the drawn half, not the deployment zone | The cards say so. It changes Vanguard Operation, Booby Trap, Extract Relic, Locate and Deny, Sabotage, Smoke and Mirrors, Determined Acquisition, Search and Scour and Plunder. Other boards keep the old reading |
+| D16 | Two of the three hand-written plans of the current AI no longer apply to new web games. The third still does | They place units on the old Take and Hold board with a deployment the official one does not have. The current AI plays without a plan there |
 
 ### Simple for now
 
@@ -68,6 +71,18 @@ room / headless game → position (redacted) → expert → options → imagine 
 - Vehicles go round lighter models instead of over them (17.01 allows both).
 - The value of cards, abilities and stratagems is a rough estimate read from their text. Card swap limits are hand-written.
 - The judge's numbers are hand-written guesses. Learning is step 4.
+
+### Mission cards the engine still scores differently from the published text
+
+Found while checking the boards. They were there before, on every board, and are not fixed.
+
+- **Determined Acquisition:** pays 2 VP for each newly taken objective, not once, and counts your home objective.
+- **Secure Asset:** pays for holding any objective but your home. The card asks for an action.
+- **Surveil the Foe:** its action does not exist, so those 4 VP can never be scored.
+- **Purge and Secure:** misses kills made by a unit that stands on an objective.
+- **Sabotage, Vanguard Operation:** also pay when no unit started the action.
+- **Extract Intelligence:** cannot be done on the opponent's home objective.
+- **Forward Position:** one expansion objective is enough. The card asks for each of them.
 
 ### The engine is still looser than the rules here (the new AI keeps to the rules itself)
 

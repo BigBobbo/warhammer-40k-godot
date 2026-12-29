@@ -9,7 +9,7 @@
 import { str } from '../../compat/format.ts';
 import { awardPrimaryVp11e, MAX_PRIMARY_VP_11E, MAX_PRIMARY_VP_PER_TURN_11E } from '../vp.ts';
 import { objectiveById } from '../objectives.ts';
-import { checkTableQuarterPresence } from '../zones.ts';
+import { boardTerritoryPx, checkTableQuarterPresence } from '../zones.ts';
 import { arrOf, dictOf, gdIntOf, get, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
 import {
@@ -62,7 +62,8 @@ export function countControlledFiltered11e(v: MmRead, player: number, rule: Dict
     if (excludeHome && isHomeObjective11e(v.state, objId, player)) continue;
     if (zoneFilter !== 'any') {
       const zone = get<unknown>(objectiveById(v.state, objId), 'zone', 'no_mans_land');
-      const inEnemy = zone === `player${opponent}`;
+      // an official board has territories: "within your opponent's territory" is read off them
+      const inEnemy = boardTerritoryPx(v.state, opponent) !== null ? objectiveInEnemyTerritory11e(v.state, objId, player) : zone === `player${opponent}`;
       if (zoneFilter === 'enemy_territory' && !inEnemy) continue;
       if (zoneFilter === 'not_enemy_territory' && inEnemy) continue;
       if (zoneFilter === 'nml' && zone !== 'no_mans_land') continue;

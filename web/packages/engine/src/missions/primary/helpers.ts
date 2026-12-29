@@ -16,13 +16,15 @@ import { godotSortCustom } from '../../compat/sort.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import type { State } from '../../core/registry.ts';
+import { areaInDeploymentZone, areaInTerritory, areaObjective, modelWithinArea, officialAreas, unitsWithinArea, unitWhollyWithin, unitWithinArea } from '../areas.ts';
+import type { OfficialArea } from '../areas.ts';
 import { killsThisTurn11e } from '../kills.ts';
 import { objectiveById, objectiveIdsByDesignation, stateObjectives } from '../objectives.ts';
 import { modelDistanceToObjectivePx, modelInRangeOfHosts, objectiveHostAreas11e, objectivePosPx } from '../objectiveRange.ts';
 import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { arrOf, dictOf, gdIntOf, get, isAlive, isDict, polygonPx, posPx, stateTerrainPieces } from '../util.ts';
 import type { Dict } from '../util.ts';
-import { deploymentZonePolygonPx, isUnitWhollyInZone } from '../zones.ts';
+import { boardTerritoryPx, deploymentZonePolygonPx, isUnitWhollyInZone } from '../zones.ts';
 import type { MmDump } from './state.ts';
 
 /** What the read helpers need: the state and the (working or live) manager dump. */
@@ -153,9 +155,14 @@ export function homeObjectiveId11e(state: State, player: number): string {
   return '';
 }
 
-/** MissionManager._objective_in_enemy_territory_11e: in the enemy zone, or the Central objective. */
+/**
+ * MissionManager._objective_in_enemy_territory_11e: in the enemy zone, or the Central objective. On an official board: any
+ * part of the objective's terrain area in the opponent's territory.
+ */
 export function objectiveInEnemyTerritory11e(state: State, objId: string, player: number): boolean {
   const obj = objectiveById(state, objId);
+  const areas = officialAreas(state);
+  if (areas !== null) return areas.some((a) => areaObjective(state, a)?.id === objId && areaInTerritory(state, a, 3 - player));
   if (get<unknown>(obj, 'zone', '') === `player${3 - player}`) return true;
   return get<unknown>(obj, 'designation', '') === 'central';
 }
@@ -279,11 +286,18 @@ export function terrainAtPosition(state: State, pos: V): Dict {
   return {};
 }
 
+/** The official board's terrain area a base belongs to (null on other boards). */
+function officialAreaOf(state: State, featureId: string): OfficialArea | null {
+  return officialAreas(state)?.find((a) => a.ids.includes(featureId)) ?? null;
+}
+
 /** MissionManager._unit_terrain_area_in_enemy_territory_11e (Vanguard Operation). */
 export function unitTerrainAreaInEnemyTerritory11e(state: State, unitId: string, player: number): string {
+  const unit = dictOf(get(unitsOf(state), unitId, {}));
+  const areas = officialAreas(state);
+  if (areas !== null) return areas.find((a) => areaInTerritory(state, a, 3 - player) && unitWithinArea(unit, a))?.id ?? '';
   const enemyZone = deploymentZonePolygonPx(state, 3 - player);
   if (enemyZone.length === 0) return '';
-  const unit = dictOf(get(unitsOf(state), unitId, {}));
   for (const feature of terrainFeatures(state)) {
     if (!isPointInPolygonPx(featurePos(feature), enemyZone)) continue;
     const polygon = featurePoly(feature);
@@ -299,6 +313,8 @@ export function unitTerrainAreaInEnemyTerritory11e(state: State, unitId: string,
 
 /** MissionManager._player_model_in_terrain_11e: an alive model's centre inside the feature polygon. */
 export function playerModelInTerrain11e(state: State, player: number, feature: Dict): boolean {
+  const area = officialAreaOf(state, str(get(feature, 'id', '')));
+  if (area !== null) return unitsWithinArea(state, player, area).length > 0;
   const polygon = featurePoly(feature);
   if (polygon.length === 0) return false;
   const units = unitsOf(state);
@@ -322,6 +338,8 @@ export function layoutDefinesTerrainAreas11e(state: State): boolean {
 
 /** MissionManager._units_with_model_in_terrain_11e. */
 export function unitsWithModelInTerrain11e(state: State, player: number, feature: Dict): string[] {
+  const area = officialAreaOf(state, str(get(feature, 'id', '')));
+  if (area !== null) return unitsWithinArea(state, player, area);
   const polygon = featurePoly(feature);
   const out: string[] = [];
   if (polygon.length === 0) return out;
@@ -435,11 +453,21 @@ export interface BoobyTrapCandidate {
 export function boobyTrapCandidates11e(v: MmRead, player: number): BoobyTrapCandidate[] {
   const already = arrOf(get(dictOf(get(v.d.primary_state_11e, String(player), {})), 'trapped', []));
   const layoutHasAreas = layoutDefinesTerrainAreas11e(v.state);
+  const official = officialAreas(v.state);
   const out: BoobyTrapCandidate[] = [];
   for (const feature of terrainFeatures(v.state)) {
     const fid = str(get(feature, 'id', ''));
     if (fid === '' || already.includes(fid)) continue;
     if (layoutHasAreas && str(get(feature, 'piece_class', '')) !== 'area') continue;
+    if (official !== null) {
+      // one entry for joined bases; "one objective (excluding your home objective) or ... one terrain area that is not
+      // within your deployment zone"
+      const area = official.find((a) => a.id === fid);
+      if (area === undefined) continue;
+      const obj = areaObjective(v.state, area);
+      const objective = obj !== null && !isHomeObjective11e(v.state, str(obj.id), player);
+      if (!objective && areaInDeploymentZone(v.state, area, player)) continue;
+    }
     const units = unitsWithModelInTerrain11e(v.state, player, feature);
     if (units.length === 0) continue;
     out.push({
@@ -542,9 +570,14 @@ export function destroyedEnemyNearAnyObjective11e(v: MmRead, player: number): bo
 export function destroyedEnemyInTerrain11e(v: MmRead, player: number, trappedOnly: boolean): boolean {
   const trapped = trappedOnly ? arrOf(get(dictOf(get(v.d.primary_state_11e, str(player), {})), 'trapped', [])) : [];
   const units = unitsOf(v.state);
+  const areas = officialAreas(v.state)?.filter((a) => !trappedOnly || trapped.includes(a.id));
   for (const unitId of destroyedEnemyUnitsThisTurn11e(v, player)) {
     const unit = dictOf(units[unitId]);
     for (const m of arrOf(get(unit, 'models', []))) {
+      if (areas !== undefined) {
+        if (get<unknown>(m, 'position', null) !== null && areas.some((a) => modelWithinArea(dictOf(m), a))) return true;
+        continue;
+      }
       const p = posPx(get(m, 'position', null));
       if (p === null) continue;
       const t = terrainAtPosition(v.state, p);
@@ -558,6 +591,8 @@ export function destroyedEnemyInTerrain11e(v: MmRead, player: number, trappedOnl
 
 /** MissionManager._vanguard_area_held_11e: a friendly model in an enemy-territory feature with no enemy model in it. */
 export function vanguardAreaHeld11e(state: State, player: number): boolean {
+  const areas = officialAreas(state);
+  if (areas !== null) return areas.some((a) => areaInTerritory(state, a, 3 - player) && unitsWithinArea(state, player, a).length > 0 && unitsWithinArea(state, 3 - player, a).length === 0);
   const enemyZone = deploymentZonePolygonPx(state, 3 - player);
   if (enemyZone.length === 0) return false;
   for (const feature of terrainFeatures(state)) {
@@ -578,21 +613,24 @@ export function finalRelicMarkerHeld11e(v: MmRead, player: number): boolean {
   return false;
 }
 
-/** MissionManager._enemy_wholly_in_my_dz_11e. */
+/** MissionManager._enemy_wholly_in_my_dz_11e. On an official board: wholly within the player's territory, as the card says. */
 export function enemyWhollyInMyDz11e(state: State, player: number): boolean {
-  const myZone = deploymentZonePolygonPx(state, player);
+  const territory = boardTerritoryPx(state, player);
+  const myZone = territory ?? deploymentZonePolygonPx(state, player);
   if (myZone.length === 0) return false;
   const units = unitsOf(state);
   for (const unitId of Object.keys(units)) {
     const unit = dictOf(units[unitId]);
     if (gdIntOf(get(unit, 'owner', 0)) !== 3 - player || !unitOnBattlefield11e(state, unitId)) continue;
-    if (isUnitWhollyInZone(unit, myZone)) return true;
+    if (territory !== null ? unitWhollyWithin(unit, territory) : isUnitWhollyInZone(unit, myZone)) return true;
   }
   return false;
 }
 
 /** MissionManager._relic_eligible_features_11e: feature ids whose position is outside the Disruption player's zone. */
 export function relicEligibleFeatures11e(state: State, diPlayer: number): string[] {
+  const areas = officialAreas(state);
+  if (areas !== null) return areas.filter((a) => !areaInDeploymentZone(state, a, diPlayer)).map((a) => a.id);
   const diZone = deploymentZonePolygonPx(state, diPlayer);
   const out: string[] = [];
   for (const feature of terrainFeatures(state)) {

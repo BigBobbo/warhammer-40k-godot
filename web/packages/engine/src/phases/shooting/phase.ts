@@ -81,7 +81,7 @@ import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { polygonPx } from '../../missions/util.ts';
-import { polygonsOverlapPx } from '../../missions/zones.ts';
+import { areaInTerritory, officialAreas, unitWithinArea } from '../../missions/areas.ts';
 import { boardShare, boardShareShared, boardSource } from '../../core/board-share.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
@@ -2264,6 +2264,9 @@ export class ShootingPhase {
   /** _get_plunder_terrain_for_unit (ShootingPhase.gd:2677). */
   plunderTerrainForUnit(unitId: string, player: number): Dict {
     const unit = this.getUnit(unitId);
+    // the official boards: joined bases are one area, and no part of it may be in the player's territory (01.04)
+    const areas = officialAreas(this.state);
+    if (areas !== null) return areas.find((a) => !areaInTerritory(this.state, a, player) && unitWithinArea(unit, a))?.feature ?? {};
     const territory = secondaryMissions(this.ctx)._get_own_territory_rect(this.ctx, this.state, player);
     for (const terrain of arrOf(dictOf(this.state.board).terrain_features)) {
       if ((terrain.type ?? '') === 'barricade') continue;
@@ -2272,9 +2275,7 @@ export class ShootingPhase {
       if (polygon.length === 0) continue;
       if (Object.keys(territory).length > 0) {
         let anyInside = false;
-        // "a terrain area that is not within your territory": no part of the area in it (01.04)
-        if (territory.poly !== undefined) anyInside = polygonsOverlapPx(polygon, territory.poly);
-        else for (const p of polygon) {
+        for (const p of polygon) {
           if (p.x >= territory.min.x && p.x <= territory.max.x && p.y >= territory.min.y && p.y <= territory.max.y) {
             anyInside = true;
             break;

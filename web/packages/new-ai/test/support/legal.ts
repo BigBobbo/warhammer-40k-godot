@@ -2,13 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playGame } from './play.ts';
-import type { ArmyId, BoardId } from './game.ts';
+import type { ArmyId, BoardId, OtherBoard } from './game.ts';
 import { Referee } from './referee.ts';
 
 /** Every rule the referee must have had cause to look at in a whole game, so a silent referee cannot pass. */
 const LOOKED_AT = ['deploy in own zone', '03.01 on the table', '03.01 not on another model', '13.06 not in a wall', '13.06 not through walls', '03.01 not through enemies', '09 normal distance', '09 ends unengaged', '03.03 coherency', '04.02 in range', '11.02 charge roll is 2D6', '11.04 engaged with every target', '03.03 coherent at the end of the turn'];
 
-export function legalGame(board: BoardId, first: ArmyId, seed: number): void {
+export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: number): void {
   test(`board ${board}, ${first} in seat 1: both seats play a complete, legal game (seed ${seed})`, () => {
     let referee: Referee | null = null;
     const r = playGame({ board, first, seed }, {

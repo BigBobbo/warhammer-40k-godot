@@ -6,6 +6,7 @@
 // seat 2 mirrors them [x, y] -> [44 - x, 60 - y]. Vector2 values are float32.
 
 import { gdFormat, godotSort, str, vec, type V } from '@w40k/engine/compat';
+import { OFFICIAL_BOARDS } from '@w40k/engine/data';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
 import type { PlanEnvData } from '../data.ts';
@@ -50,10 +51,10 @@ export function zoneExists(env: PlanEnvData | undefined, zoneId: string): boolea
   return Array.isArray(zones) && zones.length > 0;
 }
 
-/** layout_exists */
+/** layout_exists; the web game's official boards count too (they have no Godot layout file). */
 export function layoutExists(env: PlanEnvData | undefined, layoutId: string): boolean {
   if (layoutId === '' || env === undefined) return false;
-  return env.layoutIds.includes(layoutId);
+  return env.layoutIds.includes(layoutId) || Object.hasOwn(OFFICIAL_BOARDS, layoutId);
 }
 
 /** get_zone_polygon(zone_id, player): the zone polygon in INCHES (float32). */

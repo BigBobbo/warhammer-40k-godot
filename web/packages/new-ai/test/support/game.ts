@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { SeedSource } from '@w40k/engine/rng';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { State } from '@w40k/engine/core';
+import type { TerrainLayouts } from '@w40k/engine/data';
 import { nodeGameData } from '@w40k/sim/game-node';
 import { buildNewGame } from '@w40k/board/setup';
 import type { SetupTables } from '@w40k/board/setup';
@@ -37,8 +38,20 @@ function tables(): SetupTables {
 
 const armyText = (file: string): string => readFileSync(fileURLToPath(new URL(`../../../../../40k/armies/${file}.json`, import.meta.url)), 'utf8');
 
+/** Any other official board: "<matchup>_<letter>", e.g. "disruption_vs_reconnaissance_b". */
+export type OtherBoard = `${string}_vs_${string}`;
+
+function boardOf(id: BoardId | OtherBoard): { terrain: string; deployment: string; dispositions?: [string, string] } {
+  if (id in BOARDS) return BOARDS[id as BoardId];
+  const terrain = `ec14_${id}`;
+  const dispositions = id.slice(0, -2).split('_vs_') as [string, string];
+  const board = (tables() as unknown as { terrainLayouts: TerrainLayouts }).terrainLayouts.getBoardsForMatchup(...dispositions).find((b) => b.id === terrain);
+  if (board === undefined) throw new Error(`no official board ${terrain}`);
+  return { terrain, deployment: String((board.recommended_deployments as unknown[])[0]), dispositions };
+}
+
 export interface GameSetup {
-  board: BoardId;
+  board: BoardId | OtherBoard;
   /** The army in seat 1 (the other plays seat 2). */
   first: ArmyId;
   seed: number;
@@ -48,11 +61,12 @@ export function newRoom(g: GameSetup): Room {
   const t = tables();
   const second: ArmyId = g.first === 'custodes' ? 'orks' : 'custodes';
   const a = { 1: ARMIES[g.first], 2: ARMIES[second] };
+  const board = boardOf(g.board);
   const { state, problems } = buildNewGame(t, {
     armies: { 1: { name: a[1].file, text: armyText(a[1].file) }, 2: { name: a[2].file, text: armyText(a[2].file) } },
-    dispositions: { 1: a[1].disposition, 2: a[2].disposition },
-    deployment: BOARDS[g.board].deployment,
-    terrain: BOARDS[g.board].terrain,
+    dispositions: { 1: board.dispositions?.[0] ?? a[1].disposition, 2: board.dispositions?.[1] ?? a[2].disposition },
+    deployment: board.deployment,
+    terrain: board.terrain,
     seed: g.seed,
   });
   if (problems.length > 0) throw new Error(`army problems: ${problems.join('; ')}`);
