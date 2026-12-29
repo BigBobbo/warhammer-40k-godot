@@ -371,8 +371,8 @@ export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: reado
     const dp = destinations[order[i]] as number[];
     if (mi === undefined) continue;
     const at = vec(dp[0], dp[1]);
-    const other = others.find((o) => c.measurement.shapesOverlap(at, mi, 0.0, o.position, o as Dict, gdFloat((o as Dict).rotation ?? 0.0)));
-    if (other !== undefined) return `${order[i]} lands on ${str((other as Dict).unit_id)}`;
+    const other = others.find((o) => c.measurement.shapesOverlap(at, mi, 0.0, o.position, { ...o }, gdFloat(get({ ...o }, 'rotation', 0.0))));
+    if (other !== undefined) return `${order[i]} lands on ${str(get({ ...other }, 'unit_id', ''))}`;
     for (const mj of aliveModels) {
       const jid = str(get(mj, 'id', ''));
       const j = order.indexOf(jid);
