@@ -148,6 +148,16 @@ catches('a charge after advancing', /no charge after advancing/, (bad) => {
   return r.breaches;
 });
 
+// Kult of Speed's Adrenaline Junkies lets SPEED FREEKS charge after falling back; nobody else in the army may
+catches('a charge after falling back', /no charge after falling back/, (bad) => {
+  const id = bad ? WAGON : 'U_RUKKATRUKK_SQUIGBUGGIES_A';
+  const s = table({ [id]: [[X + 5, Y + 2]], [PROSECUTORS]: row(X + 1, Y + 9, 2) });
+  const r = new Referee(s);
+  const after = walk(r, s, id, 'BEGIN_FALL_BACK', [[X + 5, Y + 2.5]]);
+  r.saw({ type: 'DECLARE_CHARGE', actor_unit_id: id }, after);
+  return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
+});
+
 catches('a charge longer than its roll', /11\.04/, (bad) => {
   const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 1), [BOYZ]: row(X + 1, Y + 8, 1) });
   s.phase_state.charge = { pending_charges: { [PROSECUTORS]: { dice_rolls: bad ? [1, 2] : [4, 3] } } };

@@ -304,7 +304,9 @@ export class Referee {
         this.ok('11.02 no charge after advancing', !r.advanced || rush, a, () => 'advanced');
         // the Solar Watch detachment's Talon Sortie lets ADEPTUS CUSTODES charge after falling back
         const talon = this.detachments[before.owner].includes('Solar Watch') && before.words.has('ADEPTUS CUSTODES');
-        this.ok('11.02 no charge after falling back', !r.fellBack || talon, a, () => 'fell back');
+        // Kult of Speed's Adrenaline Junkies: a friendly SPEED FREEKS unit's fall-back move does not prevent a charge
+        const junkies = this.detachments[before.owner].includes('Kult of Speed') && before.words.has('SPEED FREEKS');
+        this.ok('11.02 no charge after falling back', !r.fellBack || talon || junkies, a, () => 'fell back');
         this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
         this.ok('23.04 AIRCRAFT do not charge', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT');
         this.ok('11.02 one charge a phase', !r.charged, a, () => 'already charged');

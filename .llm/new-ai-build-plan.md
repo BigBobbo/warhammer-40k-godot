@@ -1,6 +1,13 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** building. Web game only. No learning in this step.
+**Status:** steps 1 and 2 are done. Web game only. No learning yet: step 3 is next.
+
+**Results (2026-12-29)**
+- 42 referee-judged games (3 boards, both armies in both seats, 7 seeds): all reached the end of round 5, with no refused actions.
+  - Two needed a look, and are clean when replayed. In one, the referee did not know that Kult of Speed lets SPEED FREEKS charge after falling back. In the other, a unit destroyed by its own desperate escape was left to the AI's default answer.
+- Real browser: 3 full watched games (one per board), 2 full games against the current AI (one per seat), and a person against it from either side with a page reload. Nothing refused, no page errors.
+- Web suites, typecheck, lint and build pass.
+- It lost both games to the current AI (42-74 and 55-72). It plays legally, not yet well.
 
 ## Parts
 

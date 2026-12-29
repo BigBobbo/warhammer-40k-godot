@@ -1,7 +1,7 @@
 // The seat: one action at a time, and a new think as soon as the game does something the plan did not expect.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NewAiSeat } from '../src/index.ts';
+import { createBrain, NewAiSeat } from '../src/index.ts';
 import type { Brain, Host, Step } from '../src/index.ts';
 import { playGame } from './support/play.ts';
 
@@ -27,7 +27,7 @@ test('a plan is played through when nothing unexpected happens', () => {
   assert.equal(t.thoughts(), 2);
 });
 
-test('models lost half way through a plan (07: a desperate escape) make it think again', () => {
+test('models lost half way through a plan (09.07: a desperate escape) make it think again', () => {
   const t = table();
   t.seat.act(t.host);
   t.models[1].alive = false;
@@ -58,4 +58,17 @@ test('a crowded deployment zone still takes the whole army', () => {
   const r = playGame({ board: 'B', first: 'custodes', seed: 4242 }, { limit: 80, brain: (seat) => ({ seed: seat === 1 ? 12162 : 4243 }) });
   assert.ok(r.actions >= 80, `stopped after ${r.actions} actions in round ${r.round}`);
   assert.equal(r.stats[1].fallbacks + r.stats[2].fallbacks, 0);
+});
+
+test('a unit destroyed by its own desperate escape does not hold up the phase', () => {
+  let s: Dict | null = null;
+  const r = playGame({ board: 'A', first: 'orks', seed: 1 }, { limit: 200, onSend: (_seat, a, before) => { if (!s && a.type === 'BEGIN_NORMAL_MOVE' && before.units[a.actor_unit_id].owner === 2) s = before; } });
+  const state = s! as Dict;
+  const boyz = state.units.U_STORMBOYZ_A;
+  for (const m of boyz.models) m.alive = false;
+  for (const u of Object.values(state.units) as Dict[]) if (u.id !== boyz.id) u.flags = { ...u.flags, moved: true };
+  boyz.flags = { ...boyz.flags, fell_back: true, movement_active: true };
+  state.phase_state.movement.active_moves = { [boyz.id]: { mode: 'FALL_BACK', completed: false, move_cap_inches: 12, staged_moves: [], model_moves: [] } };
+  const step = createBrain({ data: r.room.ctx.data as never, seat: 2, seed: 1 }).next(state as never, null, new Set());
+  assert.deepEqual([step?.fallback, step?.actions.map((a) => a.type)], [false, ['CONFIRM_UNIT_MOVE']]);
 });

@@ -32,6 +32,8 @@ export const movementExpert: Expert = {
       const id = String(a.actor_unit_id ?? a.unit_id ?? '');
       const b = look.world.bodies.get(id);
       if (a.type === 'END_MOVEMENT') { out.push(step(look, NAME, 'end movement', [{ type: 'END_MOVEMENT', player: look.seat }], lateReserves(look), 0)); continue; }
+      // 09.07: a desperate escape can destroy the whole unit, and the game still waits for its move to end
+      if (!b && a.type === 'CONFIRM_UNIT_MOVE') out.push(step(look, NAME, 'close the move of a destroyed unit', [{ type: a.type, actor_unit_id: id, player: look.seat }], look.world, 0));
       if (!b || seen.has(`${a.type}|${id}`)) continue;
       seen.add(`${a.type}|${id}`);
       // the game lists some units that cannot move after all (just arrived, say)
