@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. No learning yet: step 3 is next.
+**Status:** steps 1 and 2 are done. Web game only. No learning yet (that is step 4). Next is step 3, measuring its speed.
 
 **Results (2026-12-29)**
 - 42 referee-judged games (3 boards, both armies in both seats, 7 seeds): all reached the end of round 5, with no refused actions.
@@ -64,7 +64,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 - The AI does not use Unleash the Lions or Into the Fray, and does not get back into transports mid-game.
 - Vehicles go round lighter models instead of over them (17.01 allows both).
 - The value of cards, abilities and stratagems is a rough estimate read from their text. Card swap limits are hand-written.
-- The judge's numbers are hand-written guesses. Learning is step 3.
+- The judge's numbers are hand-written guesses. Learning is step 4.
 
 ### The engine is still looser than the rules here (the new AI keeps to the rules itself)
 
