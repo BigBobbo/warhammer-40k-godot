@@ -213,7 +213,7 @@ export function actionVp(state: State, check: string, unitId: string, player: nu
   return (VP[check] ?? 0) + bonus;
 }
 
-/** The unit started the action on `target`: remembered until the end of the turn (`complete`: it completes at once). */
+/** The unit started the action on `target`: remembered until the end of the turn. Surveil the Foe completes at once. */
 export function noteActionStarted(w: MmWork, check: string, unitId: string, player: number, target: string): void {
   const st = w.pst(player);
   st.action_targets = { ...dictOf(get(st, 'action_targets', {})), [unitId]: target };
