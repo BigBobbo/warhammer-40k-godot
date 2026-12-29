@@ -14,7 +14,7 @@ import type { EngineContext } from '../src/core/registry.ts';
 import { Tx } from '../src/core/tx.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
-import { Phase } from '../src/state/schema.ts';
+import { GodotPackedVector2Array, GodotVector2, Phase } from '../src/state/schema.ts';
 import { UnportedRuleError } from '../src/phases/unported.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
 import type { ShootingPhase } from '../src/phases/shooting/phase.ts';
@@ -542,6 +542,20 @@ test('Plunder on a board with its own territories: an area any part of which is 
   const { sp } = rig(st);
   assert.equal(sp.plunderTerrainForUnit('OUT', 1).id, 'far');
   assert.deepEqual(sp.plunderTerrainForUnit('ASTRIDE', 1), {});
+});
+
+test('Plunder reads the outline in each form a state holds it: a new game\'s packed array, its plain copy, and points', () => {
+  // A new web game's room held the packed form, the AI's copy the points: the AI was offered an action the room refused.
+  const pts = [[400, 1500], [600, 1500], [600, 1700], [400, 1700]];
+  const packed = new GodotPackedVector2Array(pts.map(([x, y]) => new GodotVector2(x, y)));
+  for (const polygon of [packed, { data: pts.map(([x, y]) => ({ x, y })) }, pts.map(([x, y]) => ({ x, y }))]) {
+    const units = twoUnits();
+    units.IN = unit('IN', 1, [[500, 1600]]);
+    const st = withMissions(mkState(units), ['plunder']);
+    st.board.terrain_features = [{ id: 'ruin_far', type: 'ruins', polygon }];
+    const { sp } = rig(st);
+    assert.equal(sp.plunderTerrainForUnit('IN', 1).id, 'ruin_far');
+  }
 });
 
 test('_get_plunder_terrain_for_unit: a model on the edge two areas share is in the first listed (Geometry2D.is_point_in_polygon: on-edge is inside)', () => {

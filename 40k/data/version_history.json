@@ -8,6 +8,7 @@
       "changes": [
         "Layouts A, B and C now match the Warhammer Event Companion v1.4 (December 2026). The old boards had terrain in the wrong place and walls in the wrong corners.",
         "Each of these boards now has two separate central objectives, with a lane between them. Holding either one scores for the missions that ask for a central objective.",
+        "Fixed: the Plunder action was always refused in a newly started web game, and an AI that wanted it could stop playing.",
         "Plunder, Beacon and Outflank use the real line between the two territories on these boards.",
         "Games started from the Combat Calc also count both central objectives, on layouts that have two.",
         "The other mission pairings keep their boards for now. Games you have already started keep the old ones."

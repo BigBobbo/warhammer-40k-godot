@@ -80,6 +80,7 @@ import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, 
 import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
+import { polygonPx } from '../../missions/util.ts';
 import { polygonsOverlapPx } from '../../missions/zones.ts';
 import { boardShare, boardShareShared, boardSource } from '../../core/board-share.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
@@ -2266,12 +2267,13 @@ export class ShootingPhase {
     const territory = secondaryMissions(this.ctx)._get_own_territory_rect(this.ctx, this.state, player);
     for (const terrain of arrOf(dictOf(this.state.board).terrain_features)) {
       if ((terrain.type ?? '') === 'barricade') continue;
-      const polygon = arrOf(terrain.polygon);
+      // a new game holds the outline as a packed array, a client's copy as plain points: both must read the same
+      const polygon = polygonPx(terrain.polygon);
       if (polygon.length === 0) continue;
       if (Object.keys(territory).length > 0) {
         let anyInside = false;
         // "a terrain area that is not within your territory": no part of the area in it (01.04)
-        if (territory.poly !== undefined) anyInside = polygonsOverlapPx(polygon.map((q: Dict) => vec(Number(q.x), Number(q.y))), territory.poly);
+        if (territory.poly !== undefined) anyInside = polygonsOverlapPx(polygon, territory.poly);
         else for (const p of polygon) {
           if (p.x >= territory.min.x && p.x <= territory.max.x && p.y >= territory.min.y && p.y <= territory.max.y) {
             anyInside = true;
@@ -2285,7 +2287,7 @@ export class ShootingPhase {
         const pos = m.position;
         if (pos === null || pos === undefined) continue;
         // Geometry2D.is_point_in_polygon (float32 ray cast, on-edge counts as inside), not a plain even-odd test.
-        if (isPointInPolygonPx(vec(Number(pos.x ?? 0), Number(pos.y ?? 0)), polygon.map((q: Dict) => vec(Number(q.x ?? 0), Number(q.y ?? 0))))) return terrain;
+        if (isPointInPolygonPx(vec(Number(pos.x ?? 0), Number(pos.y ?? 0)), polygon)) return terrain;
       }
     }
     return {};
