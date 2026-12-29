@@ -127388,6 +127388,24 @@
   }
  },
  {
+  "id": "squigbuggy_oval_base",
+  "file": "squigbuggy_oval_base.json",
+  "fixture": null,
+  "totalSteps": 24,
+  "options": {
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": null,
+  "status": "out_of_scope",
+  "keptSteps": 0,
+  "asserts": 0,
+  "dropped": [],
+  "steps": [],
+  "reason": "no fixture (Main.initialize_default_state game set-up)"
+ },
+ {
   "id": "staged_fight_reroll_ui",
   "file": "staged_fight_reroll_ui.json",
   "fixture": "co_pretrigger",
