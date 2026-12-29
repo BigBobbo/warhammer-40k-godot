@@ -28,10 +28,16 @@ function start(o: WorkerInit): void {
     onThinking: (p, blocks) => self.postMessage({ t: 'thinking', player: p, blocks }),
     log: (line) => self.postMessage({ t: 'log', line }),
     now: () => performance.now(),
+    settled,
   });
   for (const f of early.splice(0)) f(player);
   void player.run();
 }
+
+/** A round trip to the page: what it posted before the reply has arrived. */
+const trips = new Map<number, () => void>();
+let trip = 0;
+const settled = (): Promise<void> => new Promise((r) => { trips.set(++trip, r); self.postMessage({ t: 'sync', n: trip }); });
 
 let init: WorkerInit | null = null;
 handle = (m) => {
@@ -52,6 +58,7 @@ handle = (m) => {
     case 'speed': control((p) => p.setDelay(m.ms)); break;
     case 'stepmode': control((p) => p.setStepByStep(m.on)); break;
     case 'continue': control((p) => p.continueStep()); break;
+    case 'synced': trips.get(m.n)?.(); trips.delete(m.n); break;
     case 'stop': player?.stop(); break;
   }
 };

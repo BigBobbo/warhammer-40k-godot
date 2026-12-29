@@ -511,6 +511,7 @@ export class WorkerAiSeat {
         this.status = s;
         o.onStatus?.(s);
       } else if (m.t === 'thinking') o.onThinking?.(Number((m as Dict).player), (m as Dict).blocks as ThinkingLogBlock[]);
+      else if (m.t === 'sync') this.worker.postMessage({ t: 'synced', n: (m as Dict).n }); // the new AI (new-ai-worker.ts): everything posted before this has arrived
       else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));

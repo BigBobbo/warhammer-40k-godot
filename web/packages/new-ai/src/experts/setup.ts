@@ -8,7 +8,7 @@ import type { Pt } from '../facts/geometry.ts';
 import { bodyGap } from '../facts/threat.ts';
 import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
-import type { MoveSpot } from '../placement/index.ts';
+import type { Layout, MoveSpot } from '../placement/index.ts';
 import { other } from '../position.ts';
 import type { Dict } from '../position.ts';
 import { best, groupPositions, marching, mine, step } from './shared.ts';
@@ -104,33 +104,59 @@ function deployment(look: Look): Option[] {
   const spots = new Map<string, Pt[]>();
   for (const b of units) spots.set(b.id, look.place.setupSpots(b, { zone }, 2));
   // the least telling units go down first, the ones that matter most last
-  const order = [...units].sort((a, b) => a.stats.points - b.stats.points);
-  const plans: { world: World; first: Body; at: Pt; value: number }[] = [];
-  for (let k = 0; k < 14; k++) {
-    const plan = layout(look, order, spots, k);
-    if (!plan) continue;
-    plans.push({ ...plan, value: look.judge.winChance(plan.world, seat) + plan.sense });
-  }
+  const telling = [...units].sort((a, b) => a.stats.points - b.stats.points);
+  const plans = layouts(look, telling, spots);
+  // … unless the zone is getting full: then the biggest go down while there is room
+  if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => size(b) - size(a)), spots));
   plans.sort((a, b) => b.value - a.value);
-  return plans.slice(0, 6).map((p) => ({
+  const room = squeeze(look, units, zone);
+  return [...plans.slice(0, 6).map((p): Option => ({
     by: NAME, label: `deploy ${p.first.name}`, actions: [], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }],
     finish: () => {
       const at = look.place.setup(p.first, p.at, { zone });
       if (!at) return null;
-      const pos = groupPositions(look, p.first, at);
-      const head = p.first.id;
-      const action: Dict = { type: 'DEPLOY_UNIT', unit_id: head, model_positions: pos[head].positions, model_rotations: pos[head].rotations, player: seat };
-      const joined = p.first.parts.filter((x) => x !== head);
-      if (joined.length > 0) {
-        action.character_model_positions = Object.fromEntries(joined.map((j) => [j, pos[j].positions]));
-        action.character_model_rotations = Object.fromEntries(joined.map((j) => [j, pos[j].rotations]));
-      }
-      return { by: NAME, label: `deploy ${p.first.name}`, actions: [action], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }] };
+      return { by: NAME, label: `deploy ${p.first.name}`, actions: [putDown(look, p.first, at)], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }] };
     },
-  }));
+  })), ...room];
 }
 
-function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number): { world: World; first: Body; at: Pt; sense: number } | null {
+function putDown(look: Look, b: Body, at: Layout): Dict {
+  const pos = groupPositions(look, b, at);
+  const action: Dict = { type: 'DEPLOY_UNIT', unit_id: b.id, model_positions: pos[b.id].positions, model_rotations: pos[b.id].rotations, player: look.seat };
+  const joined = b.parts.filter((x) => x !== b.id);
+  if (joined.length > 0) {
+    action.character_model_positions = Object.fromEntries(joined.map((j) => [j, pos[j].positions]));
+    action.character_model_rotations = Object.fromEntries(joined.map((j) => [j, pos[j].rotations]));
+  }
+  return action;
+}
+
+/** When the plans leave no room: any place a unit really fits, the hardest to place first. */
+function squeeze(look: Look, units: readonly Body[], zone: readonly Pt[]): Option[] {
+  return [...units].sort((a, b) => size(b) - size(a)).map((b, i) => {
+    const option = (actions: Dict[], world: World): Option => ({ by: NAME, label: `deploy ${b.name} where it fits`, actions, outcomes: [{ p: 1, world, bonus: -1 - i / 100 }] });
+    return { ...option([], look.world), finish: () => {
+      for (const p of look.place.setupSpots(b, { zone }, 1)) {
+        const at = look.place.setup(b, p, { zone });
+        if (at) return option([putDown(look, b, at)], withBodies(look.world, [[b.id, placed(b, at.spots)]]));
+      }
+      return null;
+    } };
+  });
+}
+
+interface Plan { readonly world: World; readonly first: Body; readonly at: Pt; readonly value: number; /** Units it found no room for. */ readonly left: number }
+
+function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>): Plan[] {
+  const out: Plan[] = [];
+  for (let k = 0; k < 14; k++) {
+    const plan = layout(look, order, spots, k);
+    if (plan) out.push({ ...plan, value: look.judge.winChance(plan.world, look.seat) + plan.sense - plan.left * 0.05 });
+  }
+  return out;
+}
+
+function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number): { world: World; first: Body; at: Pt; sense: number; left: number } | null {
   const { world, seat, random } = look;
   const { table } = world;
   const foeZone = table.zones[other(seat)];
@@ -160,7 +186,7 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     placedNow.push([b.id, placed(b, c)]);
     first ??= { b, at: top };
   }
-  return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01 };
+  return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01, left: order.length - placedNow.length };
 }
 
 const size = (b: Body): number => (b.models.length === 1 ? b.models[0].base.r + 0.4 * PX : Math.sqrt(b.models.length) * (b.models[0].base.r + 8) * 1.15);

@@ -392,7 +392,10 @@ export class Room {
   receiveSpectator(id: string, msg: ClientMessage): void {
     const sink = this.watchers.get(id);
     if (sink === undefined) return;
-    if (msg.t === 'resync') sink(this.snapshotMessage(0, 'resync'));
+    if (msg.t === 'resync') {
+      sink(this.snapshotMessage(0, 'resync'));
+      for (const d of this.decisions) sink({ t: 'waiting', id: d.id, kind: d.kind, player: d.player });
+    }
     else if (msg.t === 'action' || msg.t === 'decide') sink(msg.ref === undefined ? { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act' } : { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act', ref: msg.ref });
   }
 
@@ -414,9 +417,14 @@ export class Room {
     this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
     const seatSink = this.sinks.get(player);
     if (seatSink !== undefined) this.sendNotes(seatSink);
-    for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
+    this.sendDecisions(player);
     if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
     return true;
+  }
+
+  /** Every open decision again: the seat's own to answer, the others' as `waiting`. */
+  private sendDecisions(player: number): void {
+    for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
   }
 
   /** `last` within the kept log -> the results after it; otherwise a snapshot. */
@@ -479,6 +487,7 @@ export class Room {
         return;
       case 'resync':
         this.send(player, this.snapshotMessage(player, 'resync'));
+        this.sendDecisions(player); // a snapshot clears the client's open decisions (NetClient.receive)
         return;
       case 'note':
       case 'log_note':

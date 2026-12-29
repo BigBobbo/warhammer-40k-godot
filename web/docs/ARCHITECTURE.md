@@ -18,6 +18,7 @@ through their `package.json` `"exports"`; an export is additive only.
 |---|---|---|---|
 | `@w40k/engine` | `packages/engine` | Pure rules engine: state, actions, rules, RNG, replay. No DOM, no timers. ~50 subpaths (`./core`, `./engine`, `./engine-context`, `./phases/*`, `./rules/*`, `./codex`, `./missions`, `./stratagems`, `./replay`, `./preview/*`, `./data`, ...) | — |
 | `@w40k/ai` | `packages/ai` | Port of `AIDecisionMaker.gd`: pure deciders over a snapshot, injected data, explicit memory, seeded AI noise; the AIPlayer driver (`./driver/*`), phase plug-ins (`./phases/*`), reactive deciders (`./reactive/*`) | engine |
+| `@w40k/new-ai` | `packages/new-ai` | The new AI (`.llm/new-ai-design.md`), beside the one above and independent of it: experts suggest legal options, a judge picks the best win chance, the brain commits one step at a time. Swappable parts: `./experts`, `./judge`, `./placement`. The game app runs it as `apps/game/src/ui/new-ai-worker.ts`, a player of the room like any other | engine, net |
 | `@w40k/sim` | `packages/sim` | What-if simulator: seeded play-outs, branch comparison with common random numbers, in-process / `worker_threads` / Web Worker executors | engine, ai |
 | `@w40k/whatif` | `packages/whatif` | What-if UI panel (controller, render, session, mini board, calc-table adapter) | engine, sim |
 | `@w40k/board` | `packages/board` | SVG board renderer, interaction, live session, new-game setup (`./setup` `buildNewGame`), net session | engine, ui-kit, ai |

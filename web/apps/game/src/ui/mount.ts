@@ -256,8 +256,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (row == null || formations?.assign === undefined) return;
     formations.assign.selected = { ...(formations.assign.selected ?? {}), [row]: t!.value };
   });
+  // nothing to answer: a replay, or an AI's seat being watched (the AI answers its own questions)
+  const watching = (): boolean => opts.readOnly === true || opts.isAiSeat?.(seat) === true;
   const formationsFor = (): DecisionRequest | null => {
-    if (opts.readOnly) return null;
+    if (watching()) return null;
     if (Number(s.state.meta?.phase) !== Phase.FORMATIONS || Number(s.state.meta?.active_player) !== seat) return null;
     const req = formationsRequest(s.ctx, s.state as never, seat);
     // The form's pre-check dispatches its whole sequence on a copy; past CONFIRM_FORMATIONS the phase moves on to the
@@ -329,7 +331,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       return;
     }
     hud.update(model());
-    if (opts.readOnly) {
+    if (watching()) {
       hud.prompt(null);
       return;
     }

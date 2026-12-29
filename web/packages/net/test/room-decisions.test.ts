@@ -144,6 +144,18 @@ test('a stratagem window in P1\'s turn: P2 gets the decision, P1 and spectators 
   for (const l of [a, b, w]) assert.equal(l.client.decisions.size + l.client.waiting.size, 0, 'decision_closed reached everyone');
 });
 
+test('a seat that asks for a fresh copy of the game (resync) keeps its open question; so do the others', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  a.client.submit({ type: 'OPEN_WINDOW' });
+  const [d] = room.openDecisions();
+  for (const l of [a, b, w]) l.client.resync('test');
+  assert.deepEqual([...b.client.decisions.keys()], [d.id]);
+  assert.deepEqual([a, b, w].map((l) => l.client.waiting.has(d.id)), [true, false, true]);
+  b.client.decide(d.id, { type: 'DECLINE_WINDOW_STRATAGEM' });
+  assert.deepEqual(room.openDecisions(), []);
+});
+
 test('A Tempting Target drawn by P1: the opponent (P2) decides, the RESOLVE action is P1\'s — the seat checks alone could not route it', () => {
   const room = makeRoom();
   const { a, b } = join(room);

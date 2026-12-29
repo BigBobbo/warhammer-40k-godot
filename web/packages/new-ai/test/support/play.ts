@@ -40,6 +40,8 @@ export interface Report {
 
 export interface PlayOptions {
   readonly limit?: number;
+  /** Replace both players with new ones, who know only what is on the table, after every so many actions. */
+  readonly swapEvery?: number;
   readonly brain?: (seat: Seat) => Partial<BrainOptions>;
   readonly onStep?: (seat: Seat, step: Step, room: Room) => void;
   readonly onSend?: (seat: Seat, action: Dict, before: Dict, room: Room, ok: boolean, reason: string) => void;
@@ -54,7 +56,15 @@ export function playGame(setup: GameSetup, o: PlayOptions = {}): Report {
     ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: setup.seed * 10 + seat, onRefused: (x, why) => turnedDown.push(`${x.by} ${x.label} – ${why}`), ...o.brain?.(seat) }), (s) => o.onStep?.(seat, s, room)),
     host: roomHost(room, seat, o.onSend && ((a, b, ok, why) => o.onSend!(seat, a, b, room, ok, why))),
   });
-  const seats = { 1: make(1), 2: make(2) };
+  let seats = { 1: make(1), 2: make(2) };
+  const total: Record<Seat, SeatStats> = { 1: { ...seats[1].ai.stats }, 2: { ...seats[2].ai.stats } };
+  const swap = (): void => {
+    for (const p of [1, 2] as const) {
+      const [t, n] = [total[p], seats[p].ai.stats];
+      total[p] = { steps: t.steps + n.steps, actions: t.actions + n.actions, fallbacks: t.fallbacks + n.fallbacks, refused: [...t.refused, ...n.refused], last: n.last };
+    }
+    seats = { 1: make(1), 2: make(2) };
+  };
   let actions = 0;
   let last = '';
   let same = 0;
@@ -68,10 +78,12 @@ export function playGame(setup: GameSetup, o: PlayOptions = {}): Report {
     same = now === last ? same + 1 : 0;
     last = now;
     if (same > 20) break; // the same answer again and again: the game is not moving
+    if (o.swapEvery && actions % o.swapEvery === 0) swap();
   }
+  swap();
   const s = room.state as Dict;
   return {
     room, ended: Boolean(s.meta.game_ended), actions, round: Number(s.meta.battle_round),
-    vp: { 1: Number(s.players['1'].vp), 2: Number(s.players['2'].vp) }, stats: { 1: seats[1].ai.stats, 2: seats[2].ai.stats }, turnedDown, seconds: (performance.now() - t0) / 1000,
+    vp: { 1: Number(s.players['1'].vp), 2: Number(s.players['2'].vp) }, stats: total, turnedDown, seconds: (performance.now() - t0) / 1000,
   };
 }

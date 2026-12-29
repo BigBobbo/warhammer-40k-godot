@@ -22,6 +22,8 @@ export interface NewAiSeatOptions {
   onThinking?: (player: number, blocks: ThinkingLogBlock[]) => void;
   log?: (line: string) => void;
   now?: () => number;
+  /** Resolves when every message the room has sent so far has reached the client (default: the next tick). */
+  settled?: () => Promise<void>;
 }
 
 /** No reply for this long: ask the room for its state and think again. */
@@ -79,7 +81,7 @@ export class NewAiPlayer {
     while (!this.stopped && (c.state === null || (!this.o.started && c.seq < 1))) await this.sleep(500);
     while (!this.stopped && !this.over()) {
       // everything the room sent with the last result (the questions it opened) is in before thinking
-      await new Promise((r) => setTimeout(r, 0));
+      await (this.o.settled?.() ?? new Promise((r) => setTimeout(r, 0)));
       if (this.stopped) break;
       if ((this.paused && this.budget <= 0) || this.stepWait) { await this.sleep(500); continue; }
       if (this.waiting) {
@@ -125,7 +127,7 @@ export class NewAiPlayer {
   private say(s: Step): void {
     const line = `${s.label} (${s.by}, win chance ${Math.round(s.chance * 100)}%)`;
     this.o.log?.(`new AI: ${line}${s.fallback ? ' [no expert had an answer]' : ''}`);
-    this.o.onThinking?.(this.o.seat, [{ header: `P${this.o.seat} new AI: ${line}`, lines: [], context: null }]);
+    this.o.onThinking?.(this.o.seat, [{ header: `New AI: ${line}`, lines: [], context: null }]);
   }
 
   private clock(): number { return this.o.now?.() ?? Date.now(); }

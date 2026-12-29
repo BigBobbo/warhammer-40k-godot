@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.241.0",
+      "date": "2026-12-29",
+      "summary": "Web game: an early version of a new AI opponent, plus three rules fixes",
+      "changes": [
+        "New game has an \"AI\" choice for each AI seat: Current AI (still the default) or New AI (early version). Play against it from either side, or watch the two AIs play each other.",
+        "The new AI says what it is doing, and how likely it thinks it is to win, in the game log. It is a first, simple version: expect legal play, not clever play.",
+        "Vehicles and monsters no longer pay extra inches just for entering a terrain area.",
+        "If a leader is within engagement range of an enemy, its whole attached unit now counts as engaged, and the other way round.",
+        "A unit must stay in one group, its leader included. If it ends the turn split in two, models are removed until one group is left.",
+        "After a page reload in the middle of a question, such as a Command Re-roll, the AI no longer waits forever.",
+        "Games you have already started keep the old rules."
+      ]
+    },
+    {
       "version": "1.240.1",
       "date": "2026-12-28",
       "summary": "Web game: reserves are limited by points only, as in the 11th edition rules",

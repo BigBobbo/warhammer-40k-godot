@@ -33,10 +33,14 @@ All commands are run from `web/` unless a `cd` is shown. Node must be >= 22.18
 | Tools | `npm run test:tools` |
 | Build | `npm run build` (ends with `tools/check-dist.mjs`) |
 
-One package: `npm test -w @w40k/engine` (or `@w40k/ai`, `@w40k/sim`, `@w40k/whatif`,
+One package: `npm test -w @w40k/engine` (or `@w40k/ai`, `@w40k/new-ai`, `@w40k/sim`, `@w40k/whatif`,
 `@w40k/board`, `@w40k/ui-kit`, `@w40k/net`, `@w40k/game-test`, `@w40k/game`).
 Each runs `node --test "test/**/*.test.ts"`. One file:
 `cd packages/engine && node --test test/attached-index.test.ts`.
+
+`@w40k/new-ai` plays six whole games (3 boards, both armies in both seats) under its own referee
+(`test/support/referee.ts`), which re-checks every deployment, move, shot, charge and fight from the published
+rules, apart from the engine. One game by hand: `cd packages/new-ai && node scripts/games.ts A custodes 1`.
 
 ### Debug and assertion env vars
 
@@ -182,6 +186,7 @@ Every e2e drives the real page in Chromium (`/opt/pw-browsers/chromium`, or
 | Calc | `npm run test:e2e:calc` (`:fast` runs in parallel; `:<name>`) | `test-results/screenshots/e2e-shard-*.log` for `:fast` |
 | Game app | `npm run test:e2e -w @w40k/game` (`:custodes`, `:reroll`) | `test-results/game/` |
 | Board, ui-kit, what-if | `npm run test:e2e -w @w40k/board` / `@w40k/ui-kit` / `@w40k/whatif` | `test-results/<pkg>/` |
+| New AI in the game app | `npm run test:e2e:new-ai -w @w40k/game` (`-- --only watch\|mixed\|human --board a\|b\|c`) | `test-results/game-new-ai/` |
 | AI seat | `npm run test:e2e:seat -w @w40k/ai` | `test-results/ai-seat/` |
 | Net | `node packages/net/e2e/board-net.ts` (also `ai-game.ts`, `human-game.ts`) | `test-results/net-board/` |
 
