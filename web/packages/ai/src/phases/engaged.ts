@@ -310,7 +310,7 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
       const destinations = tryFallBackPositions(c, aliveModels, moveVector, enemies, unit, deployedModels, gdInt(gdFloat(baseMm)), str(baseType), baseDimensions as Dict,
         originalPositions, movePx, terrainFeatures, unitKeywords);
       if (gates && !isEmpty(destinations)) {
-        const why = fallBackGateFailure(c, unit, aliveModels, destinations, moveInches, unitKeywords);
+        const why = fallBackGateFailure(c, unit, aliveModels, destinations, moveInches, unitKeywords, deployedModels);
         if (why !== '') {
           c.log(gdFormat('AIDecisionMaker: [AI3-FALLBACK-GATES] %s fall back (%.1f, %.1f) x%.2f rejected: %s', [unitId, direction.x, direction.y, fraction, why]));
           continue;
@@ -330,10 +330,13 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
  * AI3-FALLBACK-GATES (fixed profile): why the engine would refuse these fall-back destinations, "" when it
  * would accept them: the 13.06 dense-terrain gate on each model's own base, the per-model cap with the
  * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), no path across a MONSTER / VEHICLE base
- * (MovementPhase._path_crosses_monster_vehicle_bases), no model landing on a mate the driver has not staged yet, and
- * the unit's coherency at confirm.
+ * (MovementPhase._path_crosses_monster_vehicle_bases), no model landing on another unit's model (`others`) or on a mate,
+ * moved or not staged yet, and the unit's coherency at confirm. The overlaps are of the real base shapes at the staged
+ * rotation 0.0: the candidate search above takes an oval base for a circle of its mean radius (ironhands-vs-wolves fixed
+ * sweep, seed 6: a Captain on Bike whose long axis lay over a Thunderwolf).
  */
-export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: readonly Dict[], destinations: Dict, moveInches: number, unitKeywords: readonly unknown[]): string {
+export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: readonly Dict[], destinations: Dict, moveInches: number, unitKeywords: readonly unknown[],
+  others: readonly Obstacle[] = []): string {
   const extra: string[] = truthy(get(get(unit, 'flags', {}), 'ork11e_mobile', false)) ? ['MOBILE'] : [];
   const unitId = str(get(unit, 'id', ''));
   const crossesMv = unitId !== '' && !unitHasFly(c.gameState.state, unitId) && !o6MovesThroughModels(c.engine, c.gameState.state, unitId, { mode: 'FALL_BACK' });
@@ -367,10 +370,18 @@ export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: reado
     const mi = aliveModels.find((m) => str(get(m, 'id', '')) === order[i]);
     const dp = destinations[order[i]] as number[];
     if (mi === undefined) continue;
+    const at = vec(dp[0], dp[1]);
+    const other = others.find((o) => c.measurement.shapesOverlap(at, mi, 0.0, o.position, o as Dict, gdFloat((o as Dict).rotation ?? 0.0)));
+    if (other !== undefined) return `${order[i]} lands on ${str((other as Dict).unit_id)}`;
     for (const mj of aliveModels) {
       const jid = str(get(mj, 'id', ''));
       const j = order.indexOf(jid);
-      if (j >= 0 && j <= i) continue;
+      if (j === i) continue;
+      if (j >= 0 && j < i) {
+        const pd = destinations[jid] as number[];
+        if (c.measurement.shapesOverlap(at, mi, 0.0, vec(pd[0], pd[1]), mj, 0.0)) return `${order[i]} lands on ${jid}`;
+        continue;
+      }
       const pj = getModelPosition(mj);
       if (pj !== null && c.measurement.shapesOverlap(vec(dp[0], dp[1]), mi, 0.0, pj, mj, gdFloat(get(mj, 'rotation', 0.0)))) return `${order[i]} lands on ${jid} before it moves`;
     }

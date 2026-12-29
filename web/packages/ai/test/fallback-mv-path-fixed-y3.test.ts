@@ -26,10 +26,11 @@ import { ABILITY_EFFECTS, loadAiData } from './support/setup-oracle.ts';
 type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- dumped state JSON
 
 const DATA = loadAiData();
-const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'refusal-sweep', 'y3-fallback-through-vehicle.json.gz');
+const fixture = (name: string): string => join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'refusal-sweep', name);
+const FIX = fixture('y3-fallback-through-vehicle.json.gz');
 
-function replan(defects: ReadonlySet<GodotDefectId>): { dests: Obj; errors: string[]; confirmed: boolean } {
-  const d = JSON.parse(gunzipSync(readFileSync(FIX)).toString('utf8')) as Obj;
+function replan(defects: ReadonlySet<GodotDefectId>, file = FIX): { dests: Obj; errors: string[]; confirmed: boolean } {
+  const d = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')) as Obj;
   const state = cloneValue(d.before.state) as Obj;
   const uid = String(d.aiAction.actor_unit_id);
   const player = Number(d.aiAction.player);
@@ -62,6 +63,15 @@ test('faithful (no fall-back gates, Godot): the fall back is planned across a MO
 
 test('fixed (every fix on): the planned fall back crosses no MONSTER / VEHICLE base; staged and confirmed', () => {
   const o = replan(godotDefectsWithout(...FIXED_DEFECT_IDS));
+  assert.ok(Object.keys(o.dests).length > 0, 'the planner finds a fall back');
+  assert.deepEqual(o.errors, []);
+  assert.ok(o.confirmed);
+});
+
+// ironhands-vs-wolves fixed seed 6, round 5: the candidate search takes an oval base for a circle of its mean radius, so
+// a Captain on Bike (90 x 52 mm) fell back with its long axis over a Thunderwolf ("Cannot end move on top of another model").
+test('fixed: an oval base falls back clear of the other units; staged and confirmed', () => {
+  const o = replan(godotDefectsWithout(...FIXED_DEFECT_IDS), fixture('fallback-oval-overlap.json.gz'));
   assert.ok(Object.keys(o.dests).length > 0, 'the planner finds a fall back');
   assert.deepEqual(o.errors, []);
   assert.ok(o.confirmed);

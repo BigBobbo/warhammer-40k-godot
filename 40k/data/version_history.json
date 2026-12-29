@@ -14,6 +14,7 @@
         "Extract Intelligence can be done on your opponent's home objective.",
         "Forward Position needs your opponent's home objective, or every expansion objective.",
         "Both AIs use the mission actions.",
+        "The standard AI no longer tries to fall back onto another model with a bike or other oval base.",
         "Games you have already started keep the old scoring."
       ]
     },
