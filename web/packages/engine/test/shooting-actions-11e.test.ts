@@ -538,7 +538,7 @@ test('Plunder on a board with its own territories: an area any part of which is 
   // territories split corner to corner: (1600, 500) is in the opponent's, though it is in the top half
   st.board.territories = [{ player: 1, poly: [{ x: 0, y: 0 }, { x: 1760, y: 0 }, { x: 0, y: 2400 }] }, { player: 2, poly: [{ x: 1760, y: 0 }, { x: 1760, y: 2400 }, { x: 0, y: 2400 }] }];
   const box = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-  st.board.terrain_features = [{ id: 'far', type: 'ruins', polygon: box(1500, 400, 1700, 600) }, { id: 'astride', type: 'ruins', polygon: box(800, 1000, 1100, 1200) }];
+  st.board.terrain_features = [{ id: 'far', piece_class: 'area', type: 'ruins', polygon: box(1500, 400, 1700, 600) }, { id: 'astride', piece_class: 'area', type: 'ruins', polygon: box(800, 1000, 1100, 1200) }];
   const { sp } = rig(st);
   assert.equal(sp.plunderTerrainForUnit('OUT', 1).id, 'far');
   assert.deepEqual(sp.plunderTerrainForUnit('ASTRIDE', 1), {});
