@@ -7,6 +7,7 @@ import type { Decision } from '@w40k/net';
 import type { State } from '@w40k/engine/core';
 import { FIRST_TEAM } from './experts/index.ts';
 import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
+import type { Outcome } from './experts/types.ts';
 import { readWorld } from './facts/world.ts';
 import type { World } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
@@ -28,6 +29,8 @@ export interface Step {
   readonly chance: number;
   /** True when no expert had a usable option and a default answer was given. */
   readonly fallback: boolean;
+  /** How the expert expects it to turn out (not on a default answer). */
+  readonly outcomes?: readonly Outcome[];
 }
 
 /** Several steps worked out exactly, best first: which one is best after a longer look? */
@@ -144,7 +147,7 @@ export class Brain {
       if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
       const run = this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }
-      found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false });
+      found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false, outcomes: exact.outcomes });
       top = Math.max(top, worth);
     }
     if (found.length === 0) return null;
