@@ -3,7 +3,7 @@
 import { SAFE, dangerMap, gridOf } from '../facts/danger.ts';
 import { dist, moveBase, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
-import { bodyGap, brawl, volley } from '../facts/threat.ts';
+import { bodyGap, brawl, covered, volley } from '../facts/threat.ts';
 import { centre, has, isAircraft, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { MoveSpot } from '../placement/index.ts';
@@ -73,13 +73,38 @@ export function guides(look: Look, b: Body, cap: number, grid: readonly MoveSpot
   if (worst) { const map = dangerMap(worst, table); pick(`out of reach of the worst enemy`, (x) => (map[cells.cell(x.s.at.x, x.s.at.y)] === SAFE ? x.foe : null), { only: (p) => map[cells.cell(p.x, p.y)] === SAFE }); }
   // on an objective, where it is shot at least
   for (const o of table.objectives) if (dist(o.at, at) < (cap + 6) * PX) pick('on an objective, in the least danger', (x) => (table.toObjective(moveBase(lead, x.s.at), o) <= 0 ? x.r * 100 + x.foe * -0.01 : null));
-  // the best targets, each shot from where the answer is weakest
+  // shooting: the targets it can do most to, by the share of the target it is expected to destroy times the target's points
   const range = Math.max(0, ...b.stats.ranged.map((x) => x.weapon.range));
-  const targets = foes.map((f) => ({ f, v: (Math.min(1, volley(b, f, Math.min(12, range), false).mean / Math.max(1, f.wounds)) * f.stats.points) })).filter((x) => x.v > 0).sort((x, y) => y.v - x.v).slice(0, 3);
-  for (const { f } of targets) {
-    const c = centre(f);
-    const sight = cells.row(cells.cell(c.x, c.y));
-    pick('shoots from the least danger', (x) => { const d = dist(c, x.s.at) / PX; return d <= range && sight[cells.cell(x.s.at.x, x.s.at.y)] === 1 ? x.r * 100 - d * 0.02 : null; });
+  if (range > 0) {
+    const sights = foes.map((f) => {
+      const c = centre(f);
+      const dark = covered(f, table);
+      const hides = dark && !f.revealed && (has(f, 'INFANTRY') || has(f, 'BEASTS') || has(f, 'SWARM'));
+      const row = cells.row(cells.cell(c.x, c.y));
+      const edges = f.models[0].base.r + lead.r;
+      const by: number[] = [];
+      /** What a volley from this far (inches, base to base) is worth: half range counts, cover too, and 13.09 for a hidden target. */
+      const value = (inches: number): number => { const q = Math.max(0, Math.round(inches * 2)); return inches > range || (hides && inches > 15) ? 0 : (by[q] ??= Math.min(1, volley(b, f, q / 2, dark).mean / Math.max(1, f.wounds)) * f.stats.points); };
+      const from = (p: Pt): number => (row[cells.cell(p.x, p.y)] === 1 ? value((dist(c, p) - edges) / PX) : 0);
+      return { c, value, from, edges, top: Math.max(...all.map((x) => from(x.s.at))) };
+    });
+    for (const t of [...sights].sort((x, y) => y.top - x.top).slice(0, 3)) if (t.top > 0) {
+      pick('shoots for the most damage', (x) => { const v = t.from(x.s.at); return v > 0 ? -v + x.r : null; });
+      pick('shoots from the least danger', (x) => { const v = t.from(x.s.at); return v > 0 ? x.r * 100 - v * 0.01 : null; });
+    }
+    // out of sight now, and one move away from a clear shot at a target that matters (where it stands now)
+    const next = sights.map((t) => ({ ...t, best: t.value(0) })).sort((x, y) => y.best - x.best).slice(0, 3);
+    const quiet = all.filter((x) => x.r <= SAFELY);
+    for (const t of next) if (t.best > 0 && quiet.length > 0) {
+      const seen = cells.seenFrom([cells.cell(t.c.x, t.c.y)], Math.ceil(range + t.edges / PX));
+      pick('hidden now, clear shot next turn', (x) => {
+        if (x.r > SAFELY) return null;
+        let q = SAFE;
+        for (const c of cells.reachFrom(cells.cell(x.s.at.x, x.s.at.y), b)) if (seen[c] < q) q = seen[c];
+        const v = q === SAFE ? 0 : t.value(Math.max(0, q - t.edges / PX));
+        return v > 0 ? -v + dist(t.c, x.s.at) / PX * 0.01 : null;
+      }, { only: safe });
+    }
   }
   // ready to charge next turn, waiting where it is shot at least
   if (b.stats.melee.length > 0) {
