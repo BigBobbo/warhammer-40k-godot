@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
-import { createBrain, createJudge, createLeaning, createThinker, NewAiSeat } from '../src/index.ts';
-import type { Seat, Step } from '../src/index.ts';
+import { createBlend, createBrain, createJudge, createLeaning, createThinker, NewAiSeat } from '../src/index.ts';
+import type { Judge, Seat, Step } from '../src/index.ts';
 import { custodesSeat, featureNames, features, UNITS } from '../src/judge/features.ts';
 import { keyOf } from '../src/leanings.ts';
 import { createLearnedJudge, readNet } from '../src/judge/learned.ts';
@@ -100,4 +100,12 @@ test('a leaning goes by the army, the expert and the kind of option', () => {
   const lean = createLeaning({ games: 1, add: { 'orks|movement|advance Gunwagon': -0.02 }, bonus: {} });
   assert.equal(lean.add('orks|movement|advance Gunwagon'), -0.02);
   assert.equal(lean.add('orks|movement|advance Gretchin'), 0);
+});
+
+test('a blend lies between its judges, by their odds', () => {
+  const say = (name: string, p: number): Judge => ({ name, winChance: () => p });
+  const w = {} as World;
+  assert.ok(Math.abs(createBlend([[say('a', 0.8), 1], [say('b', 0.2), 1]]).winChance(w, 1) - 0.5) < 1e-9);
+  const p = createBlend([[say('a', 0.9), 3], [say('b', 0.5), 1]]).winChance(w, 1);
+  assert.ok(p > 0.5 && p < 0.9);
 });
