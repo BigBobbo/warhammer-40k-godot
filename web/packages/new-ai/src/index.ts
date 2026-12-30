@@ -6,6 +6,8 @@ export { FIRST_TEAM } from './experts/index.ts';
 export type { Expert, ExpertTeam, Look, Option, Outcome } from './experts/index.ts';
 export { createJudge, WEIGHTS } from './judge/index.ts';
 export type { Judge, Weights } from './judge/index.ts';
+export { createLeaning } from './leanings.ts';
+export type { Leanings } from './leanings.ts';
 export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';
 export { imagineTurn } from './imagine.ts';

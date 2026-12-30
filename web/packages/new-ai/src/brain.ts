@@ -60,14 +60,16 @@ export interface BrainOptions {
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
+  /** What the movement expert has learned: win chance to add to a kind of move (leanings.ts). */
+  readonly lean?: (label: string) => number;
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
   readonly noise?: number;
-  /** Told about every option the brain turned down because the rules refused it. */
   /**
    * Plays inside another AI's head (imagine.ts): the game it is given is a private copy already, and a refused step does
    * no harm there. It skips its own copy and the rehearsal.
    */
   readonly inHead?: boolean;
+  /** Told about every option the brain turned down because the rules refused it. */
   readonly onRefused?: (option: Option, error: string) => void;
 }
 
@@ -142,7 +144,8 @@ export class Brain {
   /** The best option that works out exactly and that the rules accept. */
   private pick(options: readonly Option[], avoid: ReadonlySet<string>, question: Decision | null): Step | null {
     const think = this.o.think;
-    const ranked = options.map((o) => { const whim = this.whim(); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
+    const lean = question === null && Number(this.rules!.state.meta.phase) === Phase.MOVEMENT ? this.o.lean : undefined;
+    const ranked = options.map((o) => { const whim = this.whim() + (lean?.(o.label) ?? 0); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
     const found: Step[] = [];
     let top = -Infinity;
     let tries = 0;
