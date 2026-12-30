@@ -32,8 +32,9 @@ def sign(seeds, key):
 
 
 seeds = [g['seed'] for g in G]; y = np.clip([g['vp'][0] - g['vp'][1] for g in G], -a.most, a.most).astype(float); step = G[0]['step']; assert all(g['step'] == step for g in G)
-X = np.stack([sign(seeds, k) * (1 if k.startswith('custodes') else -1) for k in keys], 1)
-D = np.array([[g['board'] == b and g['first'] == f for b in 'ABC' for f in ('custodes', 'orks')] for g in G], dtype=float)
+played = lambda k: np.array([g.get('hunter') is None or k.startswith(g['hunter']) for g in G])  # --hunt: only one army played with changes
+X = np.stack([sign(seeds, k) * played(k) * (1 if k.startswith('custodes') else -1) for k in keys], 1)
+D = np.array([[g['board'] == b and g['first'] == f for b in 'ABC' for f in ('custodes', 'orks')] + [g.get('hunter') == 'orks'] for g in G], dtype=float)
 y = y - D @ np.linalg.lstsq(D, y, rcond=None)[0]; X = X - D @ np.linalg.lstsq(D, X, rcond=None)[0]
 b, _, _, _ = np.linalg.lstsq(X, y, rcond=None); s2 = ((y - X @ b) ** 2).sum() / (len(y) - X.shape[1] - 6); se = np.sqrt(np.diag(np.linalg.inv(X.T @ X)) * s2)
 real = max(0.0, (b ** 2).mean() - (se ** 2).mean()); keep = real / (real + se ** 2); good = b * keep
