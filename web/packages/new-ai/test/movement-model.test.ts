@@ -1,8 +1,8 @@
 // The movement model (models/movement.ts) and the guides (experts/guides.ts).
-import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom } from './support/game.ts';
+import { anyWeights, trainedWeights } from './support/move-weights.ts';
 import { Rules } from '../src/rules.ts';
 import { centre, readWorld, shifted } from '../src/facts/world.ts';
 import { tableOf } from '../src/facts/table.ts';
@@ -10,7 +10,6 @@ import { dist, PX } from '../src/facts/geometry.ts';
 import { createJudge } from '../src/judge/index.ts';
 import { features } from '../src/judge/features.ts';
 import { createMoveModel, moveNames, readerFor } from '../src/models/movement.ts';
-import type { MoveWeights } from '../src/models/movement.ts';
 import { createPlacement } from '../src/placement/index.ts';
 import { moveIdeas } from '../src/experts/movement.ts';
 import { enemies, Prices } from '../src/experts/shared.ts';
@@ -38,23 +37,12 @@ function look(at: Record<string, readonly [number, number]>, change: (s: Dict) =
 const US = 'U_PROSECUTOR_SQUAD_A';
 const here = { [US]: [20, 12], U_GUNWAGON_A: [22, 44], U_STORMBOYZ_A: [30, 40] } as const;
 
-/** Weights made up on the spot: the shape is what counts here, not the sense. */
-function anyWeights(l: Look): MoveWeights {
-  const b = l.world.bodies.get(US)!;
-  const np = features(l.world)!.length;
-  const nm = readerFor(l.world, b)!.read(b, 'STAY', false, { guns: 'all', charge: true }).length;
-  const side = (n: number) => ({ numbers: n, use: Array.from({ length: n }, (_x, i) => i), mean: Array(n).fill(0), scale: Array(n).fill(1) });
-  let s = 5;
-  const r = (): number => (s = (s * 48271) % 2147483647) / 2147483647 - 0.5;
-  const layer = (n: number, from: number) => ({ n, w: Array.from({ length: n * from }, r), b: Array.from({ length: n }, r) });
-  return { kind: 'movement', decisions: 0, position: side(np), move: side(nm), members: [{ layers: [layer(8, np + nm), layer(1, 8)] }] };
-}
-const trained = new URL('../weights/movement-1.json', import.meta.url);
-const weights = (l: Look): MoveWeights => (existsSync(trained) ? JSON.parse(readFileSync(trained, 'utf8')) as MoveWeights : anyWeights(l));
+const POSITION = features(look(here).world)!.length;
+const MOVE = ((l: Look) => readerFor(l.world, l.world.bodies.get(US)!)!.read(l.world.bodies.get(US)!, 'STAY', false, { guns: 'all', charge: true }).length)(look(here));
 
 test('check 1: the same move gets another score in another position', () => {
   const a = look(here);
-  const model = createMoveModel(weights(a));
+  const model = createMoveModel(trainedWeights() ?? anyWeights(POSITION, MOVE));
   const score = (l: Look): number => {
     const b = l.world.bodies.get(US)!;
     const to = shifted(b, { x: 21 * PX, y: 16 * PX }, { moved: true });
@@ -73,7 +61,7 @@ test('check 1: the same move gets another score in another position', () => {
 
 test('the quick sum gives what the network gives', () => {
   const l = look(here);
-  const k = anyWeights(l);
+  const k = anyWeights(POSITION, MOVE);
   const b = l.world.bodies.get(US)!;
   const m = readerFor(l.world, b)!.read(b, 'STAY', false, { guns: 'all', charge: true });
   let v = [...features(l.world)!, ...m].map((x) => Math.max(-5, Math.min(5, x)));
