@@ -49,3 +49,14 @@ The last column is never left out. If nothing differs, it says "nothing".
 ## Out of scope unless the user asks
 
 Godot code, a pull request or merge, spending money, enemy replies, a new trap finder.
+
+## Step 1: the weakest-phase test (settings fixed before the results came in, 2026-12-30)
+
+- Both sides play the current player version. On one side, one expert only is changed; the same settings for all six:
+  three times as many ideas, then the best 8 ideas (first impression within 0.15 of the best) are each played out 6 times to the
+  end of the turn, half are dropped, and so on; the winner is played. For setup, "the end of the turn" is the end of the first turns
+  of the battle. When moving, small questions (re-rolls, stratagems) are not looked at again.
+- Pairs of games with the armies swapped, same board and dice seed. Aim: about 300 games for each phase, all boards, both sides starting.
+- The phase with the largest gain in wins has the most room. Gains whose 95% ranges overlap are reported as "can't tell apart".
+- What it can't show: room that only better *judging* would bring, or ideas nobody proposes. A small gain means
+  "more ideas and thinking of this kind don't help here", not "this phase is perfect".
