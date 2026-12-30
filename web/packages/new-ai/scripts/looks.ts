@@ -1,7 +1,7 @@
 // What a first impression should have said (design section 7, training loop 3): plays the new AI against itself, and at
 // some decisions thinks hard about several options, writing down the picture right after each option and what the
 // turn came to in the end. training/looks.py teaches the judge to see it at once.
-//   node scripts/looks.ts <out folder> <first seed> <games> --judge=<weights.json> [--end=<weights.json>] [--share=0.12] [--steps=6] [--dice=4] [--turns=1] [--stop=<file>]
+//   node scripts/looks.ts <out folder> <first seed> <games> --judge=<weights.json> [--end=<weights.json>] [--share=0.12] [--steps=6] [--dice=6] [--turns=1] [--stop=<file>]
 // `--judge` plays and makes the first impression (the hand-written one plays inside the imagined turns: faster), `--end` scores the end of the imagined turns (default: the same).
 // One file per game, laid out as scripts/pack.ts does it: header length, header, then the numbers column by column.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -39,7 +39,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   const random = (): number => (s = (s * 48271) % 2147483647) / 2147483647;
   const seats = ([1, 2] as const).map((seat: Seat) => {
     let seen: readonly (readonly number[])[] = [];
-    const think = createThinker({ data: room.ctx.data as never, judge: end, dice: Number(opt('dice', '4')), turns: Number(opt('turns', '1')), seed: seed * 10 + seat, inside: { judge: createJudge() }, onLook: (_l, v) => { seen = v; } });
+    const think = createThinker({ data: room.ctx.data as never, judge: end, dice: Number(opt('dice', '6')), turns: Number(opt('turns', '1')), seed: seed * 10 + seat, inside: { judge: createJudge() }, onLook: (_l, v) => { seen = v; } });
     return {
       ai: new NewAiSeat(createBrain({
         data: room.ctx.data as never, seat, seed: seed * 10 + seat, judge, noise: noise[seat - 1],

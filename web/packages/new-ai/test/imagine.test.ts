@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
 import { createBrain, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
 import type { Seat } from '../src/index.ts';
+import { SameDice } from '../src/same-dice.ts';
 import { newRoom } from './support/game.ts';
 import { roomHost } from './support/play.ts';
 
@@ -40,4 +41,17 @@ test('two turns: the enemy\'s reply is played as well', () => {
   const [one, two] = [run(1), run(2)];
   assert.ok(one.ended && two.ended && two.actions > one.actions);
   assert.deepEqual([one.state.meta.battle_round, one.state.meta.active_player, two.state.meta.battle_round, two.state.meta.active_player], [1, 3 - me, 2, me], 'whoever won the roll-off for the first turn');
+});
+
+test('the dice belong to what they are for, not to their place in the line', () => {
+  const roll = (d: SameDice, unit: string, target: string): number[] => { d.about('2-1', { type: 'SHOOT', actor_unit_id: unit, payload: { assignments: [{ target_unit_id: target }] } }); return d.make().rollD6(6); };
+  const [a, b] = [new SameDice(7), new SameDice(7)];
+  const first = roll(a, 'X', 'T');
+  roll(b, 'Y', 'T');
+  roll(b, 'Z', 'T');
+  assert.deepEqual(roll(b, 'X', 'T'), first, 'whoever shot before');
+  assert.notDeepEqual(roll(new SameDice(8), 'X', 'T'), first, 'other dice');
+  assert.notDeepEqual(roll(a, 'X', 'T'), first, 'a second roll is a new one');
+  const saves = (d: SameDice): number[] => { d.about('2-1', { type: 'ALLOCATE_SAVES', payload: {} }); return d.make().rollD6(6); };
+  assert.notDeepEqual(saves(a), saves(a));
 });
