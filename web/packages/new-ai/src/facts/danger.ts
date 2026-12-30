@@ -25,6 +25,7 @@ export class DangerGrid {
   private readonly rows: (Uint8Array | undefined)[] = [];
   private readonly blocked = new Map<number, Uint8Array>();
   private readonly maps = new Map<string, Uint8Array>();
+  private readonly reached = new Map<string, Uint16Array[]>();
   private readonly table: Table;
 
   constructor(table: Table) {
@@ -124,61 +125,66 @@ export class DangerGrid {
   }
 
   /** Every cell the unit can shoot from after a normal move (or without one). */
-  reach(a: Body): number[] {
+  reach(a: Body): Iterable<number> {
+    if (a.models.length === 1) return this.reachFrom(this.cell(a.models[0].base.x, a.models[0].base.y), a);
+    const all = new Set<number>();
+    for (const m of a.models) for (const c of this.reachFrom(this.cell(m.base.x, m.base.y), a)) all.add(c);
+    return all;
+  }
+
+  /** The same for one model of the unit that starts in this cell. Worked out once for each cell and way of moving. */
+  reachFrom(start: number, a: Body): Uint16Array {
+    const way = wayOf(a);
+    let known = this.reached.get(way.key);
+    if (!known) this.reached.set(way.key, (known = []));
+    return (known[start] ??= this.spread(start, way));
+  }
+
+  private spread(start: number, way: Way): Uint16Array {
     const { w, h } = this;
-    const span = halfSpan({ ...a.models[0].base, rot: 0 });
-    const walls = this.noRoom(Math.min(span.x, span.y) / PX + 0.25);
-    const move = isAircraft(a) ? 20 : a.stats.move;
+    const walls = this.noRoom(way.half);
     const seen = new Uint8Array(w * h);
+    const x0 = start % w, y0 = (start - x0) / w;
     const disc = (inches: number): void => {
-      for (const m of a.models) {
-        const x = m.base.x / PX - 0.5, y = m.base.y / PX - 0.5;
-        for (let j = Math.max(0, Math.ceil(y - inches)); j <= Math.min(h - 1, Math.floor(y + inches)); j++) {
-          const wide = Math.sqrt(Math.max(0, inches * inches - (j - y) ** 2));
-          for (let i = Math.max(0, Math.ceil(x - wide)); i <= Math.min(w - 1, Math.floor(x + wide)); i++) if (walls[j * w + i] === 0) seen[j * w + i] = 1;
-        }
+      for (let j = Math.max(0, Math.ceil(y0 - inches)); j <= Math.min(h - 1, Math.floor(y0 + inches)); j++) {
+        const wide = Math.sqrt(Math.max(0, inches * inches - (j - y0) ** 2));
+        for (let i = Math.max(0, Math.ceil(x0 - wide)); i <= Math.min(w - 1, Math.floor(x0 + wide)); i++) if (walls[j * w + i] === 0) seen[j * w + i] = 1;
       }
     };
-    const walks = WALKS.some((k) => has(a, k));
-    if (walks || isAircraft(a)) disc(move);
+    if (way.walks) disc(way.move);
     else {
-      if (has(a, 'FLY')) disc(move - 2); // 21.03
-      this.flood(a, move, walls, seen);
+      if (way.flies) disc(way.move - 2); // 21.03
+      this.flood(start, way.move, walls, seen);
     }
-    for (const m of a.models) seen[this.cell(m.base.x, m.base.y)] = 1;
-    const edge = EDGE(a) / PX;
-    if (edge >= 0.5) {
-      // it sees from the edge of its base as well as from the middle (06.01: any part of the model)
-      const k = Math.round(edge), round = Array.from({ length: 2 * k + 1 }, (_x, i) => Math.floor(Math.sqrt((k + 0.4) ** 2 - (i - k) ** 2)));
-      const wide = new Uint8Array(w * h);
+    seen[start] = 1;
+    // it sees from the edge of its base as well as from the middle (06.01: any part of the model)
+    let on = seen;
+    if (way.edge >= 0.5) {
+      const k = Math.round(way.edge), round = Array.from({ length: 2 * k + 1 }, (_x, i) => Math.floor(Math.sqrt((k + 0.4) ** 2 - (i - k) ** 2)));
+      on = new Uint8Array(w * h);
       for (let c = 0; c < seen.length; c++) {
         if (seen[c] === 0) continue;
         const i = c % w, j = (c - i) / w;
-        for (let y = Math.max(0, j - k); y <= Math.min(h - 1, j + k); y++) { const q = round[y - j + k]; for (let x = Math.max(0, i - q); x <= Math.min(w - 1, i + q); x++) wide[y * w + x] = 1; }
+        for (let y = Math.max(0, j - k); y <= Math.min(h - 1, j + k); y++) { const q = round[y - j + k]; for (let x = Math.max(0, i - q); x <= Math.min(w - 1, i + q); x++) on[y * w + x] = 1; }
       }
-      return this.thinned(wide, a);
     }
-    return this.thinned(seen, a);
-  }
-
-  /** Every other cell, like the white squares of a chess board: half the work, and measured to be just as good. */
-  private thinned(on: Uint8Array, a: Body): number[] {
-    const out: number[] = [];
-    for (let j = 0, c = 0; j < this.h; j++) for (let i = 0; i < this.w; i++, c++) if (on[c] === 1 && ((i + j) & 1) === 0) out.push(c);
-    for (const m of a.models) out.push(this.cell(m.base.x, m.base.y));
-    return out;
+    // every other cell, like the white squares of a chess board: half the work, and measured to be just as good
+    const out = [start];
+    for (let j = 0, c = 0; j < h; j++) for (let i = 0; i < w; i++, c++) if (on[c] === 1 && ((i + j) & 1) === 0 && c !== start) out.push(c);
+    return Uint16Array.from(out);
   }
 
   /** Round the walls, not through them (03.01). */
-  private flood(a: Body, move: number, walls: Uint8Array, seen: Uint8Array): void {
+  private flood(start: number, move: number, walls: Uint8Array, seen: Uint8Array): void {
     const { w, h } = this;
-    const cost = new Map<number, number>();
+    const cost = new Float32Array(w * h).fill(Infinity);
     // buckets of a quarter inch: no sorting needed
     const buckets: number[][] = Array.from({ length: Math.ceil(move * 4) + 1 }, () => []);
-    for (const m of a.models) { const c = this.cell(m.base.x, m.base.y); cost.set(c, 0); buckets[0].push(c); }
+    cost[start] = 0;
+    buckets[0].push(start);
     for (let b = 0; b < buckets.length; b++) for (let n = 0; n < buckets[b].length; n++) {
       const c = buckets[b][n];
-      const have = cost.get(c)!;
+      const have = cost[c];
       if (Math.floor(have * 4) < b) continue;
       seen[c] = 1;
       const i = c % w, j = (c - i) / w;
@@ -187,17 +193,17 @@ export class DangerGrid {
         if (x < 0 || y < 0 || x >= w || y >= h) continue;
         const t = y * w + x;
         const next = have + s.d;
-        if (next > move || walls[t] === 1 || (cost.get(t) ?? Infinity) <= next) continue;
+        if (next > move || walls[t] === 1 || cost[t] <= next + 1e-4) continue;
         // a long step may not jump a wall
-        if (s.d > 2 && (walls[(j + (s.y >> 1)) * w + i + (s.x >> 1)] === 1 && walls[(j + Math.ceil(s.y / 2)) * w + i + Math.ceil(s.x / 2)] === 1)) continue;
-        cost.set(t, next);
+        if (s.d > 2 && walls[(j + (s.y >> 1)) * w + i + (s.x >> 1)] === 1 && walls[(j + Math.ceil(s.y / 2)) * w + i + Math.ceil(s.x / 2)] === 1) continue;
+        cost[t] = next;
         buckets[Math.floor(next * 4)].push(t);
       }
     }
   }
 
   /** For every cell, whole inches (rounded down) to the closest of `from` that sees it; SAFE: none within `cap`. */
-  seenFrom(from: readonly number[], cap = FAR - 1): Uint8Array {
+  seenFrom(from: Iterable<number>, cap = FAR - 1): Uint8Array {
     const { w, h } = this;
     const out = new Uint8Array(w * h).fill(FAR);
     for (const s of from) {
@@ -218,7 +224,7 @@ export class DangerGrid {
 
   /** For every cell, whole inches (rounded down) from the closest spot the unit could see it from after its move; SAFE: none within `range`. */
   map(a: Body, range: number): Uint8Array {
-    const key = `${a.stats.move}|${range}|${Math.round(a.models[0].base.r)}|${a.models.map((m) => `${Math.round(m.base.x / 8)},${Math.round(m.base.y / 8)}`).join(' ')}|${isAircraft(a) ? 'a' : has(a, 'FLY') ? 'f' : ''}${WALKS.some((k) => has(a, k)) ? 'w' : ''}`;
+    const key = `${wayOf(a).key}|${range}|${a.models.map((m) => this.cell(m.base.x, m.base.y)).join(' ')}`;
     const known = this.maps.get(key);
     if (known) return known;
     const out = this.seenFrom(this.reach(a), Math.min(FAR - 1, Math.ceil(range + 3)));
@@ -228,8 +234,23 @@ export class DangerGrid {
   }
 }
 
-/** How far from its middle a model still sees from, px: the narrow half of its base. */
-function EDGE(a: Body): number { const s = halfSpan({ ...a.models[0].base, rot: 0 }); return Math.min(s.x, s.y) * 0.8; }
+/** How a unit gets about, inches. `half`: the room it needs beside it; `edge`: how far from its middle a model still sees from. */
+interface Way { readonly key: string; readonly move: number; readonly walks: boolean; readonly flies: boolean; readonly half: number; readonly edge: number }
+const ways = new WeakMap<object, Way>();
+function wayOf(a: Body): Way {
+  let v = ways.get(a.stats);
+  if (!v) {
+    const span = halfSpan({ ...a.models[0].base, rot: 0 });
+    const narrow = Math.min(span.x, span.y) / PX;
+    const air = isAircraft(a);
+    const move = air ? 20 : a.stats.move;
+    const walks = air || WALKS.some((k) => has(a, k));
+    const flies = has(a, 'FLY');
+    v = { key: `${move}${walks ? 'w' : flies ? 'f' : ''}${narrow.toFixed(2)}`, move, walks, flies, half: narrow + 0.25, edge: narrow * 0.8 };
+    ways.set(a.stats, v);
+  }
+  return v;
+}
 
 const lengths = Array.from({ length: 128 }, (_a, y) => Uint8Array.from({ length: 128 }, (_b, x) => Math.min(FAR - 1, Math.floor(Math.hypot(x, y)))));
 
@@ -254,7 +275,6 @@ export function dangerMap(a: Body, table: Table): Uint8Array {
   if (!m) mapOf.set(a.spot, (m = gridOf(table).map(a, a.stats.ranged.reduce((s, x) => Math.max(s, x.weapon.range), 0))));
   return m;
 }
-const reachOf = new WeakMap<object, readonly number[]>();
 const sightOf = new WeakMap<object, Uint8Array>();
 const partsOf = new WeakMap<object, readonly number[]>();
 
@@ -287,11 +307,12 @@ export function closestShot(a: Body, d: Body, table: Table): number {
   } else {
     let sight = sightOf.get(d.spot);
     if (!sight) sightOf.set(d.spot, (sight = grid.seenFrom(parts(grid, d))));
-    let from = reachOf.get(a.spot);
-    if (!from) reachOf.set(a.spot, (from = grid.reach(a)));
-    for (const c of from) if (sight[c] < q) q = sight[c];
+    for (const m of a.models) {
+      const from = grid.reachFrom(grid.cell(m.base.x, m.base.y), a);
+      for (let i = 0; i < from.length; i++) if (sight[from[i]] < q) q = sight[from[i]];
+    }
   }
   if (q === SAFE) return SAFE;
-  const edge = EDGE(a) / PX >= 0.5 ? EDGE(a) : 0;
-  return Math.max(0, q - (d.models[0].base.r * 0.3 + a.models[0].base.r - edge) / PX);
+  const edge = wayOf(a).edge;
+  return Math.max(0, q - (d.models[0].base.r * 0.3 + a.models[0].base.r) / PX + (edge >= 0.5 ? edge : 0));
 }
