@@ -12,7 +12,7 @@ import { custodesSeat, featureNames, features } from '../src/judge/features.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
-import { worthALook } from './match.ts';
+import { worthALook } from '../src/think.ts';
 import { settingOf } from './selfplay.ts';
 
 interface Look { readonly custodes: boolean; readonly phase: number; readonly round: number; readonly question: boolean; readonly options: { /** Chance, what the picture does not show, and the row of the picture. */ o: [number, number, number][]; /** One value for each throw of the dice. */ v: number[]; label: string }[] }

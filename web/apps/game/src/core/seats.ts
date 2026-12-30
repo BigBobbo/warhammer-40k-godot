@@ -13,13 +13,14 @@ export function aiSeatsOf(mode: GameMode, aiSeat?: 1 | 2): number[] {
   return [aiSeat === 1 ? 1 : 2];
 }
 
-/** Which AI plays a seat: the game's own (absent) or the new one (@w40k/new-ai). */
-export type AiKind = 'new';
+/** Which AI plays a seat: the game's own (absent) or the new one (@w40k/new-ai), quick or thinking ahead. */
+export type AiKind = 'new' | 'new_deep';
+export const isNewAi = (k: unknown): k is AiKind => k === 'new' || k === 'new_deep';
 export type AiKinds = { 1?: AiKind; 2?: AiKind };
 
 /** The seats the new AI plays. To the engine and the room such a seat is a player like any other, not an AI seat. */
 export function newAiSeatsOf(mode: GameMode, aiSeat?: 1 | 2, kinds?: AiKinds): number[] {
-  return aiSeatsOf(mode, aiSeat).filter((p) => kinds?.[p as 1 | 2] === 'new');
+  return aiSeatsOf(mode, aiSeat).filter((p) => isNewAi(kinds?.[p as 1 | 2]));
 }
 
 /** Whether a game's state has an AI (of either kind) in this seat: game_config player<N>_type, or player<N>_ai for the new one. */
