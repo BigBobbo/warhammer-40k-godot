@@ -96,6 +96,8 @@ test('the new AI is a choice per seat; the current AI stays the default', () => 
   assert.deepEqual(normalizeSettings({}).newGame.aiKinds, { 1: '', 2: '' });
   assert.deepEqual(normalizeSettings({ newGame: { aiKinds: { 1: 'new', 2: 'x' } } }).newGame.aiKinds, { 1: 'new', 2: '' });
   assert.deepEqual(newAiSeatsOf('watch', undefined, { 2: 'new' }), [2]);
+  assert.deepEqual(normalizeSettings({ newGame: { aiKinds: { 1: 'new_deep' } } }).newGame.aiKinds, { 1: 'new_deep', 2: '' });
+  assert.deepEqual(newAiSeatsOf('watch', undefined, { 1: 'new_deep', 2: 'new' }), [1, 2]);
   assert.deepEqual(newAiSeatsOf('vs_ai', 1, { 1: 'new', 2: 'new' }), [1]);
   assert.deepEqual(newAiSeatsOf('hotseat', undefined, { 1: 'new' }), []);
   assert.deepEqual([aiSeatsOf('vs_ai', 1), humanSeatsOf('vs_ai', 1)], [[1], [2]]);

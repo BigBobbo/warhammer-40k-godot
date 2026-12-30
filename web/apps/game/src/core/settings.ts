@@ -7,6 +7,10 @@
 
 import { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } from '@w40k/ui-kit';
 import type { HotkeyBinding, SecondaryChoices, SettingsValues } from '@w40k/ui-kit';
+import { isNewAi } from './seats.ts';
+import type { AiKind } from './seats.ts';
+
+const kindOf = (k: unknown): '' | AiKind => (isNewAi(k) ? k : '');
 
 export const SETTINGS_KEY = 'w40k-game:settings';
 
@@ -49,7 +53,7 @@ export interface Settings {
     /** vs AI: the AI's seat (MainMenu playerN_type: Human / AI per seat; default P2 = AI, as Godot's form). */
     aiSeat: 1 | 2;
     /** Which AI plays each AI seat (the menu's "AI" choice). */
-    aiKinds: { 1: '' | 'new'; 2: '' | 'new' };
+    aiKinds: { 1: '' | AiKind; 2: '' | AiKind };
     /** MainMenu's play-and-pass seat names (game_config player<N>_name; '' = "Player N"). */
     names: { 1: string; 2: string };
   };
@@ -125,7 +129,7 @@ export function normalizeSettings(raw: unknown): Settings {
       mode,
       secondaries: secondariesOf(ng.secondaries),
       aiSeat: ng.aiSeat === 1 ? 1 : 2,
-      aiKinds: { 1: obj(ng.aiKinds)[1] === 'new' ? 'new' : '', 2: obj(ng.aiKinds)[2] === 'new' ? 'new' : '' },
+      aiKinds: { 1: kindOf(obj(ng.aiKinds)[1]), 2: kindOf(obj(ng.aiKinds)[2]) },
       // _create_seat_name_edit: max_length 20
       names: { 1: str(obj(ng.names)[1], '').trim().slice(0, 20), 2: str(obj(ng.names)[2], '').trim().slice(0, 20) },
     },
