@@ -36,9 +36,11 @@ export interface PlacementTool {
   setupSpots(body: Body, rules: SetupRules, spacing: number): Pt[];
   setup(body: Body, at: Pt, rules: SetupRules): Layout | null;
   /** Ways to end a charge move engaged with exactly `targets` (11.04). */
-  charge(body: Body, targets: readonly Body[], inches: number): Layout[];
+  /** `sides`: also tries ending on this many different sides of the enemy. */
+  charge(body: Body, targets: readonly Body[], inches: number, sides?: number): Layout[];
   /** Up to `inches` closer to the closest of `targets` (12.03, 12.08); models that cannot get closer stay. */
-  closeIn(body: Body, targets: readonly Body[], inches: number): Layout | null;
+  /** `lean`: rather on this side of the enemy models (a direction). */
+  closeIn(body: Body, targets: readonly Body[], inches: number, lean?: Pt): Layout | null;
   /** Up to `inches` towards a point, ending unengaged. */
   shuffle(body: Body, to: Pt, inches: number, ok: (m: Model, at: Spot) => boolean): Layout | null;
 }
@@ -228,14 +230,16 @@ class Placement implements PlacementTool {
     return null;
   }
 
-  charge(body: Body, targets: readonly Body[], inches: number): Layout[] {
+  charge(body: Body, targets: readonly Body[], inches: number, sides = 0): Layout[] {
     const g = this.ground(body);
     const ids = new Set(targets.map((t) => t.id));
     const foes = targets.flatMap((t) => t.models.map((m) => ({ base: m.base, id: t.id })));
     const closest = (b: Base): number => Math.min(...foes.map((f) => gap(b, f.base)));
     const reach = inches - 0.02;
     const out: Layout[] = [];
-    for (const bias of [0, 1, 2]) {
+    const middle = foes.reduce((a, f) => ({ x: a.x + f.base.x / foes.length, y: a.y + f.base.y / foes.length }), { x: 0, y: 0 });
+    for (let bias = 0; bias < 3 + sides; bias++) {
+      const lean = bias < 3 ? null : { x: Math.cos(((bias - 3) * 2 * Math.PI) / sides), y: Math.sin(((bias - 3) * 2 * Math.PI) / sides) };
       const order = body.models.map((m, i) => ({ m, i })).sort((a, b) => closest(a.m.base) - closest(b.m.base));
       if (bias === 1) order.reverse();
       const done: Base[] = [];
@@ -247,7 +251,7 @@ class Placement implements PlacementTool {
         const start = closest(m.base);
         let best: { s: Spot; p: Spot[]; c: number } | null = null;
         const consider = (s: Spot, extra: number): void => {
-          const c = dist(m.base, s) + extra;
+          const c = dist(m.base, s) + extra - (lean ? 3 * ((s.x - middle.x) * lean.x + (s.y - middle.y) * lean.y) : 0);
           if (best && c >= best.c) return;
           const b = moveBase(m.base, s, s.rot);
           if (dist(m.base, s) / PX > reach || closest(b) >= start - 0.5) return;
@@ -284,7 +288,7 @@ class Placement implements PlacementTool {
     return out;
   }
 
-  closeIn(body: Body, targets: readonly Body[], inches: number): Layout | null {
+  closeIn(body: Body, targets: readonly Body[], inches: number, lean?: Pt): Layout | null {
     const g = this.ground(body);
     const foes = targets.flatMap((t) => t.models.map((m) => m.base));
     if (foes.length === 0) return null;
@@ -308,8 +312,9 @@ class Placement implements PlacementTool {
           if (gap(m.base, f) > (inches + 1.7) * PX) continue;
           for (const s of this.touching(m, f, off)) {
             const b = moveBase(m.base, s, s.rot);
-            const c = dist(m.base, s);
-            if (c / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
+            const far = dist(m.base, s);
+            const c = far - (lean ? 3 * ((s.x - f.x) * lean.x + (s.y - f.y) * lean.y) : 0);
+            if (far / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
             if (!g.free(m, s, rest) || !g.clear(m, s, allow)) continue;
             if (body.models.length > 1 && !coherent([...rest, b])) continue;
             const p = this.path(g, m, s, inches - 0.02, false);
