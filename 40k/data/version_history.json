@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.247.1",
+      "date": "2026-12-30",
+      "summary": "Web game: light terrain hides infantry, as the rules say",
+      "changes": [
+        "Infantry, beasts and swarms in a terrain area with light terrain are now Hidden too (13.09): they can only be seen from within 15\" if they did not shoot this turn or the turn before. Before, only dense terrain did this. This applies to games you start from now on.",
+        "The new AI knows that a unit in a fight can't be shot by just anybody, and that an engaged unit can't charge somebody else."
+      ]
+    },
+    {
       "version": "1.247.0",
       "date": "2026-12-30",
       "summary": "Web game: the new AI is much stronger, and Sisters of Silence no longer use ka'tahs",

@@ -14,6 +14,7 @@
 //   +danger                 reads the danger after the enemy's move from the danger map (facts/danger.ts) instead of guessing it
 //   +boost:<expert>:<times>:<steps>x<dice>[:<turns>]   only this expert gets many times its ideas and a long look at the best
 //                           (design section 8, finding the weak section; the others play as without it)
+//   +code:<folder>          as another checkout of web/packages/new-ai plays it (its engine must be this one: link its node_modules here)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
 import { createJudge, createLeaning, createMovementExpert, createMoveModel, createThinker, withoutNudges, worthALook } from '../src/index.ts';
@@ -60,12 +61,25 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   return { judge, ...lean, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 
+/** The code a version runs on: this one's, or another checkout's. */
+type Code = { readonly version: typeof version; readonly createBrain: typeof createBrain; readonly NewAiSeat: typeof NewAiSeat };
+const codes = new Map<string, Code>([['', { version, createBrain, NewAiSeat }]]);
+const codeOf = (text: string): string => /[+]code:([^+]*)/.exec(text)?.[1] ?? '';
+async function load(text: string): Promise<void> {
+  const dir = codeOf(text);
+  if (!codes.has(dir)) codes.set(dir, { ...(await import(`${dir}/src/index.ts`)) as Code, version: ((await import(`${dir}/scripts/match.ts`)) as Code).version });
+}
+
 export function playMatch(custodes: string, orks: string, board: 'A' | 'B' | 'C', first: ArmyId, seed: number): { vp: [number, number]; ended: boolean; seconds: number } {
   const t0 = performance.now();
   const room = newRoom({ board, first, seed }, true);
   room.start();
   const custodesSeat: Seat = first === 'custodes' ? 1 : 2;
-  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seed * 10 + seat, ...version(seat === custodesSeat ? custodes : orks, room.ctx.data, seed * 10 + seat) })), host: roomHost(room, seat) }));
+  const seats = ([1, 2] as const).map((seat: Seat) => {
+    const text = seat === custodesSeat ? custodes : orks;
+    const code = codes.get(codeOf(text))!;
+    return { ai: new code.NewAiSeat(code.createBrain({ data: room.ctx.data as never, seat, seed: seed * 10 + seat, ...code.version(text, room.ctx.data, seed * 10 + seat) })), host: roomHost(room, seat) };
+  });
   let n = 0;
   while (!room.state.meta.game_ended && n < 6000 && seats.some((s) => s.ai.act(s.host))) n++;
   const p = room.state.players as Record<string, { vp?: number }>;
@@ -74,6 +88,8 @@ export function playMatch(custodes: string, orks: string, board: 'A' | 'B' | 'C'
 
 if (import.meta.main) {
   const [a = 'hand', b = 'hand', from = '1', pairs = '1'] = process.argv.slice(2);
+  await load(a);
+  await load(b);
   for (let seed = Number(from); seed < Number(from) + Number(pairs); seed++) {
     const board = (['A', 'B', 'C'] as const)[seed % 3]!;
     const first: ArmyId = Math.floor(seed / 3) % 2 === 0 ? 'custodes' : 'orks';
