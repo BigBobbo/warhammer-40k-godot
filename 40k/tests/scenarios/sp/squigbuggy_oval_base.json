@@ -49,8 +49,12 @@
    "node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/StartButton"
   },
   {
-   "act": "wait_seconds",
-   "seconds": 3.0
+   "act": "wait_for_script",
+   "comment": "the game scene is up with the army loaded (a slow runner needs more than a fixed 3s)",
+   "multiline": true,
+   "script": "var cs = tree.current_scene\nreturn cs != null and str(cs.name) == \"Main\" and cs.is_node_ready() and GameState.get_unit(\"U_RUKKATRUKK_SQUIGBUGGIES_A\").has(\"models\")",
+   "equals": true,
+   "timeout_s": 60
   },
   {
    "act": "execute_script",
@@ -71,8 +75,12 @@
    "equals": 1
   },
   {
-   "act": "wait_seconds",
-   "seconds": 1.0
+   "act": "wait_for_script",
+   "comment": "the deployment phase and its controller are up",
+   "multiline": true,
+   "script": "var m = tree.root.get_node_or_null(\"Main\")\nreturn int(GameState.state.meta.phase) == 1 and m.get(\"deployment_controller\") != null",
+   "equals": true,
+   "timeout_s": 60
   },
   {
    "act": "execute_script",
@@ -111,8 +119,12 @@
    "script": "Main.deployment_controller.confirm()"
   },
   {
-   "act": "wait_seconds",
-   "seconds": 1.0
+   "act": "wait_for_script",
+   "comment": "the deployment is applied",
+   "multiline": true,
+   "script": "return int(GameState.get_unit(\"U_RUKKATRUKK_SQUIGBUGGIES_A\").get(\"status\", 0)) == 2",
+   "equals": true,
+   "timeout_s": 20
   },
   {
    "act": "expect_state",
