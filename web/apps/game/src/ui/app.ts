@@ -8,7 +8,7 @@ import { buildNewGame, setupOptions } from '@w40k/board/setup';
 import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { applyChanges } from '@w40k/engine/core';
-import { rulesProfileChange } from '@w40k/engine/engine';
+import { newGameChanges } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import { CloudArmies, addCloudArmies, cloudBaseUrl, sortArmyOptions } from '../core/cloud-armies.ts';
@@ -660,7 +660,7 @@ export class App {
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
         // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
         // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
-        const profile = rulesProfileChange();
+        const profile = newGameChanges(state); // and its units lose rules their datasheets do not print
         applyChanges(state as never, profile as never);
         if (profile.length) this.log(`rules profile: fixed ${JSON.stringify((profile[0].value as { fixed: string[] }).fixed)}`);
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
