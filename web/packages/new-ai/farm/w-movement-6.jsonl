@@ -2,11 +2,13 @@
 {"seed":3600001,"board":"B","first":"custodes","asCustodes":[62,57],"asOrks":[78,31],"ended":true,"seconds":[484,440],"looks":{"taken":91,"changed":33,"steps":699}}
 {"seed":3600002,"board":"C","first":"custodes","asCustodes":[65,70],"asOrks":[78,54],"ended":true,"seconds":[582,399],"looks":{"taken":89,"changed":37,"steps":696}}
 {"seed":3600003,"board":"A","first":"orks","asCustodes":[68,73],"asOrks":[89,65],"ended":true,"seconds":[639,403],"looks":{"taken":97,"changed":34,"steps":763}}
+{"seed":3600004,"board":"B","first":"orks","asCustodes":[64,76],"asOrks":[77,44],"ended":true,"seconds":[545,308],"looks":{"taken":93,"changed":35,"steps":699}}
 {"seed":3602000,"board":"C","first":"custodes","asCustodes":[62,71],"asOrks":[81,43],"ended":true,"seconds":[402,521],"looks":{"taken":95,"changed":38,"steps":742}}
 {"seed":3602001,"board":"A","first":"orks","asCustodes":[46,67],"asOrks":[61,60],"ended":true,"seconds":[519,394],"looks":{"taken":90,"changed":37,"steps":701}}
 {"seed":3602002,"board":"B","first":"orks","asCustodes":[39,69],"asOrks":[57,60],"ended":true,"seconds":[354,459],"looks":{"taken":72,"changed":31,"steps":553}}
 {"seed":3602003,"board":"C","first":"orks","asCustodes":[68,77],"asOrks":[55,65],"ended":true,"seconds":[561,275],"looks":{"taken":83,"changed":35,"steps":641}}
 {"seed":3602004,"board":"A","first":"custodes","asCustodes":[60,44],"asOrks":[77,63],"ended":true,"seconds":[558,391],"looks":{"taken":94,"changed":44,"steps":740}}
+{"seed":3602005,"board":"B","first":"custodes","asCustodes":[18,72],"asOrks":[62,36],"ended":true,"seconds":[372,244],"looks":{"taken":78,"changed":27,"steps":591}}
 {"seed":3604000,"board":"B","first":"orks","asCustodes":[71,36],"asOrks":[43,64],"ended":true,"seconds":[818,430],"looks":{"taken":99,"changed":39,"steps":757}}
 {"seed":3604001,"board":"C","first":"orks","asCustodes":[77,74],"asOrks":[56,73],"ended":true,"seconds":[457,337],"looks":{"taken":82,"changed":32,"steps":619}}
 {"seed":3604002,"board":"A","first":"custodes","asCustodes":[62,78],"asOrks":[86,67],"ended":true,"seconds":[400,431],"looks":{"taken":80,"changed":28,"steps":616}}
