@@ -100,3 +100,19 @@ Measured in 12 games (simplified line of sight, normal moves only): of 285 units
 after the enemy's move; of the 124 that were safe, 114 were still counted as in danger. `hidden` there also ignores that a unit that
 shot this turn or the turn before is not hidden (13.09). Both sides of the test used this guess, so movement and setup may have more room than
 measured. Nothing is changed yet: what to do about it is with the user.
+
+## Step 2: movement (2026-12-30, in progress)
+
+**Danger map** (`facts/danger.ts`). Agrees with the engine's line of sight, over up to 90 places per enemy, in 86.7% of pairs (the fixed guess: 67%).
+It catches 95% of the real danger; its mistakes are mostly false alarms, half of them other units standing in the way. As input of the movement model it takes about 0.5% of
+a game's time, about 2% when it replaces the fixed guess everywhere.
+
+**Its own match, in place of the fixed guess** (`+danger`): 704 games, 49.2% wins (46.7 to 51.8), -0.7 points a game (-2.0 to +0.5). No gain, so it is
+**not** switched on in the live player. The likely reason, not tested: the learned judge was trained on the old guess.
+
+**"What's missing" check:** 466 decisions from 148 games; 4 best at first sight, 4 guides and staying put against 8 random legal moves, each played out
+4 times to the end of the enemy's next turn, chosen on half of the throws and compared on the other half. The best random move comes to 1.0% *less* win chance than
+the best listed one (-1.7 to -0.4). Random was better by more than 2% in 21% of the decisions and worse by more than 2% in 29%; most of both is dice. The list did not need fixing.
+
+**How noisy the teacher is:** one play-out is off by 9.4% win chance, while the moves of one decision really differ by 3.8%. Today's expert's own ranking has a
+correlation of 0.35 with the true one. So: many decisions with one throw each to learn from, and games of their own with four throws as the exam.
