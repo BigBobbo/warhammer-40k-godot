@@ -23,7 +23,7 @@ const unordered = (cards: unknown): unknown[] => [...((cards as unknown[]) ?? []
  */
 export function redact(state: State, seat: Seat): State {
   const { phase_log: _log, history: _history, ...rest } = state as Dict;
-  const s = structuredClone(rest) as Dict;
+  const s = copyState(rest);
   s.phase_log = [];
   s.history = [];
   const sm = s.secondary_missions as Dict | undefined;
@@ -38,6 +38,25 @@ export function redact(state: State, seat: Seat): State {
   for (const k of Object.keys(s.meta ?? {})) if (/rng|seed/i.test(k)) delete s.meta[k];
   if (Number(s.meta?.phase) === Phase.FORMATIONS) hideFormations(s, other(seat));
   return s as State;
+}
+
+const terrains = new WeakMap<object, unknown>();
+/** A copy of a game's state to play on. The terrain, which never changes and is a third of it, is copied once and shared. */
+export function copyState(state: Dict): Dict {
+  const board = (state.board ?? {}) as Dict;
+  const fixed: Dict = {};
+  const rest: Dict = {};
+  for (const [k, v] of Object.entries(board)) {
+    if ((k !== 'terrain' && k !== 'terrain_features') || v === null || typeof v !== 'object') { rest[k] = v; continue; }
+    rest[k] = null; // keeps the order of the keys
+    let c = terrains.get(v as object);
+    if (c === undefined) { c = structuredClone(v); terrains.set(v as object, c); terrains.set(c as object, c); }
+    fixed[k] = c;
+  }
+  const s = structuredClone({ ...state, board: rest }) as Dict;
+  if (state.board === undefined) delete s.board;
+  else Object.assign(s.board, fixed);
+  return s;
 }
 
 /** Who is alive: a different answer means the dice took models away. */

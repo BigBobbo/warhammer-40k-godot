@@ -9,7 +9,8 @@ import { FIRST_TEAM } from './experts/index.ts';
 import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
 import { readWorld } from './facts/world.ts';
 import type { World } from './facts/world.ts';
-import { Table } from './facts/table.ts';
+import { tableOf } from './facts/table.ts';
+import type { Table } from './facts/table.ts';
 import { createJudge } from './judge/index.ts';
 import type { Judge } from './judge/index.ts';
 import { createPlacement } from './placement/index.ts';
@@ -41,6 +42,8 @@ export interface BrainOptions {
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
+  /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
+  readonly noise?: number;
   /** Told about every option the brain turned down because the rules refused it. */
   readonly onRefused?: (option: Option, error: string) => void;
 }
@@ -82,7 +85,7 @@ export class Brain {
     const state = redact(live, this.seat);
     this.rules ??= new Rules(this.o.data, state, this.o.settings, this.o.gameAi);
     this.rules.state = state;
-    this.table ??= new Table(state.board as Dict);
+    this.table ??= tableOf(state.board as Dict);
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);
     const offers = this.offers();
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, random: this.random };
@@ -104,17 +107,23 @@ export class Brain {
     return s;
   }
 
+  private whim(): number {
+    const s = this.o.noise ?? 0;
+    if (s === 0) return 0;
+    return s * Math.sqrt(-2 * Math.log(1 - this.random())) * Math.cos(2 * Math.PI * this.random());
+  }
+
   /** The best option that works out exactly and that the rules accept. */
   private pick(options: readonly Option[], avoid: ReadonlySet<string>): Step | null {
-    const ranked = options.map((o) => ({ o, v: this.chance(o) })).sort((a, b) => b.v - a.v);
+    const ranked = options.map((o) => { const whim = this.whim(); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
     let top: { o: Option; v: number; actions: readonly Dict[] } | null = null;
     let tries = 0;
-    for (const { o, v } of ranked) {
+    for (const { o, v, whim } of ranked) {
       if (top && (v <= top.v || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
       if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
-      const worth = o.finish ? this.chance(exact) : v;
+      const worth = o.finish ? this.chance(exact) + whim : v;
       if (top && worth <= top.v) continue;
       const run = this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }

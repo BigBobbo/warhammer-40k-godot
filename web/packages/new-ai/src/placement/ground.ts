@@ -17,6 +17,8 @@ export const HAIR = 1.5;
 
 export interface Spot extends Pt { readonly rot: number }
 
+/** Which spots are in a wall, for each model: it never changes, so it is kept for the whole game. */
+const walls = new WeakMap<object, Map<string, boolean>>();
 const WALKS = ['INFANTRY', 'BEASTS', 'SWARM', 'MOBILE'];
 
 export class Ground {
@@ -25,7 +27,7 @@ export class Ground {
   private readonly kws: readonly string[];
   private readonly features: ReturnType<typeof enginePlacement.terrainFeatures>;
   private readonly solid: string[];
-  private readonly wall = new Map<string, boolean>();
+  private readonly wall: Map<string, boolean>;
   readonly walks: boolean;
 
   readonly rules: Rules;
@@ -39,6 +41,9 @@ export class Ground {
     const others = [...world.bodies.values()].filter((b) => b.where === 'table' && b.id !== body.id);
     this.friends = others.filter((b) => b.owner === body.owner).flatMap((b) => b.models.map((m) => ({ base: m.base, body: b })));
     this.foes = others.filter((b) => b.owner !== body.owner).flatMap((b) => b.models.map((m) => ({ base: m.base, body: b })));
+    this.wall = walls.get(world.table) ?? new Map<string, boolean>();
+    if (this.wall.size > 300000) this.wall.clear();
+    walls.set(world.table, this.wall);
     this.kws = [...body.stats.keywords];
     this.features = enginePlacement.terrainFeatures(rules.state);
     // 03.01, 13.06: INFANTRY and the like walk through walls, but nobody may end a move in one

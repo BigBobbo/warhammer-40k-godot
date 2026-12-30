@@ -155,9 +155,9 @@ export function nextTurn(a: Body, d: Body, table: Table): Strike {
   const g = bodyGap(a, d) / PX;
   const move = isAircraft(a) ? 20 : a.stats.move;
   const near = Math.max(0, g - move);
-  const cover = hidden(d, table) || !sees(a, d, table);
   const seen = sees(a, d, table);
   const isHidden = hidden(d, table);
+  const cover = isHidden || !seen;
   const from = (inches: number, sight: number): Damage => scale(volley(a, d, inches, cover), isHidden && inches > 15 ? 0 : sight);
   const still = from(g, seen ? 1 : 0);
   const moved = from(near, seen ? 0.9 : near < 12 ? 0.55 : 0.4);

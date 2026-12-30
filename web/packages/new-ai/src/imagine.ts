@@ -8,7 +8,8 @@ import { Room } from '@w40k/net';
 import type { Decision } from '@w40k/net';
 import { createBrain } from './brain.ts';
 import type { BrainOptions } from './brain.ts';
-import type { Seat } from './position.ts';
+import { copyState } from './position.ts';
+import type { Dict, Seat } from './position.ts';
 import { NewAiSeat } from './seat.ts';
 import type { Host } from './seat.ts';
 
@@ -36,7 +37,7 @@ export interface Imagined {
 
 /** Plays `from` (what the AI may know: see redact) to the end of the turn it is in. `from` itself is not changed. */
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
-  const state = structuredClone(from);
+  const state = copyState(from as Dict) as State;
   const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(o.dice), counter: 0 }), seats: { isAi: () => false, networked: false } });
   const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
   const seats = ([1, 2] as const).map((seat) => {

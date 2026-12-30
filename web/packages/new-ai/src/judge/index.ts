@@ -92,10 +92,19 @@ function losses(attackers: readonly Body[], defenders: readonly Body[], table: T
 /** Points a unit is worth as it stands: hurt units are worth less, but keep acting until they die. */
 const worth = (b: Body): number => b.stats.points * (0.35 + 0.65 * Math.min(1, b.wounds / Math.max(1, b.stats.startWounds)));
 
+const withinCache = new WeakMap<Body, readonly number[]>();
+/** The objective control the unit's models bring to each objective they are within range of. */
+function within(b: Body, table: Table): readonly number[] {
+  let r = withinCache.get(b);
+  if (!r) withinCache.set(b, (r = table.objectives.map((o) => b.models.reduce((s, m) => (table.toObjective(m.base, o) <= 0 ? s + m.oc : s), 0))));
+  return r;
+}
+
 /** Objective control right now (14.01–14.02): 0 nobody. */
 export function controller(w: World, o: Objective): number {
   const oc = { 1: 0, 2: 0 };
-  for (const b of w.bodies.values()) if (b.where === 'table' && !b.shocked) for (const m of b.models) if (w.table.toObjective(m.base, o) <= 0) oc[b.owner] += m.oc;
+  const i = w.table.objectives.indexOf(o);
+  for (const b of w.bodies.values()) if (b.where === 'table' && !b.shocked) oc[b.owner] += within(b, w.table)[i];
   return oc[1] > oc[2] ? 1 : oc[2] > oc[1] ? 2 : 0;
 }
 
@@ -121,7 +130,7 @@ function between(c: number, min: number, max: number): number {
 /** How often a unit in place takes the card's action and completes it, rather than shooting or being driven off. */
 const ACTS = 0.6;
 
-function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly number[], enemyLoss: number, killChance: number, k: Weights): number {
+function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly number[], killChance: number, k: Weights): number {
   const mine = w.turn === seat;
   const turns = turnsLeft(w, seat);
   let vp = 0;
@@ -264,54 +273,71 @@ function seatPoints(w: World, seat: Seat, hold: readonly number[], now: readonly
     }
   }
   if (mine) for (const c of w.cards[seat]) vp += cardValue(c, w, seat, now);
-  void enemyLoss;
   return vp;
 }
 
-export function createJudge(weights: Weights = WEIGHTS): Judge {
-  const margin = (w: World, me: Seat): number => {
-    const foe = other(me);
-    const us = side(w, me);
-    const them = side(w, foe);
-    const ours = losses(them, us, w.table);
-    const theirs = losses(us, them, w.table);
+/** What the hand-written judge makes of one side of a picture. */
+export interface SideView {
+  /** Chance to hold each objective next turn. */
+  readonly hold: readonly number[];
+  /** Chance that it destroys something in its next turn. */
+  readonly kill: number;
+  /** Victory points its missions and cards are still expected to bring. */
+  readonly points: number;
+  /** Points (army list) of what is left, less what it is expected to lose next turn. */
+  readonly living: number;
+  /** Everything together, in victory points at the end of the battle. */
+  readonly total: number;
+}
+export interface Assessment {
+  readonly sides: Readonly<Record<Seat, SideView>>;
+  /** Who controls each objective now, 0: nobody. */
+  readonly now: readonly number[];
+  /** Share of the unit expected to be lost before it can act again. */
+  readonly lossOf: (b: Body) => number;
+}
+
+/** The hand-written reading of a picture, both sides. Also what a learned judge is shown (features.ts). */
+export function assess(w: World, weights: Weights = WEIGHTS): Assessment {
+  const units = { 1: side(w, 1), 2: side(w, 2) };
+  // what each side loses to the other's next full turn
+  const lost = { 1: losses(units[2], units[1], w.table), 2: losses(units[1], units[2], w.table) };
+  const lossOf = (b: Body): number => {
+    const src = b.where === 'embarked' && b.inside ? w.bodies.get(b.inside) : b;
+    const l = (src ? lost[b.owner].get(src) : 0) ?? 0;
     // the side that acts next hurts the other before it can answer
-    const next = w.turn === me ? foe : me;
-    const kUs = next === foe ? 1 : weights.later;
-    const kThem = next === me ? 1 : weights.later;
-    const lossOf = (b: Body): number => {
-      const src = b.where === 'embarked' && b.inside ? w.bodies.get(b.inside) : b;
-      const l = (src ? (b.owner === me ? ours.get(src) : theirs.get(src)) : 0) ?? 0;
-      return l * (b.owner === me ? kUs : kThem) * (src === b ? 1 : 0.35);
-    };
-    const now = w.table.objectives.map((o) => controller(w, o));
-    const weight = { [me]: w.table.objectives.map(() => 0), [foe]: w.table.objectives.map(() => 0) } as Record<number, number[]>;
-    for (const b of w.bodies.values()) {
-      if (b.oc <= 0) continue;
-      const stay = 1 - lossOf(b);
-      const r = reachOf(b, w);
-      for (let i = 0; i < r.length; i++) weight[b.owner][i] += b.oc * r[i] * stay;
-    }
-    const hold = (s: Seat): number[] => w.table.objectives.map((_o, i) => { const a = weight[s][i] ** 2; const b = weight[other(s)][i] ** 2; return a / (a + b + 0.8); });
-    const killChance = (att: Seat, loss: Map<Body, number>): number => {
-      let miss = 1;
-      for (const b of w.bodies.values()) if (b.owner !== att) { const l = loss.get(b) ?? 0; if (l > 0.3) miss *= 1 - chanceToLose({ mean: l * b.wounds, variance: b.wounds * l + 1 }, b.wounds); }
-      return 1 - miss;
-    };
-    const total = (s: Seat): number => {
-      const units = s === me ? us : them;
-      const living = units.reduce((a, b) => a + worth(b) * (1 - lossOf(b) * 0.9) * (b.where === 'reserves' && w.round >= 3 ? 0.6 : 1), 0);
-      const time = (LAST - w.round + (w.turn === s ? 1 : 0.6)) / LAST;
-      return w.vp[s] + seatPoints(w, s, hold(s), now, 0, killChance(s, s === me ? theirs : ours), weights)
-        + (living / 100) * weights.material * (0.12 + 0.88 * time) + w.cp[s] * weights.command * Math.min(1, time * 2);
-    };
-    return total(me) - total(foe) + spread(us, w) * 0.02;
+    return l * (w.turn === b.owner ? 1 : weights.later) * (src === b ? 1 : 0.35);
   };
+  const now = w.table.objectives.map((o) => controller(w, o));
+  const weight = { 1: w.table.objectives.map(() => 0), 2: w.table.objectives.map(() => 0) };
+  for (const b of w.bodies.values()) {
+    if (b.oc <= 0) continue;
+    const stay = 1 - lossOf(b);
+    const r = reachOf(b, w);
+    for (let i = 0; i < r.length; i++) weight[b.owner][i] += b.oc * r[i] * stay;
+  }
+  const view = (s: Seat): SideView => {
+    const foe = other(s);
+    const hold = w.table.objectives.map((_o, i) => { const a = weight[s][i] ** 2; const b = weight[foe][i] ** 2; return a / (a + b + 0.8); });
+    let miss = 1;
+    for (const b of units[foe]) { const l = lost[foe].get(b) ?? 0; if (l > 0.3) miss *= 1 - chanceToLose({ mean: l * b.wounds, variance: b.wounds * l + 1 }, b.wounds); }
+    const kill = 1 - miss;
+    const points = seatPoints(w, s, hold, now, kill, weights);
+    const living = units[s].reduce((a, b) => a + worth(b) * (1 - lossOf(b) * 0.9) * (b.where === 'reserves' && w.round >= 3 ? 0.6 : 1), 0);
+    const time = (LAST - w.round + (w.turn === s ? 1 : 0.6)) / LAST;
+    return { hold, kill, points, living, total: w.vp[s] + points + (living / 100) * weights.material * (0.12 + 0.88 * time) + w.cp[s] * weights.command * Math.min(1, time * 2) };
+  };
+  return { sides: { 1: view(1), 2: view(2) }, now, lossOf };
+}
+
+export function createJudge(weights: Weights = WEIGHTS): Judge {
   return {
     name: 'hand-written',
     winChance(w, me, extra = 0) {
+      const { sides } = assess(w, weights);
+      const margin = sides[me].total - sides[other(me)].total + spread(side(w, me), w) * 0.02;
       const left = Math.max(0, LAST - w.round) + 0.5;
-      return 1 / (1 + Math.exp(-(margin(w, me) + extra) / (weights.sharp + 2.4 * Math.sqrt(left * 4))));
+      return 1 / (1 + Math.exp(-(margin + extra) / (weights.sharp + 2.4 * Math.sqrt(left * 4))));
     },
   };
 }

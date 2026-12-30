@@ -128,3 +128,13 @@ export class Table {
     return pointToPolygon(p, this.zones[other(seat)]);
   }
 }
+
+const tables = new WeakMap<object, Table>();
+/** The table of a game; the same one, with all it has worked out, for every copy that shares the game's terrain. */
+export function tableOf(board: Dict): Table {
+  const key = board.terrain_features as object | undefined;
+  if (key === undefined || key === null) return new Table(board);
+  let t = tables.get(key);
+  if (!t) tables.set(key, (t = new Table(board)));
+  return t;
+}
