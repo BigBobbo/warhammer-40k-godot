@@ -1828,6 +1828,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `oneGroup(board)` (`engine/rules/coherency.ts`) every coherency check also needs one group, and the End of Turn step reads the Attached unit as one unit. Offenders: the models outside the largest group. A leader that follows its unit (nobody placed it) now looks for a spot in coherency. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/coherency-one-group.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
 
+#### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
+- **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
+- **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
+- **Fix (web)**: `freeLeaders` in `engine/phases/scoring/turn-end.ts`, behind `!godotDefect(ctx,'LEADER-LEFT-BEHIND')`, called by both removals. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/leader-left-behind.test.ts` (both profiles). Found by a new AI match that could not end. **Risk**: L.
+
 #### TERRAIN-FLAT-COST — crossing terrain on the ground costs vehicles and monsters extra inches
 - **Rule**: 11e 13.06 Terrain and Movement: exposed and light terrain features are moved through freely; a dense feature a model cannot cross must be gone round (or climbed). 13.06.01 adds only the distance moved vertically. There is no "difficult ground".
 - **Class**: `rules bug`. Godot `TerrainManager.calculate_movement_terrain_penalty` / `calculate_charge_terrain_penalty` add +2" per difficult-ground piece touched, and `MovementPhase` adds the piece's height (up to 6") when the move ends inside its outline, although the model stands on the ground floor. A vehicle needed up to 8" more to reach an objective in a terrain area.

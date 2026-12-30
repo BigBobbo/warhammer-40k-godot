@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.247.0",
+      "date": "2026-12-30",
+      "summary": "Web game: the new AI is much stronger, and Sisters of Silence no longer use ka'tahs",
+      "changes": [
+        "The new AI learned from practice games which kinds of choice win points. With the two default armies it wins about 3 in 4 test games against its version without these lessons.",
+        "New choice for an AI player: \"New AI, thinks ahead (slower)\". It plays its turn out in its head before it moves or charges.",
+        "Prosecutors, Witchseekers, Vigilators, Knight-Centuras, Aleya, the Anathema Psykana Rhino and the Custodes grav-tanks, gunships and Land Raider no longer have Martial Ka'tah: their datasheets do not list it. This applies to games you start from now on.",
+        "The new AI sets passengers up within 3\" of their transport, as the rules ask.",
+        "A leader whose last bodyguard is removed for coherency at the end of a turn now becomes a unit of its own. Before, it could do nothing for the rest of the game.",
+        "The new AI no longer gets stuck on its saves while the other player has a stratagem to answer."
+      ]
+    },
+    {
       "version": "1.246.0",
       "date": "2026-12-30",
       "summary": "Web game: the new AI has learned to judge a battle, and plays better",
