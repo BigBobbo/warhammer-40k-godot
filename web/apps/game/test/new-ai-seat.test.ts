@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyChanges } from '@w40k/engine/core';
-import { rulesProfileChange } from '@w40k/engine/engine';
+import { newGameChanges } from '@w40k/engine/engine';
 import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { SeedSource } from '@w40k/engine/rng';
@@ -24,7 +24,7 @@ function table(): Room {
     armies: { 1: { name: 'custodes_moritoi', text: armyText('custodes_moritoi') }, 2: { name: 'multiple_orkasms', text: armyText('multiple_orkasms') } },
     dispositions: { 1: 'take_and_hold', 2: 'purge_the_foe' }, terrain: 'ec14_take_and_hold_vs_purge_the_foe_a', deployment: 'hammer_anvil', seed: 5, gameId: 'new-ai', createdAt: 0,
   });
-  applyChanges(state as never, rulesProfileChange() as never);
+  applyChanges(state as never, newGameChanges(state) as never);
   const ctx = createEngineContext(data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: 5n, counter: 0 }), seats: { isAi: () => false, networked: false } });
   const room = Room.create({ room: 'new-ai', ctx, state: state as State, tokens: { '1': 'a', '2': 'b' }, localEffect, rngSeeds: 'none', shareRng: true });
   return room;
