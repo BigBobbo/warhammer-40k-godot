@@ -2,8 +2,16 @@
 // A new version is swapped in here once it has beaten this one; the old weights stay beside it to switch back to.
 import weights from '../weights/judge-2.json' with { type: 'json' };
 import type { BrainOptions } from './brain.ts';
+import type { EngineData } from '@w40k/engine/engine';
+import { createThinker, worthALook } from './think.ts';
 import { createLearnedJudge } from './judge/learned.ts';
 import type { JudgeWeights } from './judge/learned.ts';
 
-/** The parts of the best version, for createBrain. */
-export const bestParts = (): Pick<BrainOptions, 'judge'> => ({ judge: createLearnedJudge(weights as unknown as JudgeWeights) });
+/** The parts of the best version, for createBrain. With `ahead` it plays its turn out in its head before it moves or charges:
+ * the best 4 steps, 6 dice outcomes each. That is stronger and slower. */
+export function bestParts(ahead?: { data: EngineData; seed: number }): Pick<BrainOptions, 'judge' | 'think'> {
+  const judge = createLearnedJudge(weights as unknown as JudgeWeights);
+  if (!ahead) return { judge };
+  const look = createThinker({ data: ahead.data, judge, dice: 6, halve: true, sure: 1, seed: ahead.seed });
+  return { judge, think: { steps: 4, within: 0.05, choose: (c) => (worthALook(c) ? look(c) : 0) } };
+}

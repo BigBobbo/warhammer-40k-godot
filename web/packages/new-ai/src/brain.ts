@@ -60,19 +60,23 @@ export interface BrainOptions {
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
+  /** What the movement expert has learned: win chance to add to a kind of move (leanings.ts). */
+  readonly lean?: (label: string) => number;
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
   readonly noise?: number;
-  /** Told about every option the brain turned down because the rules refused it. */
   /**
    * Plays inside another AI's head (imagine.ts): the game it is given is a private copy already, and a refused step does
    * no harm there. It skips its own copy and the rehearsal.
    */
   readonly inHead?: boolean;
+  /** Told about every option the brain turned down because the rules refused it. */
   readonly onRefused?: (option: Option, error: string) => void;
 }
 
 /** How many rough ideas may be worked out exactly before settling. */
 const TRIES = 14;
+/** Where the leanings were learned: this many steps, this close to the best. */
+const LEAN = { steps: 6, within: 0.12 };
 
 const PHASE_EXPERT: Readonly<Record<number, keyof ExpertTeam>> = {
   [Phase.COMMAND]: 'command', [Phase.SCORING]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight',
@@ -142,18 +146,21 @@ export class Brain {
   /** The best option that works out exactly and that the rules accept. */
   private pick(options: readonly Option[], avoid: ReadonlySet<string>, question: Decision | null): Step | null {
     const think = this.o.think;
+    const lean = question === null && Number(this.rules!.state.meta.phase) === Phase.MOVEMENT ? this.o.lean : undefined;
     const ranked = options.map((o) => { const whim = this.whim(); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
+    // the leanings were learned from the best few steps of a position (scripts/looks.ts), so that is where they count
+    const [few, close] = lean ? [LEAN.steps, Math.max(LEAN.within, think?.within ?? 0)] : [think?.steps ?? 0, think?.within ?? 0];
     const found: Step[] = [];
     let top = -Infinity;
     let tries = 0;
     for (const { o, v, whim } of ranked) {
-      const more = think !== undefined && found.length < think.steps * 2 && v > top - think.within;
+      const more = found.length < few * 2 && v > top - close;
       if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
-      if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
+      if (!exact || exact.actions.length === 0 || (avoid.size > 0 && exact.actions.some((a) => avoid.has(JSON.stringify(a))))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
-      if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
+      if (found.length > 0 && worth <= top && !(more && worth > top - close)) continue;
       const run = this.o.inHead ? { ok: true, played: exact.actions.length } as Rehearsal : this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }
       found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false, outcomes: exact.outcomes });
@@ -161,8 +168,11 @@ export class Brain {
     }
     if (found.length === 0) return null;
     found.sort((a, b) => b.chance - a.chance);
-    if (!think || found.length === 1) return found[0]!;
-    const steps = apart(found.filter((s) => s.chance > top - think.within)).slice(0, think.steps);
+    if (few === 0 || found.length === 1) return found[0]!;
+    let steps = apart(found.filter((s) => s.chance > top - close)).slice(0, few);
+    if (lean) steps = steps.map((s) => ({ ...s, chance: s.chance + lean(s.label) })).sort((a, b) => b.chance - a.chance);
+    if (!think) return steps[0]!;
+    if (lean) steps = steps.filter((s) => s.chance > steps[0]!.chance - think.within).slice(0, think.steps);
     if (steps.length === 1) return steps[0]!;
     return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps, units: [...new Set(ranked.map((r) => r.o.unit).filter((u): u is string => u !== undefined))] })] ?? steps[0]!;
   }

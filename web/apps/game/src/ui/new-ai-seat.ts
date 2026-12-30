@@ -18,6 +18,8 @@ export interface NewAiSeatOptions {
   /** The room's state is already a game in progress. */
   started?: boolean;
   settings?: Partial<EngineSettings>;
+  /** Plays its turn out in its head before it moves or charges. */
+  thinkAhead?: boolean;
   /** Seats the current AI plays. */
   currentAiSeats?: readonly number[];
   onStatus?: (s: AiSeatStatus) => void;
@@ -50,7 +52,7 @@ export class NewAiPlayer {
 
   constructor(o: NewAiSeatOptions) {
     this.o = o;
-    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings, gameAi: (p) => (o.currentAiSeats ?? []).includes(p), ...bestParts() }), (s) => this.say(s));
+    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings, gameAi: (p) => (o.currentAiSeats ?? []).includes(p), ...bestParts(o.thinkAhead ? { data: o.data, seed: o.seed } : undefined) }), (s) => this.say(s));
   }
 
   get status(): AiSeatStatus { return { ...this.now_ }; }
