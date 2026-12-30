@@ -10,8 +10,8 @@
 //   +inside:<judge>         plays inside the imagined turn (default hand, the fastest)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
-import { createJudge, createThinker } from '../src/index.ts';
-import type { BrainOptions, Choice, Judge, Seat } from '../src/index.ts';
+import { createJudge, createThinker, worthALook } from '../src/index.ts';
+import type { BrainOptions, Judge, Seat } from '../src/index.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { quickMovement } from '../src/experts/movement.ts';
 import type { ArmyId } from '../test/support/game.ts';
@@ -24,13 +24,6 @@ function judgeOf(name: string): Judge {
   let j = judges.get(name);
   if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
   return j;
-}
-
-/** Moving and charging: there the options really differ. When shooting or fighting the best few come to the same (measured with 6 dice outcomes each).
- * Nothing before the battle or in the Command phase, and no questions in the Movement phase (re-rolls and the like: many equal answers). */
-export function worthALook(c: Choice, phases: readonly number[] = [7, 9]): boolean {
-  const p = Number(c.state.meta.phase);
-  return phases.includes(p) && !(p === 7 && c.question !== null);
 }
 
 /** What a version is made of. */

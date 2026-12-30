@@ -10,7 +10,7 @@ export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';
 export { imagineTurn } from './imagine.ts';
 export type { Imagined, ImagineOptions } from './imagine.ts';
-export { createThinker } from './think.ts';
+export { createThinker, worthALook } from './think.ts';
 export type { ThinkOptions } from './think.ts';
 export { bestParts } from './best.ts';
 export { createLearnedJudge } from './judge/learned.ts';
