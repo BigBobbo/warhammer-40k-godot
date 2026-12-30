@@ -65,6 +65,8 @@ export interface BrainOptions {
   readonly wide?: { readonly expert: keyof ExpertTeam; readonly times: number };
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
+  /** Reads the danger after the enemy's next move from the danger map (facts/danger.ts) instead of guessing it. */
+  readonly danger?: boolean;
   /** What the experts have learned by playing: which kinds of option are better or worse than they seem (leanings.ts). */
   readonly lean?: Lean;
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
@@ -120,7 +122,7 @@ export class Brain {
     this.rules ??= new Rules(this.o.data, state, this.o.settings, this.o.gameAi);
     this.rules.state = state;
     this.table ??= tableOf(state.board as Dict);
-    this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);
+    this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined, this.o.danger ?? false);
     if (this.o.lean && this.army === '') { const c = custodesSeat(this.world); if (c !== 0) this.army = c === this.seat ? 'custodes' : 'orks'; }
     const offers = this.offers();
     const who = PHASE_EXPERT[this.world.phase] ?? 'setup';

@@ -2,6 +2,7 @@
 // deal now or next turn. Built on the calculator (attack.ts); shared by the experts and the judge.
 import { addDamage, damageOf, NO_DAMAGE } from './attack.ts';
 import type { Conditions, Damage, Weapon } from './attack.ts';
+import { closestShot, SAFE } from './danger.ts';
 import { twoD6 } from './dice.ts';
 import { gap, PX } from './geometry.ts';
 import { asTarget, centre, has, isAircraft, isBig } from './world.ts';
@@ -126,10 +127,18 @@ const hiddenCache = new WeakMap<Body, boolean>();
 export function hidden(d: Body, table: Table): boolean {
   let h = hiddenCache.get(d);
   if (h === undefined) {
-    h = (has(d, 'INFANTRY') || has(d, 'BEASTS') || has(d, 'SWARM')) && d.models.every((m) => table.inDense(m.base));
+    h = !d.revealed && (has(d, 'INFANTRY') || has(d, 'BEASTS') || has(d, 'SWARM')) && d.models.every((m) => table.inDense(m.base));
     hiddenCache.set(d, h);
   }
   return h;
+}
+
+const coverCache = new WeakMap<object, boolean>();
+/** Standing in a dense terrain area, whoever it is (13.08, roughly). */
+function covered(d: Body, table: Table): boolean {
+  let c = coverCache.get(d.spot);
+  if (c === undefined) coverCache.set(d.spot, (c = d.models.every((m) => table.inDense(m.base))));
+  return c;
 }
 
 /** Whether any of a few models of `a` sees the unit `d` (a quick test on the middle and the two end models). */
@@ -145,6 +154,27 @@ const NOTHING: Strike = { shoot: NO_DAMAGE, melee: NO_DAMAGE, reach: 0 };
 const strikes = new WeakMap<Body, WeakMap<Body, Strike>>();
 const scale = (d: Damage, k: number): Damage => (k === 1 ? d : { mean: d.mean * k, variance: d.variance * k + d.mean * d.mean * k * (1 - k) });
 
+/** What the guns of `a` do to `d` from the best place `a` can move to (danger.ts). */
+function afterMove(a: Body, d: Body, table: Table): Damage {
+  const inches = closestShot(a, d, table);
+  if (inches === SAFE) return NO_DAMAGE;
+  const isHidden = hidden(d, table);
+  if (isHidden && inches > 15) return NO_DAMAGE;
+  // other units may be standing in the best place, or the unit may be wanted elsewhere: hence 0.9
+  return scale(volley(a, d, inches, isHidden || covered(d, table)), 0.9);
+}
+
+/** The guess used before the danger map: whoever is out of sight now still gets about half of it. */
+function guessed(a: Body, d: Body, table: Table, g: number, near: number): Damage {
+  const seen = sees(a, d, table);
+  const isHidden = hidden(d, table);
+  const cover = isHidden || !seen;
+  const from = (inches: number, sight: number): Damage => scale(volley(a, d, inches, cover), isHidden && inches > 15 ? 0 : sight);
+  const still = from(g, seen ? 1 : 0);
+  const moved = from(near, seen ? 0.9 : near < 12 ? 0.55 : 0.4);
+  return still.mean >= moved.mean ? still : moved;
+}
+
 /** What `a` is expected to do to `d` in a whole turn of its own: move, shoot, charge, fight. */
 export function nextTurn(a: Body, d: Body, table: Table): Strike {
   if (a.where !== 'table' || d.where !== 'table') return NOTHING;
@@ -155,13 +185,7 @@ export function nextTurn(a: Body, d: Body, table: Table): Strike {
   const g = bodyGap(a, d) / PX;
   const move = isAircraft(a) ? 20 : a.stats.move;
   const near = Math.max(0, g - move);
-  const seen = sees(a, d, table);
-  const isHidden = hidden(d, table);
-  const cover = isHidden || !seen;
-  const from = (inches: number, sight: number): Damage => scale(volley(a, d, inches, cover), isHidden && inches > 15 ? 0 : sight);
-  const still = from(g, seen ? 1 : 0);
-  const moved = from(near, seen ? 0.9 : near < 12 ? 0.55 : 0.4);
-  const shoot = still.mean >= moved.mean ? still : moved;
+  const shoot = a.exact ? afterMove(a, d, table) : guessed(a, d, table, g, near);
   let reach = 0;
   if (!isAircraft(a) && !isAircraft(d) && a.stats.melee.length > 0) {
     const need = g <= 2 ? 0 : near - 1;

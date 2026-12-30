@@ -143,7 +143,7 @@ function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean,
 function fire(look: Look, b: Body, plan: readonly Aim[]): Option {
   const dealt = new Map<Body, Damage>();
   for (const a of plan) dealt.set(a.target, addDamage(dealt.get(a.target) ?? NO_DAMAGE, a.damage));
-  const shot: Body = { ...b, flags: { ...b.flags, has_shot: true } };
+  const shot: Body = { ...b, flags: { ...b.flags, has_shot: true }, revealed: b.exact }; // 13.09: whoever shoots is not hidden in the next turn
   // the biggest target decides the split outcomes, the others are taken as expected
   const hits = [...dealt].sort((x, y) => y[1].mean / y[0].wounds - x[1].mean / x[0].wounds);
   let outcomes = [{ p: 1, world: look.world }];
