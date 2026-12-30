@@ -37,6 +37,8 @@ export interface Look {
   readonly place: PlacementTool;
   /** What the engine offers this seat now. */
   readonly offers: readonly Dict[];
+  /** How many times its usual number of ideas the expert should come up with (1: as in the game people play). */
+  readonly wide: number;
   /** The AI's own dice, for choices that should not be predictable (assumption A2). */
   readonly random: () => number;
 }
