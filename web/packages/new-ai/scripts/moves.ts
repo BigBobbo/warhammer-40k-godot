@@ -2,13 +2,11 @@
 // decisions takes one unit, several of its moves (the best at first sight, guides, others from the grid, random legal
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the position, each move, and what every play-out came to.
-//   node scripts/moves.ts <out folder> <first seed> <games> [--again=<folder>] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--stop=<file>]
 // `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
-// `--again`: plays the same games again (same seeds and settings) to describe the same moves anew, after a change in how a move
-// is described; what the play-outs came to is taken from the files in that folder. Stops if a move is not the same as then.
 // One file per game: header length, header, then the numbers (x1000, 16 bits), row by row.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { createBlend, createBrain, createJudge, createLeaning, createLearnedJudge, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
 import type { ExpertTeam, Look, Option, Seat } from '../src/index.ts';
 import { arriveIdeas, begin, disembarkIdeas, movementExpert, moveIdeas, quickMovement, worth } from '../src/experts/movement.ts';
@@ -34,18 +32,6 @@ const danger = process.argv.includes('--danger');
 const share = Number(opt('share', '0.2'));
 const [nFirst = 3, nGuide = 2, nGrid = 2, nRandom = 2] = opt('mix', '3,2,2,2').split(',').map(Number);
 const nDice = Number(opt('dice', '2'));
-const again = opt('again');
-/** The decisions of a game played before, and the places the moves went to (see `toX`, `toY`). */
-function recall(seed: number): { decisions: Decision[]; row: (i: number, name: string) => number } | null {
-  const f = `${again}/m${String(seed).padStart(7, '0')}.moves.gz`;
-  if (!existsSync(f)) return null;
-  const raw = gunzipSync(readFileSync(f));
-  const n = raw.readUInt32LE(0);
-  const h = JSON.parse(raw.subarray(4, 4 + n).toString()) as Dict;
-  const starts = [0];
-  for (const c of h.lengths as string) starts.push(starts.at(-1)! + (c === '0' ? h.position.length : h.move.length));
-  return { decisions: h.decisions, row: (i, name) => raw.readInt16LE(4 + n + 2 * (starts[i]! + (h.move as string[]).indexOf(name))) / 1000 };
-}
 const turns = Number(opt('turns', '2'));
 const read = (f: string): never => JSON.parse(readFileSync(new URL(`../weights/${f}`, import.meta.url), 'utf8')) as never;
 const judge = createBlend([[createJudge(), 0.5], [createLearnedJudge(read('judge-3.json')), 0.5]]);
@@ -59,8 +45,6 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   if (opt('stop') && existsSync(opt('stop'))) break;
   const file = `${out}/m${String(seed).padStart(7, '0')}.moves.gz`;
   if (existsSync(file)) continue;
-  const old = again ? recall(seed) : null;
-  if (again && !old) continue;
   const t0 = performance.now();
   const { setup, noise } = settingOf(seed);
   const room = newRoom(setup, true);
@@ -165,14 +149,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
       const seenBy = redact(end as never, seat);
       return judge.winChance(readWorld(new Rules(data, seenBy).ctx, seenBy, tableOf((seenBy as Dict).board as Dict), undefined, danger), seat);
     };
-    const then = old?.decisions[decisions.length];
-    if (old) {
-      const [x, y] = [moveNames().indexOf('toX'), moveNames().indexOf('toY')];
-      const same = then && then.unit === b.id && then.tried.length === chosen.length && chosen.every((c, i) => Math.abs(old.row(then.moves + i, 'toX') - c.rough[x]!) < 0.002 && Math.abs(old.row(then.moves + i, 'toY') - c.rough[y]!) < 0.002);
-      if (!same) throw new Error(`game ${seed}, decision ${decisions.length}: not the same as before`);
-    }
-    const tried = chosen.map((c, i): Tried => {
-      if (then) return then.tried[i]!;
+    const tried = chosen.map((c): Tried => {
       const v: number[][] = [];
       for (let d = 0; d < nDice; d++) {
         const ends: number[] = [];
