@@ -19,6 +19,8 @@ export interface Option {
   /** The expert that suggests it. */
   readonly by: string;
   readonly label: string;
+  /** The unit it is about, where that matters for the order of things. */
+  readonly unit?: string;
   /** The engine actions that carry it out, in order. A rough option (with `finish`) may leave them empty. */
   readonly actions: readonly Dict[];
   readonly outcomes: readonly Outcome[];

@@ -28,3 +28,16 @@ test('an imagined turn is the real rules, with nothing copied for other players'
   assert.notEqual(alone, run(2), 'other dice, another turn');
   assert.equal(JSON.stringify(from), before);
 });
+
+test('two turns: the enemy\'s reply is played as well', () => {
+  const g = newRoom({ board: 'B', first: 'custodes', seed: 6 }, true);
+  g.start();
+  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: g.ctx.data as never, seat, seed: seat })), host: roomHost(g, seat) }));
+  while (Number(g.state.meta.phase) !== Phase.CHARGE) assert.ok(seats.some((s) => s.ai.act(s.host)));
+  const me = Number(g.state.meta.active_player);
+  const from = redact(g.state, 1);
+  const run = (turns: number) => imagineTurn(from, { data: g.ctx.data as never, dice: 3, turns, questions: g.openDecisions() });
+  const [one, two] = [run(1), run(2)];
+  assert.ok(one.ended && two.ended && two.actions > one.actions);
+  assert.deepEqual([one.state.meta.battle_round, one.state.meta.active_player, two.state.meta.battle_round, two.state.meta.active_player], [1, 3 - me, 2, me], 'whoever won the roll-off for the first turn');
+});

@@ -25,6 +25,8 @@ export interface ImagineOptions {
   readonly first?: { readonly seat: Seat; readonly step: Step };
   /** Watches, or times, what goes between a seat and the game. */
   readonly host?: (host: Host, seat: Seat) => Host;
+  /** How many turns to play: 1 to the end of this one (the default), 2 with the enemy's reply. */
+  readonly turns?: number;
   readonly limit?: number;
   /** A room that also makes the checksums and change lists other players need: slower, the same game (tests, measurements). */
   readonly followed?: boolean;
@@ -37,7 +39,7 @@ export interface Imagined {
   readonly actions: number;
 }
 
-/** Plays `from` (what the AI may know: see redact) to the end of the turn it is in. `from` itself is not changed. */
+/** Plays `from` (what the AI may know: see redact) to the end of the turn it is in, or of a later one. `from` itself is not changed. */
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const state = copyState(from as Dict) as State;
   const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(o.dice), counter: 0 }), seats: { isAi: () => false, networked: false } });
@@ -50,15 +52,19 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
       send: (a) => room.submit(seat, a),
       answer: (q, a) => room.decide(seat, q.id, a),
     };
-    const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, ...o.brain?.(seat) });
+    const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, inHead: true, ...o.brain?.(seat) });
     let given = o.first?.seat === seat ? o.first.step : null;
     if (given) { const next = brain.next.bind(brain); brain.next = (...a) => { const s = given; given = null; return s ?? next(...a); }; }
     return { ai: new NewAiSeat(brain), host: o.host?.(host, seat) ?? host };
   });
   const turn = (): string => `${room.state.meta.battle_round}-${room.state.meta.active_player}`;
-  const first = turn();
-  const over = (): boolean => turn() !== first || Boolean(room.state.meta.game_ended);
+  let last = turn();
+  let left = o.turns ?? 1;
+  const over = (): boolean => {
+    if (turn() !== last) { last = turn(); left--; }
+    return left <= 0 || Boolean(room.state.meta.game_ended);
+  };
   let actions = 0;
-  while (!over() && actions < (o.limit ?? 800) && seats.some((s) => s.ai.act(s.host))) actions++;
+  while (!over() && actions < (o.limit ?? 800 * (o.turns ?? 1)) && seats.some((s) => s.ai.act(s.host))) actions++;
   return { state: room.state, ended: over(), actions };
 }
