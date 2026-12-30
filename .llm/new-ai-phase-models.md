@@ -104,7 +104,7 @@ measured. Nothing is changed yet: what to do about it is with the user.
 ## Step 2: movement (2026-12-30, in progress)
 
 **Danger map** (`facts/danger.ts`). Agrees with the engine's line of sight, over up to 90 places per enemy, in 86.7% of pairs (the fixed guess: 67%).
-It catches 95% of the real danger; its mistakes are mostly false alarms, half of them other units standing in the way. As input of the movement model it takes about 0.5% of
+It misses 43 of 785 pairs with real danger (5%); most of its mistakes are false alarms, most often about vehicles. It does not look at other units standing in the way. As input of the movement model it takes about 0.5% of
 a game's time, about 2% when it replaces the fixed guess everywhere.
 
 **Its own match, in place of the fixed guess** (`+danger`): 704 games, 49.2% wins (46.7 to 51.8), -0.7 points a game (-2.0 to +0.5). No gain, so it is
