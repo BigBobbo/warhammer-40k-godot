@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. Step 6: thinking ahead is proven (a small gain) and in the game as a slower choice; enemy replies are not proven and stay off. Step 7: training the experts is proven (75% wins) and in the game; the first trap finder did not beat it.
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. Step 6: thinking ahead is proven (a small gain) and in the game as a slower choice; enemy replies are not proven and stay off. Step 7 is **not** done: no expert has a trained model yet. A small table of learned nudges on the hand-written experts is proven (75% wins) and in the game; the first trap finder did not beat it. See "Where this differs from the design".
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
@@ -115,6 +115,13 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **Thinking ahead is a small, proven gain** (step 6): 53.3% of 624 games (50.6 to 55.9) and +2.9 points a game (1.7 to 4.1) against the version without it, on the corrected rules. Every game ended. It takes about ten times as long, so it stays a menu choice of its own.
 - **Enemy replies are not proven, and slow**: about 18 minutes a game, against 5 for thinking ahead alone (one core). No clear gain in two matches. The code stays, switched off (D41).
 - **The first trap finder found no simple weakness.** One army played the version players get, unchanged; the other tried every kind of option a little more or a little less often, over 2,283 games (`scripts/tune.ts --hunt`). Both opponents made from what won lost their match. Likely cause: those games mostly show how bad the wrong direction is (ending the shooting early costs 7 points), not that going further the right way helps. A stronger trap finder needs a judge of its own, trained against a fixed opponent.
+
+## Where this differs from the design
+
+- **The experts are not trained.** Section 7 says each expert learns to suggest what harder thinking chose. That was only tried in two small forms (teaching the judge, and a small table for movement), without a gain. The preferences (leanings-1) came from random nudges instead: 264 numbers over the six experts and both armies, the same in every position. This was a change of method and should have been listed as a decision. Still to do: a trained model for each phase, matched one at a time.
+- **The preferences also choose moves.** Section 7 says only the chance of winning does. They are added to the judge's score.
+- **Thinner options than agreed:** movement plans one unit at a time, not about 20 sets of moves for the army; deployment is not tested against enemy layouts, or for going first and second; the fight expert estimates the enemy's answer and does not work through it.
+- **Never run:** the test that finds the weak section (section 8).
 
 ## Decisions to review
 
