@@ -38,6 +38,7 @@ export const movementExpert: Expert = {
       seen.add(`${a.type}|${id}`);
       // the game lists some units that cannot move after all (just arrived, say)
       if (String(a.type).startsWith('BEGIN_') && look.rules.refusal(begin(look, a.type, id)) !== null) continue;
+      const before = out.length;
       switch (a.type) {
         case 'BEGIN_NORMAL_MOVE': out.push(...moves(look, prices, foes, b, 'NORMAL', b.stats.move, begin(look, a.type, id))); break;
         case 'BEGIN_ADVANCE': out.push(...advance(look, prices, foes, b)); break;
@@ -46,6 +47,7 @@ export const movementExpert: Expert = {
         case 'DISEMBARK_UNIT': out.push(...disembark(look, prices, foes, b)); break;
         default: break;
       }
+      for (let i = before; i < out.length; i++) out[i] = { ...out[i]!, unit: id };
     }
     return out;
   },
@@ -54,6 +56,46 @@ export const movementExpert: Expert = {
     return windowOptions(look, d, NAME);
   },
 };
+
+/**
+ * The same expert in a hurry, for the players inside the AI's head (think.ts): it settles the order of the units once,
+ * then plans only the unit whose go it is instead of every unit before every move. `order`: units first in line.
+ */
+export function quickMovement(order?: readonly string[]): Expert {
+  let line = order && [...order];
+  let turn = '';
+  const unit = (a: Dict): string => String(a.actor_unit_id ?? a.unit_id ?? '');
+  return {
+    ...movementExpert,
+    name: `${NAME} (quick)`,
+    suggest(look) {
+      const now = `${look.world.round}-${look.world.turn}`;
+      if (turn !== '' && turn !== now) line = undefined;
+      turn = now;
+      if (!line) {
+        const all = movementExpert.suggest(look);
+        const top = new Map<string, number>();
+        for (const o of all) if (o.unit) top.set(o.unit, Math.max(top.get(o.unit) ?? -1, value(look, o)));
+        line = [...top].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+        return all;
+      }
+      const end = look.offers.filter((a) => a.type === 'END_MOVEMENT');
+      const ids = new Set(look.offers.map(unit).filter((id) => id !== ''));
+      // units that were not in line (just out of a transport, say) go last
+      for (const id of [...line.filter((x) => ids.has(x)), ...[...ids].filter((x) => !line!.includes(x))]) {
+        const some = movementExpert.suggest({ ...look, offers: look.offers.filter((a) => unit(a) === id) });
+        if (some.length > 0) return [...some, ...movementExpert.suggest({ ...look, offers: end })];
+      }
+      return movementExpert.suggest({ ...look, offers: end });
+    },
+  };
+}
+
+function value(look: Look, o: Option): number {
+  let s = 0;
+  for (const x of o.outcomes) s += x.p * (look.judge.winChance(x.world, look.seat) + (x.bonus ?? 0));
+  return s;
+}
 
 const begin = (look: Look, type: string, id: string, payload: Dict = {}): Dict => ({ type, actor_unit_id: id, payload, player: look.seat });
 

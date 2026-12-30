@@ -4,12 +4,14 @@
 // A version: hand | learned:<weights.json>, then optional settings:
 //   +think:<steps>x<dice>   takes a longer look at its best few steps (src/think.ts)
 //   +within:<win chance>    only at steps this close to the best (default 0.05)
+//   +quick:1                moves in a hurry (quickMovement)
 //   +reply:1                plays the enemy's next turn too
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
 import { createJudge, createThinker } from '../src/index.ts';
 import type { BrainOptions, Judge, Seat } from '../src/index.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
+import { quickMovement } from '../src/experts/movement.ts';
 import type { ArmyId } from '../test/support/game.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
@@ -28,7 +30,7 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   const opt = new Map(more.map((m) => { const i = m.indexOf(':'); return [m.slice(0, i), m.slice(i + 1)] as const; }));
   const judge = judgeOf(name);
   const think = opt.get('think')?.split('x').map(Number);
-  if (!think) return { judge };
+  if (!think) return { judge, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
   const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge } });
   return { judge, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (phases && !phases.includes(Number(c.state.meta.phase)) ? 0 : look(c)) } };

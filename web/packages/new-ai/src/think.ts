@@ -2,6 +2,7 @@
 // best few steps, with the same dice for every one, and lets the judge say who is winning at the end of it.
 import type { EngineData } from '@w40k/engine/engine';
 import type { BrainOptions, Thinker } from './brain.ts';
+import { quickMovement } from './experts/movement.ts';
 import { readWorld } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
 import { imagineTurn } from './imagine.ts';
@@ -31,11 +32,11 @@ export interface ThinkOptions {
 export function createThinker(o: ThinkOptions): Thinker {
   const judge = o.judge ?? createJudge();
   let looks = 0;
-  return ({ seat, state, question, steps }) => {
+  return ({ seat, state, question, steps, units }) => {
     const base = ((o.seed ?? 1) * 7919 + ++looks * 101) % 1_000_000_007;
     const values = steps.map(() => [] as number[]);
     for (let d = 0; d < o.dice; d++) steps.forEach((step, i) => {
-      const end = imagineTurn(state, { data: o.data, dice: base + d, turns: o.turns ?? 1, questions: question ? [question] : [], first: { seat, step }, brain: () => o.inside ?? {} });
+      const end = imagineTurn(state, { data: o.data, dice: base + d, turns: o.turns ?? 1, questions: question ? [question] : [], first: { seat, step }, brain: (s) => ({ experts: { movement: quickMovement(s === seat && units.length > 0 ? units : undefined) }, ...o.inside }) });
       values[i]!.push(judgeOf(end.state));
     });
     // the first impression stands unless another step is clearly better with the same dice

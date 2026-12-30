@@ -37,6 +37,8 @@ export interface Choice {
   readonly state: State;
   readonly question: Decision | null;
   readonly steps: readonly Step[];
+  /** The units there is something to do with, the most pressing first. */
+  readonly units: readonly string[];
 }
 export type Thinker = (c: Choice) => number;
 
@@ -150,7 +152,7 @@ export class Brain {
     if (!think || found.length === 1) return found[0]!;
     const steps = apart(found.filter((s) => s.chance > top - think.within)).slice(0, think.steps);
     if (steps.length === 1) return steps[0]!;
-    return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps })] ?? steps[0]!;
+    return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps, units: [...new Set(ranked.map((r) => r.o.unit).filter((u): u is string => u !== undefined))] })] ?? steps[0]!;
   }
 
   /** The default answer, when no expert has one: decline, or move the phase along. */
