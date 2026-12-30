@@ -1,6 +1,8 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. No learning yet (that is step 4). Next is step 3, measuring its speed.
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed) and 4 (first learned judge) are under way.
+
+**Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
 **Results (2026-12-29)**
 - On the official boards: 18 referee-judged games (3 boards, both armies in both seats, 3 seeds), all to the end of round 5 with no refused actions. Before the boards changed: 42 more.
@@ -75,6 +77,11 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D25 | "Destroyed this turn" is this turn and not the battle round, and an Attached unit is destroyed once, with its last model (19.02) | It also changes Meatgrinder, Destroyer's Wrath, Unstoppable Force, Vanguard Operation and Reconnaissance Sweep. Whether the secondary missions count an Attached unit once was not checked |
 | D26 | The board shows a letter on every terrain area with an operation marker, and on booby-trapped areas | Without it a player could not tell the markers apart |
 | D27 | A room nobody follows (`RoomOptions.alone`) skips checksums, change lists and copies | They exist for online play and were about half of an imagined turn. Same rules, same game: `new-ai/test/imagine.test.ts` compares the two |
+| D28 | Training games are played on the machine at hand first. Rented computers only if the checkpoint fails for lack of games | The $50 is a limit, not a target |
+| D29 | The learned judge covers the two default armies only. Any other army gets the hand-written judge | Section 1: these two armies |
+| D30 | The learned judge reads about 300 worked-out numbers (points, objectives, threats, each unit's strength and place), not raw positions | Needs far fewer games. Can be replaced by a richer view later |
+| D31 | Training games: 40% by the book, 60% with small random changes of mind, sometimes for one side only | Otherwise the judge only ever sees one style of play |
+| D32 | A draw counts as half a win | Simplest reading |
 
 ### Simple for now
 
