@@ -127391,7 +127391,7 @@
   "id": "squigbuggy_oval_base",
   "file": "squigbuggy_oval_base.json",
   "fixture": null,
-  "totalSteps": 24,
+  "totalSteps": 25,
   "options": {
    "rng_seed": 42,
    "disable_ai": true,

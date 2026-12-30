@@ -16,6 +16,12 @@
   },
   {
    "act": "execute_script",
+   "multiline": true,
+   "comment": "fresh user:// shows the first-run tutorial prompt over the menu; press its 'Not now' if present",
+   "script": "var stack = [tree.root]\nwhile not stack.is_empty():\n\tvar n = stack.pop_back()\n\tif n is Button and n.text == \"Not now\" and n.is_visible_in_tree():\n\t\tn.pressed.emit()\n\t\treturn \"dismissed\"\n\tstack.append_array(n.get_children())\nreturn \"none\""
+  },
+  {
+   "act": "execute_script",
    "script": "ArmyListManager.get_available_armies().has(\"multiple_orkasms\")",
    "equals": true
   },
