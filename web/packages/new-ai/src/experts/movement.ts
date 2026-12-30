@@ -314,7 +314,8 @@ function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body): 
   const carrier = b.inside ? look.world.bodies.get(b.inside) : undefined;
   if (!carrier || !onTable(carrier)) return [];
   const drove = flag(carrier, 'moved') || flag(carrier, 'moved_this_phase');
-  const range = (drove || !engaged3(look, carrier) ? 3 : 6) * PX;
+  // wholly within 3". The 6" of a combat disembark is only for a unit that cannot be set up within 3", and costs hazard rolls and battle-shock: never chosen
+  const range = 3 * PX;
   const hull = carrier.models[0].base;
   const rules: SetupRules = { away: ENGAGED + 2, test: (m, at) => Math.max(0, bodyGap({ ...b, models: [{ ...m, base: { ...m.base, x: at.x, y: at.y, rot: at.rot } }] }, carrier)) + 2 * m.base.r <= range - 2 && dist(at, hull) > 0 };
   const spots = look.place.setupSpots(b, rules, 1.5);
@@ -349,4 +350,3 @@ function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body): 
   });
 }
 
-const engaged3 = (look: Look, c: Body): boolean => enemies(look).some((e) => bodyGap(e, c) <= 5 * PX);

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
-import { createBrain, createJudge, createThinker, NewAiSeat } from '../src/index.ts';
+import { createBrain, createJudge, createLeaning, createThinker, NewAiSeat } from '../src/index.ts';
 import type { Seat, Step } from '../src/index.ts';
 import { custodesSeat, featureNames, features, UNITS } from '../src/judge/features.ts';
 import { createLearnedJudge, readNet } from '../src/judge/learned.ts';
@@ -89,4 +89,13 @@ test('a recorded game can be played again, and gives the same pictures', () => {
   const end = replay(g, (r, i) => { const m = at.get(i); if (m) { const x = features(lookAt(r))!; assert.equal(Buffer.from(x.buffer).toString('base64'), m.x); same++; } });
   assert.ok(same > 60);
   assert.equal(Number((end.state.players as Dict)[String(g.custodes)].vp), g.vp[0]);
+});
+
+test('a leaning adds up the kind of move and the kind of move for the unit, within its limit', () => {
+  const lean = createLeaning({ looks: 1, games: 1, most: 0.05, add: { advance: -0.01, 'advance Gunwagon': -0.02, out: -0.04, 'Meganobz gets out': -0.03, end: 0.02, 'end movement': 0.01 } });
+  assert.ok(Math.abs(lean('advance Gunwagon Beta') + 0.03) < 1e-9);
+  assert.ok(Math.abs(lean('advance Gretchin') + 0.01) < 1e-9);
+  assert.equal(lean('Meganobz Alpha gets out'), -0.05);
+  assert.equal(lean('normal Gunwagon Alpha'), 0);
+  assert.ok(Math.abs(lean('end movement') - 0.03) < 1e-9);
 });

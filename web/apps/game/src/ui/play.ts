@@ -63,7 +63,7 @@ export interface GameConfig {
   origin?: string;
   /** vs AI: the seat the AI plays (default 2; 1 puts the human on P2, e.g. a what-if branch whose side to move is P2). */
   aiSeat?: 1 | 2;
-  /** Which AI plays an AI seat: 'new' = @w40k/new-ai, absent = the game's own. */
+  /** Which AI plays an AI seat: 'new' = @w40k/new-ai, 'new_deep' = the same thinking ahead, absent = the game's own. */
   aiKinds?: AiKinds;
   /** AI seats' plans (AIPlayer.set_player_plan per seat; watch mode). Stored with the game: a resume keeps them. */
   plans?: { [seat: number]: Dict };
@@ -274,7 +274,7 @@ export class PlayScreen {
     const aiSeed = this.cfg.aiSeed ?? this.cfg.seed + 1;
     for (const seat of aiSeats(this.cfg)) {
       const ai = new WorkerAiSeat({
-        ...(newAiSeats(this.cfg).includes(seat) ? { makeWorker: () => new Worker(new URL('./new-ai-worker.ts', import.meta.url), { type: 'module', name: `new-ai-seat-${seat}` }) } : {}),
+        ...(newAiSeats(this.cfg).includes(seat) ? { makeWorker: () => new Worker(new URL('./new-ai-worker.ts', import.meta.url), { type: 'module', name: `new-ai-seat-${seat}` }), thinkAhead: this.cfg.aiKinds?.[seat as 1 | 2] === 'new_deep' } : {}),
         roomId: this.roomId,
         seat,
         token: `local-${seat}`,
