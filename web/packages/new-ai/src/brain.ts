@@ -158,7 +158,7 @@ export class Brain {
       if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
-      if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
+      if (!exact || exact.actions.length === 0 || (avoid.size > 0 && exact.actions.some((a) => avoid.has(JSON.stringify(a))))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
       if (found.length > 0 && worth <= top && !(more && worth > top - close)) continue;
       const run = this.o.inHead ? { ok: true, played: exact.actions.length } as Rehearsal : this.rules!.rehearse(exact.actions);

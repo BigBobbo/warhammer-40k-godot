@@ -1,7 +1,7 @@
 // One version of the new AI against another. Every pairing is played twice on the same board with the same dice seed,
 // each version once with each army, so that neither the board nor the stronger army decides it.
 //   node scripts/match.ts <version> <version> <first seed> <pairs>
-// A version: hand | learned:<weights.json>, then optional settings:
+// A version: hand | learned:<weights.json> | blend:<share of the learned one>:<weights.json>, then optional settings:
 //   +think:<steps>x<dice>   takes a longer look at its best few steps (src/think.ts)
 //   +within:<win chance>    only at steps this close to the best (default 0.05)
 //   +quick:1                moves in a hurry (quickMovement)
@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { createJudge, createLeaning, createThinker, worthALook } from '../src/index.ts';
 import type { BrainOptions, Judge, Seat } from '../src/index.ts';
+import { createBlend } from '../src/judge/blend.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { quickMovement } from '../src/experts/movement.ts';
 import type { ArmyId } from '../test/support/game.ts';
@@ -23,6 +24,7 @@ import { createBrain, NewAiSeat } from '../src/index.ts';
 const judges = new Map<string, Judge>();
 function judgeOf(name: string): Judge {
   let j = judges.get(name);
+  if (!j && name.startsWith('blend:')) { const [, share, ...file] = name.split(':'); judges.set(name, (j = createBlend([[judgeOf(`learned:${file.join(':')}`), Number(share)], [judgeOf('hand'), 1 - Number(share)]]))); }
   if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
   return j;
 }
