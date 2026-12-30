@@ -52,7 +52,7 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
       send: (a) => room.submit(seat, a),
       answer: (q, a) => room.decide(seat, q.id, a),
     };
-    const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, ...o.brain?.(seat) });
+    const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, inHead: true, ...o.brain?.(seat) });
     let given = o.first?.seat === seat ? o.first.step : null;
     if (given) { const next = brain.next.bind(brain); brain.next = (...a) => { const s = given; given = null; return s ?? next(...a); }; }
     return { ai: new NewAiSeat(brain), host: o.host?.(host, seat) ?? host };
