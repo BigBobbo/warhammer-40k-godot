@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyChanges } from '../src/core/diff.ts';
-import { withGodotDefectsFixed } from '../src/engine/defects.ts';
+import { resetBaseDiffs } from '../src/engine/windows/state.ts';
+import { createEngineContext } from '../src/replay/context.ts';
+import { nodeEngineData } from '../src/replay/node-data.ts';
 import { enforceCoherencyHook } from '../src/phases/scoring/turn-end.ts';
 import { scoringPhase } from '../src/phases/scoring/scoring.ts';
 
@@ -21,7 +23,8 @@ function table(fixed: boolean, waiting: boolean): { ctx: any; state: any; tx: an
       LEADER: unit('LEADER', { attached_to: 'SQUAD', models: [model(200)] }),
     },
   };
-  const ctx = withGodotDefectsFixed({ settings: {}, logger: { info() {}, warn() {}, error() {}, debug() {} }, seats: { isAi: () => false }, codex: { has: () => false, first: () => null, each: () => {}, all: () => [] } } as any, 'COHERENCY-ONE-GROUP', ...(fixed ? (['LEADER-LEFT-BEHIND'] as const) : []));
+  applyChanges(state as never, resetBaseDiffs());
+  const ctx = createEngineContext(nodeEngineData(), { initialState: state as never });
   const tx = { apply: (_b: string, c: any) => applyChanges(state as never, c), emit() {} };
   return { ctx, state, tx };
 }
