@@ -531,8 +531,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   off other models, so it can end in a wall, off the table, too far away or next to an enemy it did not charge. Faithful
   profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays.
 - **MISSION-CARDS** (switch: `godotDefectOn(state,'MISSION-CARDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
-  Seven primary missions and Forward Position score differently from the published cards: four pay without the card's action,
-  one has no action at all, two misread a scoring line. Faithful profile = Godot's; fixed profile (new games) plays the cards.
+  Sixteen primary missions and Forward Position score differently from the published cards: ten pay without the card's action
+  or ask at the end of the turn, one has no action at all, the others misread a scoring line; "destroyed this turn" is the round. Faithful profile = Godot's; fixed profile (new games) plays the cards.
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.

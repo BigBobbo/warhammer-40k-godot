@@ -69,6 +69,12 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D19 | Taking Smoke and Mirrors markers off an objective with Surveil the Foe also ends its "decoyed" status, including for the end-of-battle line | The published FAQ says removing the marker removes the status |
 | D20 | "Started the turn within range of an objective" is noted at the start of the turn. Before, the engine looked at where a unit died | That is what the cards say. It also changes Secure Asset, Extract Relic, and Locate and Deny |
 | D21 | A unit loses its action if it moves, except to pile in or consolidate. The engine never checked this | Rule 16.01 |
+| D22 | Consecrate: the game works out which unit consecrates which objective, so that as many as possible count; the player picks the objectives. A unit left over can do it in a later turn | The card has each unit pick one. Asking unit by unit would be a longer dialog with the same result |
+| D23 | Sensor Sweep: the marker is chosen at the end of the turn, when the action completes. "Let the game choose" removes the one its player can best spare | The card says so. The AIs use the same choice |
+| D24 | Triangulate is not offered on an objective already triangulated | It could only waste the action |
+| D25 | "Destroyed this turn" is this turn and not the battle round, and an Attached unit is destroyed once, with its last model (19.02) | It also changes Meatgrinder, Destroyer's Wrath, Unstoppable Force, Vanguard Operation and Reconnaissance Sweep. Whether the secondary missions count an Attached unit once was not checked |
+| D26 | The board shows a letter on every terrain area with an operation marker, and on booby-trapped areas | Without it a player could not tell the markers apart |
+| D27 | A room nobody follows (`RoomOptions.alone`) skips checksums, change lists and copies | They exist for online play and were about half of an imagined turn. Same rules, same game: `new-ai/test/imagine.test.ts` compares the two |
 
 ### Simple for now
 
@@ -79,14 +85,14 @@ room / headless game → position (redacted) → expert → options → imagine 
 
 ### Mission cards against the published text
 
-Fixed for new web games, checked against the Warhammer Event Companion v1.4: Determined Acquisition, Secure Asset, Surveil the Foe, Purge and Secure, Sabotage, Vanguard Operation, Extract Intelligence (Gather Intel) and Forward Position.
+Fixed for new web games, checked against the Warhammer Event Companion v1.4: all 16 primary missions that differed, and Forward Position.
 
-Found while fixing those, still different and not changed:
+- First: Determined Acquisition, Secure Asset, Surveil the Foe, Purge and Secure, Sabotage, Vanguard Operation, Extract Intelligence.
+- Then: Triangulation, Smoke and Mirrors, Vital Link, Extract Relic, Locate and Deny, Death Trap, Consecrate, Delaying Action, Punishment. All but the last three needed their Shooting phase action. Consecrate is **not** an action: the card names the units that destroyed a unit (an earlier version of this note said otherwise).
 
-- **Decoy, Maintain Control, Sensor Sweep, Booby Trap, Consecrate, Triangulate:** the game asks at the end of the turn. The cards make them actions in the Shooting phase, so a unit should give up shooting.
-- **Smoke and Mirrors:** its last line counts objectives that were ever decoyed, not the ones decoyed at the end.
-- **Delaying Action:** any objective in No Man's Land counts. The card asks for an expansion objective.
-- **Punishment:** a unit that destroyed one of yours last turn is not offered to condemn.
+Still different, not changed:
+
+- **Locate and Deny:** a player going second chooses the five marked areas in their own first Command phase. The card says at the start of the battle.
 - **Actions:** a unit that has already shot cannot start one. Rule 16.01 does not forbid it.
 
 ### The engine is still looser than the rules here (the new AI keeps to the rules itself)

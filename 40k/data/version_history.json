@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.245.0",
+      "date": "2026-12-30",
+      "summary": "Web game: the other nine mission cards score as printed",
+      "changes": [
+        "Triangulation, Smoke and Mirrors, Vital Link, Extract Relic, Locate and Deny and Death Trap now need their action. Start it in your Shooting phase instead of shooting.",
+        "Sensor Sweep asks which operation marker to remove. The board now shows each marker's letter on its terrain area, and which areas are booby-trapped.",
+        "Consecrate: any of your units that has destroyed a unit may consecrate an objective it is within range of, also after a kill in your opponent's turn.",
+        "Delaying Action needs a central and an expansion objective. Home objectives do not count.",
+        "Punishment also lets you condemn the units that destroyed one of yours last turn.",
+        "\"Destroyed this turn\" now means this turn, not the whole battle round, and a unit with a leader counts as one unit, once its last model is gone.",
+        "Games you have already started keep the old scoring."
+      ]
+    },
+    {
       "version": "1.244.0",
       "date": "2026-12-29",
       "summary": "Web game: mission cards score as printed",
