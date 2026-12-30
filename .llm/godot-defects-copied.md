@@ -536,6 +536,9 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
+- **LEADER-LEFT-BEHIND** (switch: `godotDefect(ctx,'LEADER-LEFT-BEHIND')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot leaves a leader attached to its dead unit when the last bodyguard is removed for coherency (03.03), so it can do nothing
+  more. Faithful profile = Godot's; fixed profile (new games) makes it a unit of its own.
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot charges a vehicle or monster +2" per "difficult ground" piece its move touches, plus the piece's height for ending
   (or charging) on its ground floor. 11e 13.06 has no such cost. Faithful profile = Godot's; fixed (new games) adds nothing.
@@ -650,6 +653,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | ATTACHED-ENGAGED | fixed (FIXED_DEFECT_IDS) | `engine/rules/engagement.ts`; `engine/phases/movement/geometry.ts ×2`; `engine/phases/charge/queries.ts`; `engine/rules/charge.ts` | `engine/test/attached-engaged.test.ts` |
 | ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
+| LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/phases/scoring/turn-end.ts`; `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
