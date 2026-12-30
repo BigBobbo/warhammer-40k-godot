@@ -93,7 +93,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | judge-4 (9,104 games) in the blend | Blend | 98 | 47.4% (39.8 to 55.6): not better | -1.5 |
 | Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
 | **Preferences**, corrected rules: the version players get | Blend | 232 | **75.0%** (70.3 to 79.7) | +12.9 (10.5 to 15.3) |
-| Preferences, second round, full step (244 kinds changed) | the version above | 400 | 47.6% (44.4 to 50.9): worse | -2.3 (-3.6 to -0.8) |
+| Preferences, second round, full step (244 kinds changed) | the version above | 484 | 48.6% (45.7 to 51.3): not better | -1.4 (-2.6 to -0.0) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -105,8 +105,9 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
 - **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
 
-- **A second full round of preferences** made it a little worse: 244 small changes at once, most of them within the noise. Three smaller steps are being matched. Fixed beforehand: the best of the three must then win a fresh match on new seeds before it goes into the game.
-- **Thinking ahead** is matched against the version players get, on the corrected rules, until about 08:20 UTC on 2026-12-30, whatever the score is by then.
+- **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps, matched until 07:48 UTC: only effects 3 standard errors from zero 48.7% of 338; 2 standard errors at half size 49.3% of 424; everything at 30% size 47.5% of 352. All dropped: random nudges have given what they can, and the first round stays in the game.
+- **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
+- **Thinking ahead** is matched against the version players get, on the corrected rules. Decided at 08:02 UTC on 2026-12-30: six more helpers join, and every game finished by 08:35 UTC counts, whatever the score is by then.
 
 ## Decisions to review
 

@@ -41,6 +41,7 @@ import {
   disembarkMarkerResetChanges,
   endedTurnFlagResetChanges,
   flagResetChanges,
+  freeLeaders,
 } from './turn-end.ts';
 import { owned } from '../../core/diff.ts';
 import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
@@ -480,6 +481,7 @@ function handleRemoveModelForCoherency(ctx: EngineContext, state: State, action:
   if (changes.length === 0) return { success: false, errors: [`Model not found: ${modelId} in ${unitId}`] };
   tx.apply('mid_action', changes);
   ctx.logger.info(`03.03: removed ${modelId} from ${unit.meta?.name ?? unitId} (player's choice, destroyed, no on-death triggers)`);
+  changes.push(...freeLeaders(ctx, state, [unitId], 'mid_action', tx));
   const pending = incoherentHumanUnits(ctx, state);
   set(tx, '_coherency_removal_pending', pending);
   if (pending.length === 0) {
