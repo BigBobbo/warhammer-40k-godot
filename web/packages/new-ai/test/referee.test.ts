@@ -9,6 +9,7 @@ type At = readonly [number, number];
 
 const fresh: Dict = { ...structuredClone(newRoom({ board: 'A', first: 'custodes', seed: 1 }).state as Dict), phase_state: {} };
 const PROSECUTORS = 'U_PROSECUTOR_SQUAD_A';
+const ALLARUS = 'U_ALLARUS_CUSTODIANS_A';
 const BOYZ = 'U_STORMBOYZ_A';
 const WAGON = 'U_GUNWAGON_A';
 
@@ -186,4 +187,36 @@ catches('an objective consolidation that should have gone for the enemy instead'
   after.units[PROSECUTORS].models[0].position = { x: x * 40, y: y * 40 - 10 };
   r.saw({ type: 'CONSOLIDATE', unit_id: PROSECUTORS, movements: { 0: { x: x * 40, y: y * 40 - 10 } }, chosen_mode: 'objective', chosen_objective: o.id }, after);
   return r.breaches;
+});
+
+test("CALISTUS gives 2\" more only to a Solar Watch unit that used it", () => {
+  const s = table({ [ALLARUS]: row(X + 1, Y + 1, 2, 2.5) });
+  s.meta.phase = 7;
+  s.meta.active_player = 1;
+  const far = Number(s.units[ALLARUS].meta.stats.move) + 1.5;
+  const go = (state: Dict, uses: boolean): string[] => {
+    const r = new Referee(state);
+    r.saw({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: ALLARUS }, state);
+    if (uses) r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'cus11e_katah_calistus', target_unit_id: ALLARUS }, state);
+    const after = structuredClone(state);
+    row(X + 1, Y + 1 + far, 2, 2.5).forEach(([x, y], i) => {
+      r.saw({ type: 'STAGE_MODEL_MOVE', actor_unit_id: ALLARUS, payload: { model_id: state.units[ALLARUS].models[i].id, model_source_unit_id: ALLARUS, dest: [x * 40, y * 40], rotation: 0 } }, state);
+      after.units[ALLARUS].models[i].position = { x: x * 40, y: y * 40 };
+    });
+    after.phase_state.movement = { active_moves: { [ALLARUS]: {} } };
+    r.saw({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: ALLARUS }, after);
+    return r.breaches;
+  };
+  assert.deepEqual(go(s, true), []);
+  assert.match(go(s, false).join(), /09 normal distance/);
+  const other = structuredClone(s);
+  other.factions['1'].detachments = other.factions['1'].detachments.filter((d: string) => d !== 'Solar Watch');
+  assert.match(go(other, true).join(), /09 normal distance/);
+  // no Martial Ka'tah on the datasheet of a Prosecutor Squad
+  const sisters = table({ [PROSECUTORS]: row(X + 1, Y + 1, 4) });
+  sisters.meta.phase = 7;
+  const r = new Referee(sisters);
+  r.saw({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: PROSECUTORS }, sisters);
+  r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'cus11e_katah_calistus', target_unit_id: PROSECUTORS }, sisters);
+  assert.match(r.breaches.join(), /Martial Ka'tah: CALISTUS/);
 });
