@@ -5,8 +5,9 @@ import { chanceToLose, NO_DAMAGE, addDamage } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { twoD6 } from '../facts/dice.ts';
 import { dist, PX } from '../facts/geometry.ts';
-import { afterMove, bodyGap, brawl, covered, ENGAGED, nextTurn, sees, volley } from '../facts/threat.ts';
-import { centre, has, isAircraft, onTable } from '../facts/world.ts';
+import { afterMove, bodyGap, brawl, covered, engaged, ENGAGED, gunsAt, nextTurn, sees, small, volley } from '../facts/threat.ts';
+import type { Tie } from '../facts/threat.ts';
+import { centre, isAircraft, onTable } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { features, frameOf, UNITS } from '../judge/features.ts';
 import type { Frame } from '../judge/features.ts';
@@ -37,6 +38,8 @@ export class MoveReader {
   private readonly hold: readonly { mine: number; theirs: number }[];
   private readonly slots: readonly number[];
   private readonly hides: boolean;
+  /** Enemies engaged with another of our units (04.02, 10.06). */
+  private readonly fighting: ReadonlySet<Body>;
   private readonly before: readonly number[];
 
   constructor(w: World, b: Body, frame: Frame) {
@@ -54,7 +57,8 @@ export class MoveReader {
       return { mine, theirs };
     });
     this.slots = UNITS.map((u, i) => (b.parts.some((p) => SLOT.get(p) === i && u) ? 1 : 0));
-    this.hides = has(b, 'INFANTRY') || has(b, 'BEASTS') || has(b, 'SWARM');
+    this.hides = small(b);
+    this.fighting = new Set(this.foes.filter((f) => this.friends.some((x) => engaged(f, x))));
     this.before = onTable(b) ? this.danger(b, !b.revealed) : [0, 0, 0, 0, 0, 0];
   }
 
@@ -67,11 +71,13 @@ export class MoveReader {
     let count = 0;
     let hits = 0;
     let hit = 0;
+    const held = this.foes.some((f) => engaged(f, at));
     for (const f of this.foes) {
-      const d = afterMove(f, at, table, isHidden);
+      const tie: Tie = !held ? (this.fighting.has(f) ? 'stuck' : 'free') : engaged(f, at) ? 'with' : this.fighting.has(f) ? 'stuck' : 'held';
+      const d = afterMove(f, at, table, isHidden, tie);
       const s = share(d, at);
       if (s > 0) { shot = addDamage(shot, d); worst = Math.max(worst, s); if (s > 0.08) count++; }
-      const m = nextTurn(f, at, table).melee;
+      const m = nextTurn(f, at, table, tie).melee;
       const c = share(m, at);
       hits += c;
       hit = Math.max(hit, c);
@@ -115,7 +121,7 @@ export class MoveReader {
       add(`turns${k}`, o ? Math.sign(lead + mine) - Math.sign(lead) : 0);
     }
     // what the enemy may do about it next turn, if the unit keeps quiet and if it shoots (13.09)
-    const dense = at.models.filter((m) => t.inDense(m.base)).length / at.models.length;
+    const dense = at.models.filter((m) => t.inTerrain(m.base, !this.hides)).length / at.models.length;
     add('dense', dense);
     add('hides', this.hides && dense === 1 ? 1 : 0);
     const each = new Float32Array(UNITS.length);
@@ -129,26 +135,29 @@ export class MoveReader {
     // what the unit itself can do from there, this turn and the next
     const shots = new Float32Array(UNITS.length);
     const charges = new Float32Array(UNITS.length);
+    const busy = foes.some((f) => engaged(at, f));
     let bestShot = 0, kill = 0, sight = 0, bestCharge = 0, later = 0, laterCharge = 0, near = 60;
     for (const f of foes) {
       const g = bodyGap(at, f) / PX;
       near = Math.min(near, g);
       const worth = f.stats.points / 200;
+      const tie: Tie = busy ? (engaged(at, f) ? 'with' : 'stuck') : this.fighting.has(f) ? 'held' : 'free';
       let shot = 0;
       if (can.guns !== 'none' && at.stats.ranged.length > 0) {
-        const isHidden = !f.revealed && covered(f, t) && (has(f, 'INFANTRY') || has(f, 'BEASTS') || has(f, 'SWARM'));
-        if (!(isHidden && g > 15) && sees(at, f, t)) {
-          const d = volley(at, f, g, isHidden, can.guns);
+        const isHidden = !f.revealed && small(f) && covered(f, t);
+        const guns = gunsAt(at, f, tie, can.guns);
+        if (guns !== null && !(isHidden && g > 15) && sees(at, f, t)) {
+          const d = volley(at, f, g, isHidden, guns);
           shot = share(d, f);
           if (shot > 0) { sight++; bestShot = Math.max(bestShot, shot * worth); kill = Math.max(kill, chanceToLose(d, f.wounds) * worth); }
         }
       }
       let charge = 0;
-      if (can.charge && !isAircraft(at) && !isAircraft(f) && at.stats.melee.length > 0 && g <= 12) {
+      if (can.charge && tie !== 'stuck' && !isAircraft(at) && !isAircraft(f) && at.stats.melee.length > 0 && g <= 12) {
         const get = g <= ENGAGED / PX ? 1 : twoD6(g - 1);
         if (get > 0) { charge = get; bestCharge = Math.max(bestCharge, get * share(brawl(at, f), f) * worth); }
       }
-      const n = nextTurn(at, f, t);
+      const n = nextTurn(at, f, t, tie);
       later = Math.max(later, share(n.shoot, f) * worth);
       laterCharge = Math.max(laterCharge, share(n.melee, f) * worth);
       for (const x of f.parts) { const i = SLOT.get(x); if (i !== undefined) { shots[i] = shot; charges[i] = charge; } }
