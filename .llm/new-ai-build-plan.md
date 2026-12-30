@@ -92,7 +92,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | **Blend**: the average of judge-3 and the hand-written judge (by their odds) | judge-2 | 398 | **55.3%** (51.5 to 58.8) | +3.6 (1.4 to 5.6) |
 | judge-4 (9,104 games) in the blend | Blend | 98 | 47.4% (39.8 to 55.6): not better | -1.5 |
 | Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
-| **Preferences**, corrected rules: the version players get | Blend | 192 | **76.0%** (70.8 to 81.3) | +13.0 (10.2 to 15.6) |
+| **Preferences**, corrected rules: the version players get | Blend | 232 | **75.0%** (70.3 to 79.7) | +12.9 (10.5 to 15.3) |
+| Preferences, second round, full step (244 kinds changed) | the version above | 484 | 48.6% (45.7 to 51.3): not better | -1.4 (-2.6 to -0.0) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -103,6 +104,12 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 
 - **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
 - **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
+
+- **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps: only effects 3 standard errors from zero 49.0% of 384; 2 standard errors at half size 48.9% of 442; everything at 30% size 48.5% of 406. All dropped: random nudges have given what they can, and the first round stays in the game.
+- **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
+- **Thinking ahead is a small, proven gain** (step 6): 52.9% of 560 games (50.2 to 55.7) and +2.8 points a game (1.5 to 4.0) against the version without it, on the corrected rules. Every game ended. It takes about ten times as long, so it stays a menu choice of its own.
+- **Enemy replies are not proven**: 48.6% of 74 games (40.5 to 56.8), +3.0 points a game (-0.6 to 6.5) against the version without thinking. A match against thinking ahead alone runs until about 10:05 UTC. Off in the game.
+- **Trap finder**, first try (from 08:12 UTC): one army plays the version players get, unchanged; the other tries every kind of option a little more or a little less often (`scripts/tune.ts --hunt`). What wins becomes a trap finder's preferences. Fixed beforehand: it then plays a match on fresh seeds against that version. If it wins, its best lessons go into training; if not, it found no simple weakness, and that is the result.
 
 ## Decisions to review
 

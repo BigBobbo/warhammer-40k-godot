@@ -10,7 +10,7 @@ import argparse, glob, json, os
 from collections import Counter
 import numpy as np
 
-ap = argparse.ArgumentParser(); ap.add_argument('games'); ap.add_argument('--lean'); ap.add_argument('--out'); ap.add_argument('--most', type=float, default=45); ap.add_argument('--common', type=float, default=0.25); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('games'); ap.add_argument('--lean'); ap.add_argument('--out'); ap.add_argument('--most', type=float, default=45); ap.add_argument('--common', type=float, default=0.25); ap.add_argument('--sure', type=float, default=0, help='only effects this many standard errors from zero'); ap.add_argument('--size', type=float, default=1, help='share of a full nudge'); a = ap.parse_args()
 G = {}
 for f in glob.glob(os.path.join(a.games, '**/*.jsonl'), recursive=True):
     for l in open(f):
@@ -32,8 +32,9 @@ def sign(seeds, key):
 
 
 seeds = [g['seed'] for g in G]; y = np.clip([g['vp'][0] - g['vp'][1] for g in G], -a.most, a.most).astype(float); step = G[0]['step']; assert all(g['step'] == step for g in G)
-X = np.stack([sign(seeds, k) * (1 if k.startswith('custodes') else -1) for k in keys], 1)
-D = np.array([[g['board'] == b and g['first'] == f for b in 'ABC' for f in ('custodes', 'orks')] for g in G], dtype=float)
+played = lambda k: np.array([g.get('hunter') is None or k.startswith(g['hunter']) for g in G])  # --hunt: only one army played with changes
+X = np.stack([sign(seeds, k) * played(k) * (1 if k.startswith('custodes') else -1) for k in keys], 1)
+D = np.array([[g['board'] == b and g['first'] == f for b in 'ABC' for f in ('custodes', 'orks')] + [g.get('hunter') == 'orks'] for g in G], dtype=float)
 y = y - D @ np.linalg.lstsq(D, y, rcond=None)[0]; X = X - D @ np.linalg.lstsq(D, X, rcond=None)[0]
 b, _, _, _ = np.linalg.lstsq(X, y, rcond=None); s2 = ((y - X @ b) ** 2).sum() / (len(y) - X.shape[1] - 6); se = np.sqrt(np.diag(np.linalg.inv(X.T @ X)) * s2)
 real = max(0.0, (b ** 2).mean() - (se ** 2).mean()); keep = real / (real + se ** 2); good = b * keep
@@ -42,6 +43,8 @@ for i in np.argsort(-np.abs(b / se))[:30]: print(f'  {b[i]:+.2f} (se {se[i]:.2f}
 if a.out:
     was = json.load(open(a.lean)) if a.lean else dict(games=0, add={}, bonus={}); size = np.abs(good).max() or 1
     # a full nudge for the strongest effect, less for the weaker ones: beyond the nudge nothing was measured
-    for k, v in zip(keys, good / size):
-        t, k, one = ('bonus', k[:-6], 0.25) if k.endswith('|bonus') else ('add', k, step); was[t][k] = round(was[t].get(k, 0) + float(np.sign(v) * min(1, abs(v) * 1.5)) * one, 4)
+    # nudges learned one by one do not simply add up: after the first round small, sure steps are safer (.llm/new-ai-build-plan.md)
+    for k, v, z in zip(keys, good / size, b / se):
+        if abs(z) < a.sure: continue
+        t, k, one = ('bonus', k[:-6], 0.25) if k.endswith('|bonus') else ('add', k, step); was[t][k] = round(was[t].get(k, 0) + float(np.sign(v) * min(1, abs(v) * 1.5)) * one * a.size, 4)
     was['games'] += len(G); json.dump(was, open(a.out, 'w'), indent=1); print('wrote', a.out)
