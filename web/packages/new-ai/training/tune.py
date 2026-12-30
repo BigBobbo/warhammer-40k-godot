@@ -10,7 +10,7 @@ import argparse, glob, json, os
 from collections import Counter
 import numpy as np
 
-ap = argparse.ArgumentParser(); ap.add_argument('games'); ap.add_argument('--lean'); ap.add_argument('--out'); ap.add_argument('--most', type=float, default=45); ap.add_argument('--common', type=float, default=0.25); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('games'); ap.add_argument('--lean'); ap.add_argument('--out'); ap.add_argument('--most', type=float, default=45); ap.add_argument('--common', type=float, default=0.25); ap.add_argument('--sure', type=float, default=0, help='only effects this many standard errors from zero'); ap.add_argument('--size', type=float, default=1, help='share of a full nudge'); a = ap.parse_args()
 G = {}
 for f in glob.glob(os.path.join(a.games, '**/*.jsonl'), recursive=True):
     for l in open(f):
@@ -42,6 +42,8 @@ for i in np.argsort(-np.abs(b / se))[:30]: print(f'  {b[i]:+.2f} (se {se[i]:.2f}
 if a.out:
     was = json.load(open(a.lean)) if a.lean else dict(games=0, add={}, bonus={}); size = np.abs(good).max() or 1
     # a full nudge for the strongest effect, less for the weaker ones: beyond the nudge nothing was measured
-    for k, v in zip(keys, good / size):
-        t, k, one = ('bonus', k[:-6], 0.25) if k.endswith('|bonus') else ('add', k, step); was[t][k] = round(was[t].get(k, 0) + float(np.sign(v) * min(1, abs(v) * 1.5)) * one, 4)
+    # nudges learned one by one do not simply add up: after the first round small, sure steps are safer (.llm/new-ai-build-plan.md)
+    for k, v, z in zip(keys, good / size, b / se):
+        if abs(z) < a.sure: continue
+        t, k, one = ('bonus', k[:-6], 0.25) if k.endswith('|bonus') else ('add', k, step); was[t][k] = round(was[t].get(k, 0) + float(np.sign(v) * min(1, abs(v) * 1.5)) * one * a.size, 4)
     was['games'] += len(G); json.dump(was, open(a.out, 'w'), indent=1); print('wrote', a.out)
