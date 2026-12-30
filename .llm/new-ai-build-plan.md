@@ -107,7 +107,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 
 - **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps, matched until 07:48 UTC: only effects 3 standard errors from zero 48.7% of 338; 2 standard errors at half size 49.3% of 424; everything at 30% size 47.5% of 352. All dropped: random nudges have given what they can, and the first round stays in the game.
 - **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
-- **Thinking ahead** is matched against the version players get, on the corrected rules. Decided at 08:02 UTC on 2026-12-30: six more helpers join, and every game finished by 08:35 UTC counts, whatever the score is by then.
+- **Thinking ahead** is matched against the version players get, on the corrected rules. Decided at 08:02 UTC on 2026-12-30: six more helpers join, and every game of the nine jobs counts (the last end about 08:55 UTC), whatever the score is by then.
+- **Trap finder**, first try (from 08:12 UTC): one army plays the version players get, unchanged; the other tries every kind of option a little more or a little less often (`scripts/tune.ts --hunt`). What wins becomes a trap finder's preferences. Fixed beforehand: it then plays a match on fresh seeds against that version. If it wins, its best lessons go into training; if not, it found no simple weakness, and that is the result.
 
 ## Decisions to review
 
