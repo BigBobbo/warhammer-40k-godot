@@ -23,7 +23,7 @@ import { roomHost } from '../test/support/play.ts';
 import { createBrain, NewAiSeat } from '../src/index.ts';
 
 const judges = new Map<string, Judge>();
-function judgeOf(name: string): Judge {
+export function judgeOf(name: string): Judge {
   let j = judges.get(name);
   if (!j && name.startsWith('blend:')) { const [, share, ...file] = name.split(':'); judges.set(name, (j = createBlend([[judgeOf(`learned:${file.join(':')}`), Number(share)], [judgeOf('hand'), 1 - Number(share)]]))); }
   if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
