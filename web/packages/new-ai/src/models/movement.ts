@@ -7,13 +7,10 @@ import { twoD6 } from '../facts/dice.ts';
 import { dist, PX } from '../facts/geometry.ts';
 import { afterMove, bodyGap, brawl, covered, engaged, ENGAGED, gunsAt, nextTurn, sees, small, volley } from '../facts/threat.ts';
 import type { Tie } from '../facts/threat.ts';
-import { centre, isAircraft, onTable, withBodies } from '../facts/world.ts';
+import { centre, isAircraft, onTable } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { features, frameOf, UNITS } from '../judge/features.ts';
 import type { Frame } from '../judge/features.ts';
-import { assess } from '../judge/index.ts';
-import type { Assessment } from '../judge/index.ts';
-import { other } from '../position.ts';
 
 export type MoveKind = 'STAY' | 'NORMAL' | 'ADVANCE' | 'FALL_BACK' | 'ARRIVE' | 'DISEMBARK';
 const KINDS: readonly MoveKind[] = ['STAY', 'NORMAL', 'ADVANCE', 'FALL_BACK', 'ARRIVE', 'DISEMBARK'];
@@ -44,8 +41,6 @@ export class MoveReader {
   /** Enemies engaged with another of our units (04.02, 10.06). */
   private readonly fighting: ReadonlySet<Body>;
   private readonly before: readonly number[];
-  /** The position as its description reads it (judge/features.ts), before the move. */
-  private readonly read0: Assessment;
 
   constructor(w: World, b: Body, frame: Frame) {
     this.w = w;
@@ -64,7 +59,6 @@ export class MoveReader {
     this.slots = UNITS.map((u, i) => (b.parts.some((p) => SLOT.get(p) === i && u) ? 1 : 0));
     this.hides = small(b);
     this.fighting = new Set(this.foes.filter((f) => this.friends.some((x) => engaged(f, x))));
-    this.read0 = assess(w);
     this.before = onTable(b) ? this.danger(b, !b.revealed) : [0, 0, 0, 0, 0, 0];
   }
 
@@ -179,18 +173,6 @@ export class MoveReader {
     add('nearFoe', Math.exp(-near / 10)); add('close', near < 9 ? 1 : 0); add('engaged', near <= ENGAGED / PX ? 1 : 0); add('nearFriend', Math.exp(-friend / 6));
     add('edge', Math.min(c.x, c.y, t.width - c.x, t.height - c.y) / PX / 20);
     add('theirZone', Math.exp(-t.toEnemyZone(c, b.owner) / PX / 8));
-    // what the move changes in the description of the position: points to come, objectives, and what each unit stands to lose
-    const { read0 } = this;
-    const next = withBodies(w, [[b.id, at]]);
-    const then = assess(next);
-    for (const [n, s] of [['my', b.owner], ['foe', other(b.owner)]] as const) {
-      const [p0, p1] = [read0.sides[s], then.sides[s]];
-      add(`${n}DTotal`, (p1.total - p0.total) / 5); add(`${n}DPoints`, (p1.points - p0.points) / 5); add(`${n}DLiving`, (p1.living - p0.living) / 200); add(`${n}DKill`, p1.kill - p0.kill);
-      for (let k = 0; k < OBJECTIVES; k++) { const i = order[k]; add(`${n}DHold${k}`, i === undefined ? 0 : p1.hold[i] - p0.hold[i]); }
-      const loss = new Float32Array(UNITS.length);
-      for (const x of w.bodies.values()) if (x.owner === s) { const y = next.bodies.get(x.id) ?? x; const d = then.lossOf(y) - read0.lossOf(x); for (const q of x.parts) { const i = SLOT.get(q); if (i !== undefined) loss[i] = d; } }
-      list(`${n}DLoss`, loss);
-    }
     naming = false;
     return Float32Array.from(v);
   }
