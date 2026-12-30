@@ -1,6 +1,6 @@
 # Agreement: a trained model for each phase
 
-**Status: approved by the user on 2026-12-30. Now at step 1.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+**Status: approved by the user on 2026-12-30. Step 1 is done; waiting for the user to pick the first phase. No phase model is built yet.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
 
 ## What we are building
 
@@ -60,3 +60,32 @@ Godot code, a pull request or merge, spending money, enemy replies, a new trap f
 - The phase with the largest gain in wins has the most room. Gains whose 95% ranges overlap are reported as "can't tell apart".
 - What it can't show: room that only better *judging* would bring, or ideas nobody proposes. A small gain means
   "more ideas and thinking of this kind don't help here", not "this phase is perfect".
+
+### Results (2026-12-30)
+
+The changed side against the current player version. Every counted game played to the end, without errors.
+
+| Phase | Games | Wins (95% range) | Points per game (95% range) | Gain? |
+|---|---|---|---|---|
+| Movement | 308 | 57.5% (53.3 to 61.7) | +5.7 (+3.8 to +7.6) | Yes |
+| Setup | 292 | 53.9% (50.2 to 57.6) | +1.1 (-0.7 to +2.9) | Small, only just |
+| Charge | 320 | 51.9% (48.7 to 55.1) | +2.4 (+0.9 to +3.9) | Small, on points only |
+| Command | 292 | 51.0% (46.9 to 55.1) | -0.5 (-2.2 to +1.2) | Not shown |
+| Fight | 324 | 48.0% (44.7 to 51.3) | -0.8 (-2.2 to +0.6) | Not shown |
+| Shooting | 316 | 46.8% (42.6 to 51.0) | -1.1 (-2.8 to +0.6) | Not shown |
+
+- By the rule set beforehand (wins): movement has the largest gain. Its range overlaps those of setup, charge and command, so on
+  wins alone they can't be told apart. It is clear of fight and shooting.
+- Points, looked at as well but not the rule set beforehand, do separate it: movement gained more than every other phase (than setup +4.6, 95% +2.0 to +7.2;
+  than charge +3.3, +0.9 to +5.7).
+- The settings were equal for each decision, not in total: movement got about 45 long looks a game, setup 12.
+- A few games were cut off by the helpers' time limit and are not counted; a few last setup games were still being played when this was written.
+- Raw results: `web/packages/new-ai/farm/w-*.jsonl` on the branches `claude/new-ai-games-1` to `-10`.
+
+### Found on the way: danger after the enemy has moved is a fixed guess
+
+`nextTurn` in `facts/threat.ts` gives an enemy that cannot see a unit now 40 to 55% of its shooting next turn, wherever it could really move.
+Measured in 12 games (simplified line of sight, normal moves only): of 285 units out of sight at the end of a turn, 161 (56%) could be shot
+after the enemy's move; of the 124 that were safe, 114 were still counted as in danger. `hidden` there also ignores that a unit that
+shot this turn or the turn before is not hidden (13.09). Both sides of the test used this guess, so movement and setup may have more room than
+measured. Nothing is changed yet: what to do about it is with the user.
