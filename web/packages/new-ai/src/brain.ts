@@ -6,7 +6,7 @@ import { timeoutAnswer } from '@w40k/net';
 import type { Decision } from '@w40k/net';
 import type { State } from '@w40k/engine/core';
 import { FIRST_TEAM } from './experts/index.ts';
-import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
+import type { ExpertTeam, Look, Option } from './experts/index.ts';
 import type { Outcome } from './experts/types.ts';
 import { custodesSeat } from './judge/features.ts';
 import { keyOf } from './leanings.ts';
@@ -61,6 +61,8 @@ export interface BrainOptions {
   /** Seats the game itself counts as AI (the current AI's), if any. */
   readonly gameAi?: (seat: number) => boolean;
   readonly experts?: Partial<ExpertTeam>;
+  /** Asks one expert for this many times its usual ideas: to find the phase that holds the AI back (design section 8), and to teach. */
+  readonly wide?: { readonly expert: keyof ExpertTeam; readonly times: number };
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
   /** What the experts have learned by playing: which kinds of option are better or worse than they seem (leanings.ts). */
@@ -98,6 +100,8 @@ export class Brain {
   private rules: Rules | null = null;
   private table: Table | null = null;
   private world: World | null = null;
+  /** For the decision at hand: how many times the usual ideas. */
+  private wide = 1;
   /** The army it plays, for the leanings ('' = not one it has learned about). */
   private army: '' | 'custodes' | 'orks' = '';
 
@@ -119,10 +123,13 @@ export class Brain {
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);
     if (this.o.lean && this.army === '') { const c = custodesSeat(this.world); if (c !== 0) this.army = c === this.seat ? 'custodes' : 'orks'; }
     const offers = this.offers();
-    const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, random: this.random };
-    const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
+    const who = PHASE_EXPERT[this.world.phase] ?? 'setup';
     // some questions only announce that it is this seat's go: they are answered by an ordinary step
-    const options = decision && (decision.responses.length > 0 || KIND_EXPERT[decision.kind]) ? ((this.team[KIND_EXPERT[decision.kind] ?? (PHASE_EXPERT[this.world.phase] ?? 'setup')].answer?.(look, decision)) ?? []) : phase.suggest(look);
+    const asks = decision !== null && (decision.responses.length > 0 || KIND_EXPERT[decision.kind] !== undefined);
+    const asked = asks ? KIND_EXPERT[decision!.kind] ?? who : who;
+    this.wide = this.o.wide?.expert === asked ? this.o.wide.times : 1;
+    const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, wide: this.wide, random: this.random };
+    const options = asks ? this.team[asked].answer?.(look, decision!) ?? [] : this.team[asked].suggest(look);
     const step = this.pick(options, avoid, decision);
     if (step) return step;
     if (this.o.inHead) this.rules.state = redact(live, this.seat); // the default answers are tried out
@@ -158,7 +165,7 @@ export class Brain {
     let tries = 0;
     for (const { o, v, whim } of ranked) {
       const more = think !== undefined && found.length < think.steps * 2 && v > top - think.within;
-      if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
+      if (found.length > 0 && ((v <= top && !more) || tries >= TRIES * this.wide)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
       if (!exact || exact.actions.length === 0 || (avoid.size > 0 && exact.actions.some((a) => avoid.has(JSON.stringify(a))))) continue;

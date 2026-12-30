@@ -17,7 +17,7 @@ run() {
     if [ $kind = selfplay ]; then node --no-warnings scripts/selfplay.ts "$work" $s 40 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 40))
     elif [ $kind = looks ]; then node --no-warnings scripts/looks.ts "$work" $s 10 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 10))
     elif [ $kind = tune ]; then node --no-warnings scripts/tune.ts "$work/tune-$p.jsonl" $s 40 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 40))
-    else node --no-warnings scripts/match.ts "$1" "$2" $s 6 >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 6)); fi
+    else node --no-warnings scripts/match.ts "$1" "$2" $s 2 >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2)); fi
   done
 }
 hand_in() {
