@@ -90,6 +90,10 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | The same, another match | hand-written judge | 312 | 60.4% (55.3 to 65.5) | +7.0 |
 | judge-3: the same trained on 7,338 games | judge-2 | 200 | 47.0% (41.5 to 52.0): not better | -0.1 |
 | **Blend**: the average of judge-3 and the hand-written judge (by their odds) | judge-2 | 398 | **55.3%** (51.5 to 58.8) | +3.6 (1.4 to 5.6) |
+| judge-4 (9,104 games) in the blend | Blend | 98 | 47.4% (39.8 to 55.6): not better | -1.5 |
+| Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
+| **Preferences**, corrected rules: the version players get | Blend | 232 | **75.0%** (70.3 to 79.7) | +12.9 (10.5 to 15.3) |
+| Preferences, second round, full step (244 kinds changed) | the version above | 484 | 48.6% (45.7 to 51.3): not better | -1.4 (-2.6 to -0.0) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -97,6 +101,15 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **Lessons from long looks:** teaching the judge itself overfits (a few thousand looks are too few). A small table of "which kinds of move are better than they seem" held up on unseen looks, but not in matches: 53.4% of 88 games (45.5 to 61.4) and, without the one for ending the phase, 50.0% of 86. Likely cause: the turn in the AI's head is finished by the quick hand-written judge, so the lesson is about that player, not about this one. Dropped.
 - **Practice games that never ended** (1 in 170): "ready" pressed while an aircraft could still go to reserve (23.01), and a fall back with no way out. Fixed; `test/finishes.test.ts`.
 - **Endless tries inside an imagined turn:** passengers were set up 6" from their transport. That distance is only for a unit that cannot be set up within 3" (18.04). In a real game the option was turned down; in the AI's head it was tried 800 times, which made 1 look in many take minutes and score a turn that never ended. Fixed; `test/imagine.test.ts`. Matches of the thinking version from before 04:38 UTC on 2026-12-30 have this fault.
+
+- **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
+- **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
+
+- **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps: only effects 3 standard errors from zero 49.0% of 384; 2 standard errors at half size 48.9% of 442; everything at 30% size 48.5% of 406. All dropped: random nudges have given what they can, and the first round stays in the game.
+- **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
+- **Thinking ahead is a small, proven gain** (step 6): 52.9% of 560 games (50.2 to 55.7) and +2.8 points a game (1.5 to 4.0) against the version without it, on the corrected rules. Every game ended. It takes about ten times as long, so it stays a menu choice of its own.
+- **Enemy replies are not proven**: 48.6% of 74 games (40.5 to 56.8), +3.0 points a game (-0.6 to 6.5) against the version without thinking. A match against thinking ahead alone runs until about 10:05 UTC. Off in the game.
+- **Trap finder**, first try (from 08:12 UTC): one army plays the version players get, unchanged; the other tries every kind of option a little more or a little less often (`scripts/tune.ts --hunt`). What wins becomes a trap finder's preferences. Fixed beforehand: it then plays a match on fresh seeds against that version. If it wins, its best lessons go into training; if not, it found no simple weakness, and that is the result.
 
 ## Decisions to review
 
@@ -138,6 +151,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 to 6 dice outcomes each, dropping the worse half half way. Measured since: only moving and charging are worth it, the best few options when shooting or fighting come to the same | The design's 290 imagined turns per decision would take over a minute each |
 | D36 | One version beats another when the 95% range of its wins is above 50%, or when the range of its points a game is above 0 and it wins at least half | Fixed on 2026-12-30, after the first 16 games of the step 6 matches had come in (points ahead, wins level), before the rest. Between two learned judges the Orks win about 80% of games, so most pairs split 1-1 whatever the skill; points still show who plays better |
 | D37 | The new AI is two menu choices: quick, and "thinks ahead (slower)" | Thinking takes much longer per turn. You can pick the default once you have tried both |
+| D40 | Units lose Martial Ka'tah when a new web game starts, not in the army files | The files and the converter are shared with Godot. Saved games keep what they were created with |
 | D39 | The champion's judge is half learned, half hand-written | Together they play better than either alone. Likely the hand-written one fills in what the learned one has not seen enough of |
 | D38 | The AI never uses a combat disembark (6", hazard rolls, battle-shock) | Only allowed when 3" is impossible (18.04), rarely worth it, and hard to prove impossible |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |

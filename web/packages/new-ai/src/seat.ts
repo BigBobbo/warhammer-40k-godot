@@ -38,6 +38,9 @@ export class NewAiSeat {
   act(host: Host): boolean {
     if (host.state().meta.game_ended) return false;
     const asked = host.questions().filter((q) => q.player === this.brain.seat);
+    // while the other player has a stratagem to answer the game takes nothing else, not even an answer to its own question
+    const window = (host.state() as Dict).phase_state?.base?._window_pending;
+    if (window?.player !== undefined && Number(window.player) !== this.brain.seat) { this.plan = []; return false; }
     // a stratagem window can open in the middle of another question (a unit lost to the first of two sets of saves): the game waits on it first
     const mine = asked.find((q) => q.kind === 'stratagem_window') ?? asked[0] ?? null;
     if (!mine && host.waitingOn() !== this.brain.seat) { this.plan = []; return false; }
