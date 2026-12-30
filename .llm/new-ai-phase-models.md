@@ -124,3 +124,13 @@ correlation of 0.35 with the true one. So: many decisions with one throw each to
 
 **Two more guides**, asked for by the user: "shoots for the most damage" (the best targets, from the place where the volley is worth most) and "hidden now, clear shot
 next turn". Like the others they only add places to the list. All guides together take 0.3% of a game's time. The first training examples were started before these two existed.
+
+**Two facts fixed, examples remade** (2026-12-30, approved by the user). Units in a fight were counted as free targets, and light terrain did not count for Hidden (13.09; wrong in the
+web engine too: HIDDEN-LIGHT). The live player with the fixes against the same player without them: 544 games, 49.4% wins (46.5 to 52.2), -0.8 points (-1.7 to +0.2): no clear change.
+All examples from before (`mc-*`, `mt-*`) are out of use. New ones: `mf-*` (practice), `mx-*` (exam, 4 throws a move).
+
+**The teacher is worth learning from**: today's player with a long look to the end of the enemy's next turn when it moves, against today's player: 70 games, 57.9% (50.0 to 65.7), +4.4 points (+1.7 to +7.0).
+
+**First training round** (9,800 practice decisions; five splits by game, scored on the games left out). The model gains 1.37% win chance over the average move, today's expert with nudges 1.35%;
+same pick as the harder thinking 32% against 34%. Half the examples: 1.15%. Size, learning rate, dropout and the number of rounds make no clear difference, and boosted trees do no better:
+the dice noise in the examples is the limit, so more are being made.
