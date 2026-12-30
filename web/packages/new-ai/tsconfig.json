@@ -6,5 +6,5 @@
     "tsBuildInfoFile": "../../.build/tsc/new-ai.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+  "include": ["weights/*.json", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }
