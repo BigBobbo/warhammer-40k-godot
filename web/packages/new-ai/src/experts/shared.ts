@@ -4,8 +4,7 @@ import { chanceToLose, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { twoD6 } from '../facts/dice.ts';
 import { gap, moveBase, PX } from '../facts/geometry.ts';
-import { bodyGap, brawl, ENGAGED, hidden, sees, volley } from '../facts/threat.ts';
-import type { Guns } from '../facts/threat.ts';
+import { bodyGap, brawl, ENGAGED, gunsAt, hidden, sees, tieOf, volley } from '../facts/threat.ts';
 import { hurt, isAircraft, onTable, side, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { other } from '../position.ts';
@@ -68,24 +67,27 @@ export function outcomesOf(world: World, b: Body, d: Damage, more: readonly (rea
   return out;
 }
 
-export interface Doing { readonly guns: Guns | 'none'; readonly charge: boolean }
+export interface Doing { readonly guns: 'all' | 'assault' | 'none'; readonly charge: boolean }
 
 /** What the unit can still win this turn by shooting and charging from where it (would) stand. */
 export function followUp(look: Look, prices: Prices, b: Body, can: Doing, foes: readonly Body[]): number {
   if (!onTable(b)) return 0;
   const table = look.world.table;
+  const friends = side(look.world, b.owner);
   let shoot = 0;
   let charge = 0;
   for (const d of foes) {
     if (isAircraft(d) && !can.charge && can.guns === 'none') continue;
     const g = bodyGap(b, d) / PX;
     let dealt: Damage = NO_DAMAGE;
+    const tie = tieOf(b, d, foes, friends);
     if (can.guns !== 'none' && b.stats.ranged.length > 0) {
       const isHidden = hidden(d, table);
-      if (!(isHidden && g > 15) && sees(b, d, table)) dealt = volley(b, d, g, isHidden, can.guns);
+      const guns = gunsAt(b, d, tie, can.guns);
+      if (guns !== null && !(isHidden && g > 15) && sees(b, d, table)) dealt = volley(b, d, g, isHidden, guns);
       if (dealt.mean > 0) shoot = Math.max(shoot, prices.hit(d, dealt));
     }
-    if (can.charge && !isAircraft(d) && !isAircraft(b) && g <= 12 && g > ENGAGED / PX && b.stats.melee.length > 0) {
+    if (can.charge && tie !== 'stuck' && !isAircraft(d) && !isAircraft(b) && g <= 12 && g > ENGAGED / PX && b.stats.melee.length > 0) {
       const get = twoD6(g - 1) * 0.92;
       if (get <= 0) continue;
       const hit = brawl(b, d);

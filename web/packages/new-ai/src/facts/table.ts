@@ -97,10 +97,10 @@ export class Table {
     return q.x >= p.x0 && q.x <= p.x1 && q.y >= p.y0 && q.y <= p.y1;
   }
 
-  /** The base touches a dense terrain area (13.08 cover, 13.09 hidden). */
-  inDense(b: Base): boolean {
+  /** The base touches a terrain area with light or dense terrain (13.08 cover, 13.09 hidden); `dense`: with dense terrain only. */
+  inTerrain(b: Base, dense = false): boolean {
     for (const p of this.areas) {
-      if (!p.dense || b.x + b.r < p.x0 || b.x - b.r > p.x1 || b.y + b.r < p.y0 || b.y - b.r > p.y1) continue;
+      if ((dense && !p.dense) || b.x + b.r < p.x0 || b.x - b.r > p.x1 || b.y + b.r < p.y0 || b.y - b.r > p.y1) continue;
       if (pointToPolygon(b, p.poly) < b.r) return true;
     }
     return false;
