@@ -21,6 +21,21 @@ export interface JudgeWeights {
   readonly members: readonly { readonly straight?: readonly number[]; readonly layers: readonly Layer[] }[];
 }
 
+/** One row of weights times the input, four at a time (this runs thousands of times a second). */
+function dot(w: Float32Array, from: number, v: Float32Array): number {
+  const n = v.length;
+  let [a, b, c, d] = [0, 0, 0, 0];
+  let j = 0;
+  for (; j + 3 < n; j += 4) { a += w[from + j] * v[j]; b += w[from + j + 1] * v[j + 1]; c += w[from + j + 2] * v[j + 2]; d += w[from + j + 3] * v[j + 3]; }
+  for (; j < n; j++) a += w[from + j] * v[j];
+  return a + b + c + d;
+}
+function forward(l: { n: number; w: Float32Array; b: Float32Array }, v: Float32Array, relu: boolean): Float32Array {
+  const out = new Float32Array(l.n);
+  for (let i = 0; i < l.n; i++) { const s = l.b[i] + dot(l.w, i * v.length, v); out[i] = relu && s < 0 ? 0 : s; }
+  return out;
+}
+
 /** The odds (as a logit) that the Custodes win. */
 export function readNet(k: JudgeWeights): (x: Float32Array) => number {
   const nets = k.members.map((m) => ({ straight: m.straight && Float32Array.from(m.straight), layers: m.layers.map((l) => ({ n: l.n, w: Float32Array.from(l.w), b: Float32Array.from(l.b) })) }));
@@ -30,18 +45,9 @@ export function readNet(k: JudgeWeights): (x: Float32Array) => number {
     for (let i = 0; i < input.length; i++) { const z = (x[k.use[i]] - k.mean[i]) / k.scale[i]; input[i] = z > 5 ? 5 : z < -5 ? -5 : z; }
     let sum = 0;
     for (const { straight, layers } of nets) {
-      let v = input;
-      if (straight) for (let i = 0; i < input.length; i++) sum += straight[i] * input[i];
-      layers.forEach((l, at) => {
-        const out = new Float32Array(l.n);
-        const last = at === layers.length - 1;
-        for (let i = 0, p = 0; i < l.n; i++) {
-          let s = l.b[i];
-          for (let j = 0; j < v.length; j++, p++) s += l.w[p] * v[j];
-          out[i] = !last && s < 0 ? 0 : s;
-        }
-        v = out;
-      });
+      let v: Float32Array = input;
+      if (straight) sum += dot(straight, 0, input);
+      for (let at = 0; at < layers.length; at++) v = forward(layers[at], v, at < layers.length - 1);
       sum += v[0];
     }
     return sum / nets.length;
