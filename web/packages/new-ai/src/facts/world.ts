@@ -60,6 +60,14 @@ export interface Body {
   readonly oc: number;
   readonly flags: Dict;
   readonly shocked: boolean;
+  /** 13.09: it shot in the opponent's next (or current) turn or in the turn before that one, so it is not hidden then. */
+  readonly revealed: boolean;
+  /** Same object while the unit stays where it is, also when it is hurt (a cache key). */
+  readonly spot: object;
+  /** It really stands there; false for a unit imagined somewhere else. */
+  readonly stands: boolean;
+  /** Danger after a move is read from the danger map (danger.ts) instead of guessed. */
+  readonly exact: boolean;
 }
 
 export interface World {
@@ -116,7 +124,16 @@ function whereIs(u: Dict): Where {
   return ((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position) ? 'table' : 'undeployed';
 }
 
-export function readBody(ctx: EngineContext, state: State, id: string): Body | null {
+/** Has the unit given itself away for the opponent's next shooting? (13.09) */
+function gaveAway(state: State, id: string): boolean {
+  const u = (state.units as Dict)[id] as Dict;
+  const m = state.meta as Dict;
+  const now = n(m.battle_round, 1) * 2 + (n(m.active_player) === 1 ? 0 : 1);
+  const theirs = n(m.active_player) === n(u.owner) ? now + 1 : now;
+  return groupOf(state, id).some((p) => theirs - n(((state.units as Dict)[p] as Dict).flags?.last_shot_idx, -100) < 2);
+}
+
+export function readBody(ctx: EngineContext, state: State, id: string, exact = false): Body | null {
   const units = state.units as Dict;
   const parts = groupOf(state, id);
   const head = units[id] as Dict;
@@ -171,6 +188,10 @@ export function readBody(ctx: EngineContext, state: State, id: string): Body | n
     oc: shocked ? 0 : models.reduce((a, m) => a + m.oc, 0),
     flags: fl,
     shocked,
+    revealed: exact && gaveAway(state, id),
+    spot: models,
+    stands: true,
+    exact,
   };
 }
 
@@ -184,13 +205,13 @@ function signature(state: State, id: string): string {
 const signatures = new WeakMap<Body, string>();
 
 /** `before`: an earlier reading of the same game; units that have not changed since are reused. */
-export function readWorld(ctx: EngineContext, state: State, table: Table, before?: World): World {
+export function readWorld(ctx: EngineContext, state: State, table: Table, before?: World, exact = false): World {
   const bodies = new Map<string, Body>();
   for (const [id, u] of Object.entries(state.units as Dict)) {
     if (u.attached_to) continue;
-    const sign = signature(state, id);
+    const sign = `${signature(state, id)}${exact ? (gaveAway(state, id) ? 'r' : 'e') : ''}`;
     const old = before?.bodies.get(id);
-    const b = old && signatures.get(old) === sign ? old : readBody(ctx, state, id);
+    const b = old && signatures.get(old) === sign ? old : readBody(ctx, state, id, exact);
     if (!b) continue;
     signatures.set(b, sign);
     bodies.set(id, b);
@@ -244,7 +265,7 @@ export function asTarget(b: Body): Target {
 
 /** The same unit with its models somewhere else (positions in the order of `models`). */
 export function placed(b: Body, at: readonly (Pt & { rot?: number })[], flags: Dict = {}): Body {
-  return { ...b, where: 'table', inside: null, models: b.models.map((m, i) => ({ ...m, base: { ...m.base, x: at[i].x, y: at[i].y, rot: at[i].rot ?? m.base.rot } })), flags: { ...b.flags, ...flags } };
+  return { ...b, spot: {}, stands: false, where: 'table', inside: null, models: b.models.map((m, i) => ({ ...m, base: { ...m.base, x: at[i].x, y: at[i].y, rot: at[i].rot ?? m.base.rot } })), flags: { ...b.flags, ...flags } };
 }
 
 /** The whole unit shifted so that its middle is at `to`. */
@@ -281,7 +302,7 @@ export function withBodies(w: World, changes: readonly (readonly [string, Body |
     else if (old) {
       bodies.delete(id);
       kills[old.owner === 1 ? 2 : 1] += 1;
-      for (const p of bodies.values()) if (p.inside === id) bodies.set(p.id, { ...p, inside: null, where: 'table', models: old.models.length ? p.models.map((m) => ({ ...m, base: { ...m.base, x: old.models[0].base.x, y: old.models[0].base.y } })) : p.models });
+      for (const p of bodies.values()) if (p.inside === id) bodies.set(p.id, { ...p, spot: {}, stands: false, inside: null, where: 'table', models: old.models.length ? p.models.map((m) => ({ ...m, base: { ...m.base, x: old.models[0].base.x, y: old.models[0].base.y } })) : p.models });
     }
   }
   return { ...w, kills, ...more, bodies };
