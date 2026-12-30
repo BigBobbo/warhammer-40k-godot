@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Step 3 (speed) is done. Step 4 (first learned judge) is under way.
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed) and 4 (first learned judge) are done. Steps 5 to 7 are being played out.
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
@@ -64,6 +64,22 @@ One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official board
 - Without the short cut for games nobody follows (D27), an imagined turn takes 2.1 s, not 0.9.
 - What it means: in 10 seconds on one core, about 10 imagined turns from the start of Movement. Looking hard at every movement step (15 a turn) is out of reach in a live game. Looking at the best few steps is not.
 
+## The first learned judge (step 4, 2026-12-30)
+
+**It passes the checkpoint.** It learned from 4,318 games of the new AI against itself: boards A, B and C, both armies in both seats. The figures are for 864 of those games, which it never saw while learning or while its settings were chosen.
+
+| On unseen games | Error (log loss, lower is better) | Picks the winner |
+|---|---|---|
+| Who is ahead on points | 0.505 | 73.3% |
+| Hand-written judge | 0.490 | 73.9% |
+| **Learned judge** | **0.451** | **78.0%** |
+
+- Better than "ahead on points" by 0.054 (95% range 0.039 to 0.069, counting whole games). It is better in every round. Before round 1 nobody can tell.
+- "Ahead on points" got its best form: the chance of winning for that lead, fitted separately for every half round.
+- When it says 65%, it happens 66% of the time.
+- It is three small networks averaged, reading 302 numbers. Weights: `web/packages/new-ai/weights/judge-2.json`. Code: `src/judge/features.ts`, `src/judge/learned.ts`. Trainer and checkpoint: `training/train.py`.
+- The Orks win about 60% of these games. The judge is always asked for one seat, so this does not favour either version in a match.
+
 ## Decisions to review
 
 | # | Decision | Why |
@@ -100,6 +116,8 @@ One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official board
 | D30 | The learned judge reads about 300 worked-out numbers (points, objectives, threats, each unit's strength and place), not raw positions | Needs far fewer games. Can be replaced by a richer view later |
 | D31 | Training games: 40% by the book, 60% with small random changes of mind, sometimes for one side only | Otherwise the judge only ever sees one style of play |
 | D32 | A draw counts as half a win | Simplest reading |
+| D34 | Inside an imagined turn both sides play with the quick hand-written judge. The learned one scores only the end | About 0.35 s a turn instead of 1.2 s |
+| D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 dice outcomes each, dropping the worse half half way | The design's 290 imagined turns per decision would take over a minute each |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
 ### Simple for now
