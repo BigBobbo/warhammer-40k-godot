@@ -2,7 +2,7 @@
 // some decisions thinks hard about several options, writing down the picture right after each option and what the
 // turn came to in the end. training/looks.py teaches the judge to see it at once.
 //   node scripts/looks.ts <out folder> <first seed> <games> --judge=<weights.json> [--end=<weights.json>] [--share=0.12] [--steps=6] [--dice=4] [--turns=1] [--stop=<file>]
-// `--judge` plays and makes the first impression, `--end` scores the end of the imagined turns (default: the same).
+// `--judge` plays and makes the first impression (the hand-written one plays inside the imagined turns: faster), `--end` scores the end of the imagined turns (default: the same).
 // One file per game, laid out as scripts/pack.ts does it: header length, header, then the numbers column by column.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -12,6 +12,7 @@ import { custodesSeat, featureNames, features } from '../src/judge/features.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
+import { worthALook } from './match.ts';
 import { settingOf } from './selfplay.ts';
 
 interface Look { readonly custodes: boolean; readonly phase: number; readonly round: number; readonly question: boolean; readonly options: { /** Chance, what the picture does not show, and the row of the picture. */ o: [number, number, number][]; /** One value for each throw of the dice. */ v: number[]; label: string }[] }
@@ -38,7 +39,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   const random = (): number => (s = (s * 48271) % 2147483647) / 2147483647;
   const seats = ([1, 2] as const).map((seat: Seat) => {
     let seen: readonly (readonly number[])[] = [];
-    const think = createThinker({ data: room.ctx.data as never, judge: end, dice: Number(opt('dice', '4')), turns: Number(opt('turns', '1')), seed: seed * 10 + seat, inside: { judge }, onLook: (_l, v) => { seen = v; } });
+    const think = createThinker({ data: room.ctx.data as never, judge: end, dice: Number(opt('dice', '4')), turns: Number(opt('turns', '1')), seed: seed * 10 + seat, inside: { judge: createJudge() }, onLook: (_l, v) => { seen = v; } });
     return {
       ai: new NewAiSeat(createBrain({
         data: room.ctx.data as never, seat, seed: seed * 10 + seat, judge, noise: noise[seat - 1],
@@ -46,7 +47,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
           steps: Number(opt('steps', '6')), within: 0.12,
           choose: (c) => {
             const phase = Number(c.state.meta.phase);
-            if (phase < 6 || random() > share) return 0;
+            if (!worthALook(c) || random() > share) return 0;
             const pick = think(c);
             looks.push({
               custodes: custodesSeat(c.steps[0]!.outcomes![0]!.world) === seat, phase, round: Number(c.state.meta.battle_round), question: c.question !== null,
