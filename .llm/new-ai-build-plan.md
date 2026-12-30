@@ -92,7 +92,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | **Blend**: the average of judge-3 and the hand-written judge (by their odds) | judge-2 | 398 | **55.3%** (51.5 to 58.8) | +3.6 (1.4 to 5.6) |
 | judge-4 (9,104 games) in the blend | Blend | 98 | 47.4% (39.8 to 55.6): not better | -1.5 |
 | Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
-| **Preferences**, corrected rules: the version players get | Blend | 192 | **76.0%** (70.8 to 81.3) | +13.0 (10.2 to 15.6) |
+| **Preferences**, corrected rules: the version players get | Blend | 232 | **75.0%** (70.3 to 79.7) | +12.9 (10.5 to 15.3) |
+| Preferences, second round, full step (244 kinds changed) | the version above | 400 | 47.6% (44.4 to 50.9): worse | -2.3 (-3.6 to -0.8) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -103,6 +104,9 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 
 - **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
 - **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
+
+- **A second full round of preferences** made it a little worse: 244 small changes at once, most of them within the noise. Three smaller steps are being matched. Fixed beforehand: the best of the three must then win a fresh match on new seeds before it goes into the game.
+- **Thinking ahead** is matched against the version players get, on the corrected rules, until about 08:20 UTC on 2026-12-30, whatever the score is by then.
 
 ## Decisions to review
 
