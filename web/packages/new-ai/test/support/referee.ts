@@ -19,7 +19,7 @@ interface Man { readonly unit: string; readonly id: string; readonly model: Dict
 /** A unit as the rules see it: an Attached unit (19.01) is one unit. */
 interface Squad { readonly id: string; readonly parts: Dict[]; readonly owner: Seat; readonly men: Man[]; readonly words: ReadonlySet<string> }
 
-interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number }
+interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number; spears?: boolean }
 interface Leg extends P { readonly rot?: number }
 interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number; calistus?: boolean }
 
@@ -233,6 +233,9 @@ export class Referee {
         // to move": that move goes through all types of model. A unit without the ability cannot use it
         const to = this.rootOf(String(a.target_unit_id ?? ''));
         const [g, u] = [this.going.get(to), was.get(to)];
+        // At Spear's Length (Solar Watch, 1CP): "when a friendly ADEPTUS CUSTODES unit is selected to make a fall-back move:
+        // that fall-back move does not prevent your unit from being eligible to shoot"
+        if (/at_spears_length$/.test(String(a.stratagem_id)) && u && g?.type === 'fall_back' && u.words.has('ADEPTUS CUSTODES') && this.detachments[u.owner].includes('Solar Watch')) this.log(to).spears = true;
         if (!/katah_calistus$/.test(String(a.stratagem_id)) || !u) break;
         const able = u.words.has('ADEPTUS CUSTODES') && u.parts.every((x) => ((x.meta.abilities ?? []) as Dict[]).some((y) => y.name === "Martial Ka'tah"));
         this.ok("Martial Ka'tah: CALISTUS", able && g !== undefined && !g.calistus && this.phase === 7 && u.owner === Number(state.meta.active_player), a, () => `${to}: not a unit that can use it now`);
@@ -314,11 +317,10 @@ export class Referee {
         this.ok('11.02 not engaged', this.engagedWith(before, was, -E).length === 0, a, () => 'is engaged');
         this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
         const rush = before.parts.some((u) => u.flags?.effect_advance_and_charge);
-        this.ok('11.02 no charge after advancing', !r.advanced || rush, a, () => 'advanced');
+        const junkies = this.junkies(before);
+        this.ok('11.02 no charge after advancing', !r.advanced || rush || junkies, a, () => 'advanced');
         // the Solar Watch detachment's Talon Sortie lets ADEPTUS CUSTODES charge after falling back
         const talon = this.detachments[before.owner].includes('Solar Watch') && before.words.has('ADEPTUS CUSTODES');
-        // Kult of Speed's Adrenaline Junkies: a friendly SPEED FREEKS unit's fall-back move does not prevent a charge
-        const junkies = this.detachments[before.owner].includes('Kult of Speed') && before.words.has('SPEED FREEKS');
         this.ok('11.02 no charge after falling back', !r.fellBack || talon || junkies, a, () => 'fell back');
         this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
         this.ok('23.04 AIRCRAFT do not charge', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT');
@@ -333,6 +335,9 @@ export class Referee {
       default: break;
     }
   }
+
+  /** Kult of Speed, Adrenaline Junkies: a friendly SPEED FREEKS unit's advance or fall-back move does not prevent a charge, and gives its ranged attacks [ASSAULT]. */
+  private junkies(q: Squad): boolean { return this.detachments[q.owner].includes('Kult of Speed') && q.words.has('SPEED FREEKS'); }
 
   private inZone(p: P, seat: Seat, slack = E): boolean {
     const z = this.zones[seat];
@@ -354,7 +359,7 @@ export class Referee {
     const r = this.log(id);
     this.ok('10.02 one shooting a phase', !r.shot, a, () => 'already shot');
     r.shot = 1;
-    this.ok('09.07 no shooting after falling back', !r.fellBack, a, () => 'fell back');
+    this.ok('09.07 no shooting after falling back', !r.fellBack || r.spears === true, a, () => 'fell back');
     const held = this.engagedWith(q, was, -E);
     const used = new Set<string>();
     const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -377,7 +382,7 @@ export class Referee {
         this.ok('04.01 a weapon shoots once, with one of its profiles', !used.has(k), a, () => `${k} ${x.weapon_id}`);
         used.add(k);
       }
-      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted);
+      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || this.junkies(q);
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
       if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && held.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);

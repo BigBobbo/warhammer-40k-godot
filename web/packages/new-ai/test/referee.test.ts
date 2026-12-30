@@ -159,6 +159,26 @@ catches('a charge after falling back', /no charge after falling back/, (bad) => 
   return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
 });
 
+// ... and after advancing
+catches('a charge after advancing by the wrong unit', /no charge after advancing/, (bad) => {
+  const id = bad ? WAGON : 'U_RUKKATRUKK_SQUIGBUGGIES_A';
+  const s = table({ [id]: [[X + 5, Y + 2]], [PROSECUTORS]: row(X + 1, Y + 9, 2) });
+  const r = new Referee(s);
+  const after = walk(r, s, id, 'BEGIN_ADVANCE', [[X + 5, Y + 2.5]], { advance_roll: 3 });
+  r.saw({ type: 'DECLARE_CHARGE', actor_unit_id: id }, after);
+  return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
+});
+
+// the Solar Watch stratagem At Spear's Length allows it, for a fall-back move
+catches('shooting after falling back', /no shooting after falling back/, (bad) => {
+  const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 2), [BOYZ]: row(X + 1, Y + 9, 2) });
+  const r = new Referee(s);
+  r.saw({ type: 'BEGIN_FALL_BACK', actor_unit_id: PROSECUTORS }, s);
+  if (!bad) r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'faction_ac_solar_watch_at_spears_length', target_unit_id: PROSECUTORS }, s);
+  r.saw({ type: 'SHOOT', actor_unit_id: PROSECUTORS, payload: { assignments: [] } }, s);
+  return r.breaches.filter((b) => /SHOOT/.test(b));
+});
+
 catches('a charge longer than its roll', /11\.04/, (bad) => {
   const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 1), [BOYZ]: row(X + 1, Y + 8, 1) });
   s.phase_state.charge = { pending_charges: { [PROSECUTORS]: { dice_rolls: bad ? [1, 2] : [4, 3] } } };
