@@ -8,7 +8,7 @@ import { nodeGzipCodec } from '@w40k/engine/state/node';
 import type { Dict } from '../src/flows.ts';
 import { boardView } from '../src/view.ts';
 import { renderBoardSvg } from '../src/svg.ts';
-import { controlLabel, flashColor, objectiveControlOf, objectiveDisplayId, objectiveFlashes, objectiveFlashSvg, objectiveLabelsSvg, playerBorderColor, FLASH_TOTAL_MS } from '../src/objective-markers.ts';
+import { areaBadgesSvg, controlLabel, flashColor, objectiveControlOf, objectiveDisplayId, objectiveFlashes, objectiveFlashSvg, objectiveLabelsSvg, playerBorderColor, FLASH_TOTAL_MS } from '../src/objective-markers.ts';
 
 function state(): Dict {
   const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/asym_orks_vs_custodes_postdeploy.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
@@ -115,4 +115,12 @@ test('flash: only when the controller changed between renders, never on the firs
   assert.match(svg, /begin="1.5s" dur="1s"/);
   assert.equal(FLASH_TOTAL_MS, 1000);
   assert.equal(objectiveFlashSvg([]), '');
+});
+
+test('area badges: an operation marker shows on its terrain area; a board without any draws nothing for them', () => {
+  const view = { areaBadges: [{ id: 'area-1', x: 100, y: 200, text: 'MARKER C' }] };
+  const g = areaBadgesSvg(view);
+  assert.match(g, /<g class="area-badge" data-terrain="area-1"[^>]*><text [^>]*x="100" y="200"[^>]*>MARKER C<\/text><\/g>/);
+  assert.equal(areaBadgesSvg({}), '');
+  assert.doesNotMatch(renderBoardSvg(state(), {}), /area-badge/);
 });

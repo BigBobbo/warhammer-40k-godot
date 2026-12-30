@@ -206,7 +206,8 @@ export function mapSvgParts(v: BoardView, opts: MapSvgOptions, slot: (where: Boa
   }
   // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
   if (hooks.objectiveLabels) for (const o of v.objectives) out.push(hooks.objectiveLabels(o));
-  if (hooks.areaBadges) out.push(hooks.areaBadges(v));
+  const marks = hooks.areaBadges?.(v) ?? '';
+  if (marks !== '') out.push(marks);
   out.push('</g>');
   if (th.mapGroupId !== undefined || faded) out.push('</g>');
   return out;
