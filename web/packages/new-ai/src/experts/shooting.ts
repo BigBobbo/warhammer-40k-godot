@@ -95,6 +95,18 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
       out.push(fire(look, b, plan));
     }
   }
+  // every way to share the guns between two targets: the strongest one, two, … guns at the first, the rest at the second
+  if (look.wide > 1) {
+    const guns = [...new Set([...all].sort((x, y) => y.damage.mean - x.damage.mean).map((a) => a.weapon.gun))];
+    for (const one of targets) for (const two of targets) for (let n = 1; one !== two && n < guns.length; n++) {
+      const first = new Set(guns.slice(0, n));
+      const plan = choose(prices, all.filter((a) => a.target === (first.has(a.weapon.gun) ? one : two)), one, false, b);
+      const key = plan.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join();
+      if (plan.length === 0 || seen.has(key)) continue;
+      seen.add(key);
+      out.push(fire(look, b, plan));
+    }
+  }
   return out;
 }
 
