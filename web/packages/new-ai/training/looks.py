@@ -12,8 +12,8 @@ import torch
 from torch import nn
 
 ap = argparse.ArgumentParser()
-ap.add_argument('looks'); ap.add_argument('games'); ap.add_argument('--start'); ap.add_argument('--out'); ap.add_argument('--hidden', type=int, default=64)
-ap.add_argument('--members', type=int, default=2); ap.add_argument('--epochs', type=int, default=20); ap.add_argument('--lr', type=float, default=3e-4); ap.add_argument('--threads', type=int, default=2)
+ap.add_argument('looks'); ap.add_argument('games'); ap.add_argument('--start', required=True); ap.add_argument('--out');
+ap.add_argument('--epochs', type=int, default=20); ap.add_argument('--lr', type=float, default=3e-4); ap.add_argument('--threads', type=int, default=2)
 ap.add_argument('--rank', type=float, default=1.0); ap.add_argument('--drop', type=float, default=0.3); ap.add_argument('--decay', type=float, default=0.03); ap.add_argument('--tune', action='store_true')
 a = ap.parse_args(); torch.set_num_threads(a.threads)
 
@@ -60,7 +60,8 @@ exec(src[:src.index('# games are shared out by seed')], env)
 GX, GG, GY = env['X'], env['G'], env['D']['win'][env['G']]; seed = env['D']['seed'][GG]; gp = (seed * 7919 // 7) % 10
 gw = (1 / np.bincount(GG)[GG]).astype(np.float32); gtr, gva, gte = gp > 2, gp == 2, gp < 2
 
-mu, sd = GX[gtr].mean(0), GX[gtr].std(0); sd[sd < 1e-3] = 1.0
+# it starts from what the judge already knows
+K = json.load(open(a.start)); assert len(K['use']) == GX.shape[1]; mu, sd = np.array(K['mean'], dtype=np.float32), np.array(K['scale'], dtype=np.float32)
 z = lambda q: torch.tensor(np.clip((q - mu) / sd, -5, 5).astype(np.float32))
 Z, GZ = z(X[ROW]), z(GX); T = lambda v: torch.tensor(np.asarray(v))
 tp, tb, ts, topt, tv, tl = T(O_p), T(O_b), T(O_sign), T(O_opt), T(VM), T(OPT_look); GYt, GW = T(GY.astype(np.float32)), T(gw / gw.mean())
@@ -68,11 +69,18 @@ first = np.searchsorted(OPT_look, np.arange(nl)); ofirst = np.searchsorted(O_opt
 
 
 class Net(nn.Module):
-    def __init__(self):
-        super().__init__(); n = Z.shape[1]
-        self.body = nn.Sequential(nn.Dropout(a.drop / 2), nn.Linear(n, a.hidden), nn.ReLU(), nn.Dropout(a.drop), nn.Linear(a.hidden, 32), nn.ReLU()); self.win = nn.Linear(32, 1); self.straight = nn.Linear(n, 1, bias=False); nn.init.zeros_(self.straight.weight)
+    def __init__(self, m):
+        super().__init__(); self.layers = nn.ModuleList(); n = Z.shape[1]
+        for l in m['layers']:
+            f = nn.Linear(n, l['n']); f.weight.data = torch.tensor(l['w']).reshape(l['n'], n); f.bias.data = torch.tensor(l['b']); self.layers.append(f); n = l['n']
+        self.straight = nn.Linear(Z.shape[1], 1, bias=False); self.straight.weight.data = torch.tensor(m['straight']).reshape(1, -1)
 
-    def forward(self, q): return (self.win(self.body(q)) + self.straight(q))[:, 0]
+    def forward(self, q):
+        v = q
+        for i, l in enumerate(self.layers):
+            v = nn.functional.dropout(v, a.drop, self.training) if i else v
+            v = l(v); v = torch.relu(v) if i < len(self.layers) - 1 else v
+        return (v + self.straight(q))[:, 0]
 
 
 def options(odds, out, base):
@@ -107,9 +115,15 @@ def game_loss(nets, i):
     y, w = GY[i], gw[i]; p = np.clip(p, 1e-4, 1 - 1e-4); return -(w * (y * np.log(p) + (1 - y) * np.log(1 - p))).sum() / w.sum()
 
 
+def rank_loss(nets, ls):
+    """How far off the differences between the options of a look are (smooth, unlike the regret: used to know when to stop)."""
+    outs, re, opts, lk, n = batch(ls)
+    with torch.no_grad(): v = options(torch.stack([m(Z[outs]) for m in nets]).mean(0), (tp[outs], re, ts[outs], tb[outs]), len(opts)); return float(((centred(v, lk, n) - centred(tv[opts], lk, n)) ** 2).mean())
+
+
 def fit(s):
-    torch.manual_seed(s); rng = np.random.default_rng(s); net = Net(); opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.decay)
-    L, GI = np.flatnonzero(tr_l), np.flatnonzero(gtr); best, state = 9e9, None; bad = 0; bce = nn.functional.binary_cross_entropy_with_logits
+    torch.manual_seed(s); rng = np.random.default_rng(s); net = Net(K['members'][s]); opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.decay)
+    L, GI = np.flatnonzero(tr_l), np.flatnonzero(gtr); net.eval(); bad = 0; best = game_loss([net], gva) + a.rank * 100 * rank_loss([net], np.flatnonzero(va_l)); state = {k: t.clone() for k, t in net.state_dict().items()}; bce = nn.functional.binary_cross_entropy_with_logits
     vl = np.flatnonzero(va_l); steps = max(1, len(L) // 64)
     for e in range(a.epochs):
         net.train(); rng.shuffle(L)
@@ -118,24 +132,24 @@ def fit(s):
             outs, re, opts, lk, n = batch(L[k * 64:(k + 1) * 64]); v = options(net(Z[outs]), (tp[outs], re, ts[outs], tb[outs]), len(opts))
             loss = loss + a.rank * 100 * ((centred(v, lk, n) - centred(tv[opts], lk, n)) ** 2).mean()
             opt.zero_grad(); loss.backward(); opt.step()
-        net.eval(); g = game_loss([net], gva); r = regret(value([net], vl), vl).mean(); m = g + a.rank * 5 * r
+        net.eval(); g = game_loss([net], gva); r = rank_loss([net], vl); m = g + a.rank * 100 * r
         if m < best: best, state, bad = m, {k: t.clone() for k, t in net.state_dict().items()}, 0
         else:
             bad += 1
             if bad > 4: break
-        if e % 4 == 0: print(f'  {s}.{e}: games {g:.4f} regret {r:.4f}', flush=True)
+        if e % 4 == 0: print(f'  {s}.{e}: games {g:.4f} differences {r * 1e4:.3f}', flush=True)
     net.load_state_dict(state); net.eval(); return net
 
 
-nets = [fit(s) for s in range(a.members)]
+old = [Net(m).eval() for m in K['members']]; nets = [fit(s) for s in range(len(K['members']))]
 use = va_l if a.tune else te_l; ls = np.flatnonzero(use); q = regret(value(nets, ls), ls)
-# what the first choice was when the look was taken (option 0), and a blind pick
-zero = np.zeros(no); zero[first] = 1; b = regret(zero, ls); blind = np.array([VM[first[l]:oend[l]].max() - VM[first[l]:oend[l]].mean() for l in ls])
+# what the judge it started from would choose, and a blind pick
+b = regret(value(old, ls), ls); blind = np.array([VM[first[l]:oend[l]].max() - VM[first[l]:oend[l]].mean() for l in ls])
 rg = np.random.default_rng(1); d = b - q; boot = np.sort([d[rg.integers(0, len(d), len(d))].mean() for _ in range(2000)])
-print(f'given away per decision on {len(ls)} unseen looks: first choice then {b.mean():.4f}, taught {q.mean():.4f} (better by {d.mean():.4f}, 95% {boot[50]:.4f} to {boot[1949]:.4f}), blind {blind.mean():.4f}')
-for p in sorted(set(L_phase[ls])): i = L_phase[ls] == p; print(f'  phase {p}: {i.sum()} looks, then {b[i].mean():.4f}, taught {q[i].mean():.4f}, blind {blind[i].mean():.4f}')
-print('who wins, unseen games: loss', round(float(game_loss(nets, gva if a.tune else gte)), 4))
+print(f'given away per decision on {len(ls)} unseen looks: before {b.mean():.4f}, taught {q.mean():.4f} (better by {d.mean():.4f}, 95% {boot[50]:.4f} to {boot[1949]:.4f}), blind {blind.mean():.4f}')
+for p in sorted(set(L_phase[ls])): i = L_phase[ls] == p; print(f'  phase {p}: {i.sum()} looks, before {b[i].mean():.4f}, taught {q[i].mean():.4f}, blind {blind[i].mean():.4f}')
+print('who wins, unseen games: loss', round(float(game_loss(old, gva if a.tune else gte)), 4), 'before,', round(float(game_loss(nets, gva if a.tune else gte)), 4), 'taught')
 if a.out:
     r = lambda t: [float(f'{v:.4g}') for v in t.detach().numpy().reshape(-1)]
     json.dump(dict(games=int(GG.max() + 1), looks=nl, numbers=GX.shape[1], use=list(range(GX.shape[1])), mean=[float(f'{v:.5g}') for v in mu], scale=[float(f'{v:.5g}') for v in sd],
-                   members=[dict(straight=r(m.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [m.body[1], m.body[4], m.win]]) for m in nets]), open(a.out, 'w')); print('wrote', a.out)
+                   members=[dict(straight=r(m.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in m.layers]) for m in nets]), open(a.out, 'w')); print('wrote', a.out)
