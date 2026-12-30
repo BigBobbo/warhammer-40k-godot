@@ -2,6 +2,7 @@
 # Practice games or matches on a machine of their own. Results are committed to the branch that is checked out and
 # pushed every 20 minutes, in web/packages/new-ai/farm/.
 #   scripts/farm.sh <job name> <minutes> selfplay <first seed> [selfplay options]
+#   scripts/farm.sh <job name> <minutes> looks <first seed> [looks options]
 #   scripts/farm.sh <job name> <minutes> match <first seed> <version> <version>     (see scripts/match.ts)
 # One process per core; process p uses seeds from <first seed> + p * 2000.
 set -u
@@ -13,11 +14,16 @@ run() {
   local p=$1 s=$((first + $1 * 2000)); shift
   while [ ! -f "$work/STOP" ] && [ "$(date +%s)" -lt $end ]; do
     if [ $kind = selfplay ]; then node --no-warnings scripts/selfplay.ts "$work" $s 40 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 40))
+    elif [ $kind = looks ]; then node --no-warnings scripts/looks.ts "$work" $s 10 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 10))
     else node --no-warnings scripts/match.ts "$1" "$2" $s 6 >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 6)); fi
   done
 }
 hand_in() {
-  if [ $kind = selfplay ]; then node --no-warnings scripts/pack.ts "$work" "farm/$job-$(date +%H%M).pack.gz"; else cat "$work"/match-*.jsonl > "farm/$job.jsonl"; fi
+  if [ $kind = selfplay ]; then node --no-warnings scripts/pack.ts "$work" "farm/$job-$(date +%H%M).pack.gz"
+  elif [ $kind = looks ]; then
+    touch "$work/handed.txt"; (cd "$work"; ls | grep 'look.gz$' | grep -vxFf handed.txt > new.txt)
+    [ -s "$work/new.txt" ] && tar -C "$work" -cf "farm/$job-$(date +%H%M).tar" -T "$work/new.txt" && cat "$work/new.txt" >> "$work/handed.txt"
+  else cat "$work"/match-*.jsonl > "farm/$job.jsonl"; fi
   [ -n "${NO_PUSH:-}" ] && return
   git add -f farm && git commit -qm "Practice games: $job" && for i in 1 2 3 4; do git push -q -u origin HEAD && break; sleep $((i * 4)); done
 }
