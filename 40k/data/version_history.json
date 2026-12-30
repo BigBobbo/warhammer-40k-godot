@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.246.0",
+      "date": "2026-12-30",
+      "summary": "Web game: the new AI has learned to judge a battle, and plays better",
+      "changes": [
+        "The new AI now judges who is winning from thousands of practice games it played against itself. Before, it used hand-written estimates.",
+        "In test matches with the two default armies it wins about 6 in 10 games against its previous version. With any other army it plays as before.",
+        "The new AI no longer gets stuck when a stratagem changes how far a unit can fall back.",
+        "The new AI always puts its aircraft in reserve before it says it is ready."
+      ]
+    },
+    {
       "version": "1.245.0",
       "date": "2026-12-30",
       "summary": "Web game: the other nine mission cards score as printed",

@@ -130,7 +130,7 @@ function flight(b: Body): MoveOptions[] {
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, opts: readonly MoveOptions[] = flight(b)): Option[] {
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, opts: readonly MoveOptions[] = flight(b), keep = KEEP): Option[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
   const stay = look.judge.winChance(look.world, look.seat) + now;
@@ -141,7 +141,7 @@ function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind:
     if (cap <= 0) continue;
     const mode: MoveOptions = kind === 'FALL_BACK' && !isBig(b) ? { ...o, through: escapes(look, b) } : o;
     const rough = look.place.moveSpots(b, cap, mode).map((s) => ({ s, v: worth(look, prices, foes, b, shifted(b, s.at, flags), can) }));
-    for (const { s, v } of thin(rough, KEEP)) {
+    for (const { s, v } of thin(rough, keep)) {
       if (kind !== 'FALL_BACK' && first && v <= stay + 1e-5) continue;
       const make = (at: Body, actions: readonly Dict[]): Option => step(look, NAME, `${kind.toLowerCase()} ${b.name}${o.flying ? ' (flying)' : ''}`, actions, with1(look, b, at), followUp(look, prices, at, can, foes) - now);
       out.push({ ...make(shifted(b, s.at, flags), []), finish: () => {
@@ -215,7 +215,9 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;
   if (staged) out.push(step(look, NAME, 'start the move again', [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }], look.world, 0.5));
-  else out.push(...moves(look, prices, foes, b, kind, cap, null, [{ flying: Boolean(m.took_to_skies) }]));
+  else out.push(...moves(look, prices, foes, b, kind, cap, null, [{ flying: Boolean(m.took_to_skies) }], KEEP * 3));
+  // the move was announced, but a stratagem since then has changed how far it goes and no place fits: it is called off
+  if (kind === 'FALL_BACK' && !staged) out.push(step(look, NAME, `${b.name} stays after all`, [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }, { type: 'REMAIN_STATIONARY', actor_unit_id: id, player: look.seat }], look.world, -0.02));
   // 09.05: having advanced, the unit may still stay where it is
   if (kind !== 'FALL_BACK' && !staged) {
     const still = { ...b, flags: { ...b.flags, moved: true, advanced: kind === 'ADVANCE' } };
