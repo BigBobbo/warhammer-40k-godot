@@ -159,6 +159,41 @@ catches('a charge after falling back', /no charge after falling back/, (bad) => 
   return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
 });
 
+// ... and after advancing
+catches('a charge after advancing by the wrong unit', /no charge after advancing/, (bad) => {
+  const id = bad ? WAGON : 'U_RUKKATRUKK_SQUIGBUGGIES_A';
+  const s = table({ [id]: [[X + 5, Y + 2]], [PROSECUTORS]: row(X + 1, Y + 9, 2) });
+  const r = new Referee(s);
+  const after = walk(r, s, id, 'BEGIN_ADVANCE', [[X + 5, Y + 2.5]], { advance_roll: 3 });
+  r.saw({ type: 'DECLARE_CHARGE', actor_unit_id: id }, after);
+  return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
+});
+
+// the Solar Watch stratagem At Spear's Length allows it, for a fall-back move
+catches('shooting after falling back', /no shooting after falling back/, (bad) => {
+  const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 2), [BOYZ]: row(X + 1, Y + 9, 2) });
+  const r = new Referee(s);
+  r.saw({ type: 'BEGIN_FALL_BACK', actor_unit_id: PROSECUTORS }, s);
+  if (!bad) r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'faction_ac_solar_watch_at_spears_length', target_unit_id: PROSECUTORS }, s);
+  r.saw({ type: 'SHOOT', actor_unit_id: PROSECUTORS, payload: { assignments: [] } }, s);
+  return r.breaches.filter((b) => /SHOOT/.test(b));
+});
+
+// 10.06: a vehicle may shoot the enemy it is itself engaged with (2" or less), also when others are engaged with it too
+catches('a shot into the melee of others', /17\.03/, (bad) => {
+  const s = table({ [WAGON]: [[X + 5, Y + 2]], [PROSECUTORS]: [[X + 5, Y + 20]], [BOYZ]: [[X + 5, Y + 20]] });
+  const [wagon, foe, boy] = [s.units[WAGON].models[0], s.units[PROSECUTORS].models[0], s.units[BOYZ].models[0]];
+  const r0 = Number(foe.base_mm) / 25.4 / 2;
+  const deep = Number(wagon.base_dimensions.width) / 25.4 / 2;
+  const y = Y + 2 + (bad ? 2.1 : 1.98) + r0;
+  foe.position = { x: (X + 5) * 40, y: (y + deep) * 40 };
+  boy.position = { x: (X + 5) * 40, y: (y + deep + 2) * 40 };
+  const r = new Referee(s);
+  const gun = s.units[WAGON].meta.weapons.find((w: Dict) => /ranged/i.test(w.type));
+  r.saw({ type: 'SHOOT', actor_unit_id: WAGON, payload: { assignments: [{ weapon_id: `${gun.name}_ranged`, target_unit_id: PROSECUTORS, model_ids: [wagon.id] }] } }, s);
+  return r.breaches.filter((b) => /17\.03/.test(b));
+});
+
 catches('a charge longer than its roll', /11\.04/, (bad) => {
   const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 1), [BOYZ]: row(X + 1, Y + 8, 1) });
   s.phase_state.charge = { pending_charges: { [PROSECUTORS]: { dice_rolls: bad ? [1, 2] : [4, 3] } } };
