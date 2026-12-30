@@ -66,6 +66,10 @@
 {"seed":7100065,"board":"B","first":"custodes","asCustodes":[73,61],"asOrks":[67,67],"ended":true,"seconds":[39,29]}
 {"seed":7100066,"board":"C","first":"custodes","asCustodes":[58,75],"asOrks":[76,58],"ended":true,"seconds":[36,44]}
 {"seed":7100067,"board":"A","first":"orks","asCustodes":[67,64],"asOrks":[67,62],"ended":true,"seconds":[37,34]}
+{"seed":7100068,"board":"B","first":"orks","asCustodes":[62,64],"asOrks":[50,70],"ended":true,"seconds":[39,43]}
+{"seed":7100069,"board":"C","first":"orks","asCustodes":[54,65],"asOrks":[65,55],"ended":true,"seconds":[34,32]}
+{"seed":7100070,"board":"A","first":"custodes","asCustodes":[39,83],"asOrks":[75,34],"ended":true,"seconds":[34,33]}
+{"seed":7100071,"board":"B","first":"custodes","asCustodes":[53,64],"asOrks":[67,64],"ended":true,"seconds":[34,45]}
 {"seed":7102000,"board":"B","first":"orks","asCustodes":[65,75],"asOrks":[65,25],"ended":true,"seconds":[37,28]}
 {"seed":7102001,"board":"C","first":"orks","asCustodes":[57,75],"asOrks":[75,55],"ended":true,"seconds":[30,27]}
 {"seed":7102002,"board":"A","first":"custodes","asCustodes":[49,82],"asOrks":[73,50],"ended":true,"seconds":[35,35]}
@@ -134,6 +138,10 @@
 {"seed":7102065,"board":"A","first":"orks","asCustodes":[41,74],"asOrks":[70,41],"ended":true,"seconds":[29,28]}
 {"seed":7102066,"board":"B","first":"orks","asCustodes":[55,27],"asOrks":[29,55],"ended":true,"seconds":[41,42]}
 {"seed":7102067,"board":"C","first":"orks","asCustodes":[51,77],"asOrks":[74,60],"ended":true,"seconds":[41,36]}
+{"seed":7102068,"board":"A","first":"custodes","asCustodes":[18,73],"asOrks":[69,26],"ended":true,"seconds":[33,38]}
+{"seed":7102069,"board":"B","first":"custodes","asCustodes":[62,72],"asOrks":[72,52],"ended":true,"seconds":[32,33]}
+{"seed":7102070,"board":"C","first":"custodes","asCustodes":[58,59],"asOrks":[61,53],"ended":true,"seconds":[43,31]}
+{"seed":7102071,"board":"A","first":"orks","asCustodes":[62,76],"asOrks":[76,60],"ended":true,"seconds":[36,37]}
 {"seed":7104000,"board":"A","first":"custodes","asCustodes":[68,80],"asOrks":[81,66],"ended":true,"seconds":[39,35]}
 {"seed":7104001,"board":"B","first":"custodes","asCustodes":[56,86],"asOrks":[61,47],"ended":true,"seconds":[30,26]}
 {"seed":7104002,"board":"C","first":"custodes","asCustodes":[58,64],"asOrks":[49,61],"ended":true,"seconds":[37,32]}
@@ -202,6 +210,9 @@
 {"seed":7104065,"board":"C","first":"orks","asCustodes":[82,72],"asOrks":[68,67],"ended":true,"seconds":[25,25]}
 {"seed":7104066,"board":"A","first":"custodes","asCustodes":[53,78],"asOrks":[82,58],"ended":true,"seconds":[40,42]}
 {"seed":7104067,"board":"B","first":"custodes","asCustodes":[39,76],"asOrks":[70,54],"ended":true,"seconds":[28,30]}
+{"seed":7104068,"board":"C","first":"custodes","asCustodes":[68,52],"asOrks":[64,74],"ended":true,"seconds":[37,47]}
+{"seed":7104069,"board":"A","first":"orks","asCustodes":[33,84],"asOrks":[84,15],"ended":true,"seconds":[36,36]}
+{"seed":7104070,"board":"B","first":"orks","asCustodes":[75,63],"asOrks":[32,68],"ended":true,"seconds":[43,41]}
 {"seed":7106000,"board":"C","first":"custodes","asCustodes":[53,76],"asOrks":[73,70],"ended":true,"seconds":[42,32]}
 {"seed":7106001,"board":"A","first":"orks","asCustodes":[68,76],"asOrks":[75,72],"ended":true,"seconds":[30,30]}
 {"seed":7106002,"board":"B","first":"orks","asCustodes":[56,65],"asOrks":[57,58],"ended":true,"seconds":[35,30]}
@@ -270,3 +281,6 @@
 {"seed":7106065,"board":"B","first":"custodes","asCustodes":[64,72],"asOrks":[73,46],"ended":true,"seconds":[35,26]}
 {"seed":7106066,"board":"C","first":"custodes","asCustodes":[57,74],"asOrks":[73,41],"ended":true,"seconds":[32,32]}
 {"seed":7106067,"board":"A","first":"orks","asCustodes":[62,81],"asOrks":[81,44],"ended":true,"seconds":[40,38]}
+{"seed":7106068,"board":"B","first":"orks","asCustodes":[62,57],"asOrks":[66,72],"ended":true,"seconds":[43,39]}
+{"seed":7106069,"board":"C","first":"orks","asCustodes":[44,69],"asOrks":[80,66],"ended":true,"seconds":[36,41]}
+{"seed":7106070,"board":"A","first":"custodes","asCustodes":[62,60],"asOrks":[73,55],"ended":true,"seconds":[45,38]}
