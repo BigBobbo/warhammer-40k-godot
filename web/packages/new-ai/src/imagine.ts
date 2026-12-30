@@ -66,6 +66,6 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
     return left <= 0 || Boolean(room.state.meta.game_ended);
   };
   let actions = 0;
-  while (!over() && actions < (o.limit ?? 800 * (o.turns ?? 1)) && seats.some((s) => s.ai.act(s.host))) actions++;
+  while (!over() && actions < (o.limit ?? 400 * (o.turns ?? 1)) && seats.some((s) => s.ai.act(s.host))) actions++;
   return { state: room.state, ended: over(), actions };
 }
