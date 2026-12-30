@@ -1,0 +1,51 @@
+# Agreement: a trained model for each phase
+
+**Status: DRAFT, waiting for the user's approval. Do not start before that.** Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+
+## What we are building
+
+One small neural network per phase: deployment, command, movement, shooting, charge, fight.
+
+| | |
+|---|---|
+| Input | The position (the same description for every phase) and **one** possible move |
+| Output | One number: how promising that move is in this position |
+| Use | Code lists the legal moves, the model scores each one, the best few go to the judge, the judge picks |
+| Learns from | What the AI chooses when it thinks much harder |
+| Format | Its own weights file, one per phase. Each can be swapped alone |
+
+**These do not count as a trained model:** a table of nudges, a hand-written rule, a change to the judge, or one model shared by all phases.
+
+## Order, and where to stop
+
+| Step | Finished when | Then |
+|---|---|---|
+| 1. Find the weakest phase: give one expert at a time far more options and thinking time | Every phase has a result with its 95% range | **Stop.** The user picks the first phase |
+| 2. Train that phase's model | The four checks below have a result | **Stop.** Report, pass or fail |
+| 3. The other phases, one at a time | The same four checks for each | Report after each. Go on only if it passed |
+
+## Checks for each phase
+
+1. **It is a real model:** the same move in two different positions gets different scores. An automated test checks this. A nudge table cannot pass it.
+2. **It has learned:** on positions from games it never saw, it agrees with the harder thinking more often than today's expert with its nudges.
+3. **It plays better:** in matches where that expert is the only difference, it beats the version players have now (rule D36 in `new-ai-build-plan.md`). That phase's nudges are off in the new version.
+4. **It still plays legally:** the full test games and the web checks pass.
+
+A phase is "done" only when all four pass. Otherwise its status is "not built" or "failed", never "part done" or "proven".
+
+## If something does not work
+
+- Report it as failed, with the numbers. **Do not replace it with another method**, even one that wins more games. Offer that as an option and wait.
+- Fixing bugs, and changing the size, settings or amount of training of the same model, needs no approval. Anything that changes the tables above does.
+- "Keep going" or "I'm away" does not lift these rules. If the next thing needs an answer, stop there and say so.
+
+## Every report starts with this
+
+| Agreed | Done | Different from the agreement |
+|---|---|---|
+
+The last column is never left out. If nothing differs, it says "nothing".
+
+## Out of scope unless the user asks
+
+Godot code, a pull request or merge, spending money, enemy replies, a new trap finder.

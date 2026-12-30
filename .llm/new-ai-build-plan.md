@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. Step 6: thinking ahead is proven (a small gain) and in the game as a slower choice; enemy replies are not proven and stay off. Step 7 is **not** done: no expert has a trained model yet. A small table of learned nudges on the hand-written experts is proven (75% wins) and in the game; the first trap finder did not beat it. See "Where this differs from the design".
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. Step 6: thinking ahead is proven (a small gain) and in the game as a slower choice; enemy replies are not proven and stay off. Step 7 is **not** done: no expert has a trained model yet. A small table of learned nudges on the hand-written experts is proven (75% wins) and in the game; the first trap finder did not beat it. See "Where this differs from the design". What comes next, and the rules for it, are in `new-ai-phase-models.md`.
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
