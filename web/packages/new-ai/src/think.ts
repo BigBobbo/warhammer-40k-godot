@@ -1,7 +1,7 @@
 // The longer look (design section 2 and build step 5): plays the rest of the turn in the AI's head after each of the
 // best few steps, with the same dice for every one, and lets the judge say who is winning at the end of it.
 import type { EngineData } from '@w40k/engine/engine';
-import type { BrainOptions, Thinker } from './brain.ts';
+import type { BrainOptions, Choice, Thinker } from './brain.ts';
 import { quickMovement } from './experts/movement.ts';
 import { readWorld } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
@@ -29,6 +29,13 @@ export interface ThinkOptions {
   readonly seed?: number;
   /** Told what every step came to. */
   readonly onLook?: (labels: readonly string[], values: readonly (readonly number[])[], chosen: number) => void;
+}
+
+/** Moving and charging: there the options really differ. When shooting or fighting the best few come to the same (measured with 6 dice outcomes each).
+ * Nothing before the battle or in the Command phase, and no questions in the Movement phase (re-rolls and the like: many equal answers). */
+export function worthALook(c: Choice, phases: readonly number[] = [7, 9]): boolean {
+  const p = Number(c.state.meta.phase);
+  return phases.includes(p) && !(p === 7 && c.question !== null);
 }
 
 export function createThinker(o: ThinkOptions): Thinker {

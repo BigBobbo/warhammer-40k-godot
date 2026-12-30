@@ -471,6 +471,8 @@ export interface WorkerAiSeatOptions {
   humanSeats: number[];
   /** Seats the new AI plays (@w40k/new-ai): players to the engine, but nobody's to roll off for. */
   newAiSeats?: number[];
+  /** The new AI only: it plays its turn out in its head before it moves or charges. */
+  thinkAhead?: boolean;
   started: boolean;
   /** The player's own plans (AiData.userPlans: the page's localStorage; a worker has none). */
   userPlans?: Record<string, unknown>;
@@ -523,7 +525,7 @@ export class WorkerAiSeat {
       else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, newAiSeats: o.newAiSeats ?? [], started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, newAiSeats: o.newAiSeats ?? [], thinkAhead: o.thinkAhead ?? false, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */

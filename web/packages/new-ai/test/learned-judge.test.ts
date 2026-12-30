@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
-import { createBrain, createJudge, createThinker, NewAiSeat } from '../src/index.ts';
+import { createBrain, createJudge, createLeaning, createThinker, NewAiSeat } from '../src/index.ts';
 import type { Seat, Step } from '../src/index.ts';
 import { custodesSeat, featureNames, features, UNITS } from '../src/judge/features.ts';
+import { keyOf } from '../src/leanings.ts';
 import { createLearnedJudge, readNet } from '../src/judge/learned.ts';
 import type { JudgeWeights } from '../src/judge/learned.ts';
 import type { World } from '../src/facts/world.ts';
@@ -89,4 +90,14 @@ test('a recorded game can be played again, and gives the same pictures', () => {
   const end = replay(g, (r, i) => { const m = at.get(i); if (m) { const x = features(lookAt(r))!; assert.equal(Buffer.from(x.buffer).toString('base64'), m.x); same++; } });
   assert.ok(same > 60);
   assert.equal(Number((end.state.players as Dict)[String(g.custodes)].vp), g.vp[0]);
+});
+
+test('a leaning goes by the army, the expert and the kind of option', () => {
+  assert.equal(keyOf('orks', 'movement', 'advance Gunwagon Beta'), 'orks|movement|advance Gunwagon');
+  assert.equal(keyOf('orks', 'shooting', 'Gunwagon Alpha shoots Telemon Heavy Dreadnought Beta and Prosecutor Squad Alpha'), 'orks|shooting|Gunwagon shoots');
+  assert.equal(keyOf('custodes', 'shooting', 'Telemon Heavy Dreadnought Alpha: Cleanse'), 'custodes|shooting|Cleanse');
+  assert.equal(keyOf('orks', 'reactions', 'FIRE OVERWATCH: Gunwagon Beta'), 'orks|reactions|FIRE OVERWATCH');
+  const lean = createLeaning({ games: 1, add: { 'orks|movement|advance Gunwagon': -0.02 }, bonus: {} });
+  assert.equal(lean.add('orks|movement|advance Gunwagon'), -0.02);
+  assert.equal(lean.add('orks|movement|advance Gretchin'), 0);
 });
