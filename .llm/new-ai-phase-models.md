@@ -61,6 +61,11 @@ The last column is never left out. If nothing differs, it says "nothing".
 
 Godot code, a pull request or merge, spending money, enemy replies in live games (allowed in teaching, see below), a new trap finder.
 
+## Tips list
+
+`.llm/40k-turn-guide.md` is a running list of what a player thinks about in each phase (asked for by the user on 2026-12-30). Whenever the user or the work brings up
+another such point, add it there. It is for players and for checking the AI against; it is not a rule for the models or part of their score.
+
 ## Step 1: the weakest-phase test (settings fixed before the results came in, 2026-12-30)
 
 - Both sides play the current player version. On one side, one expert only is changed; the same settings for all six:
@@ -116,3 +121,6 @@ the best listed one (-1.7 to -0.4). Random was better by more than 2% in 21% of 
 
 **How noisy the teacher is:** one play-out is off by 9.4% win chance, while the moves of one decision really differ by 3.8%. Today's expert's own ranking has a
 correlation of 0.35 with the true one. So: many decisions with one throw each to learn from, and games of their own with four throws as the exam.
+
+**Two more guides**, asked for by the user: "shoots for the most damage" (the best targets, from the place where the volley is worth most) and "hidden now, clear shot
+next turn". Like the others they only add places to the list. All guides together take 0.3% of a game's time. The first training examples were started before these two existed.
