@@ -1,12 +1,14 @@
 // Plays the new AI against itself and writes down what a learned judge needs (design section 7): the picture at many
 // moments of each game (src/judge/features.ts) and how the game ended.
-//   node scripts/selfplay.ts <out folder> <first seed> <games> [--judge=<weights.json>] [--stop=<file>]
+//   node scripts/selfplay.ts <out folder> <first seed> <games> [--judge=<weights.json>] [--foe=<weights.json>|hand] [--stop=<file>]
+// `--foe`: the other seat's judge, in turn seat 1 and seat 2, for games against an older version or the trap finder.
 // One gzipped JSON file per game. The board, the seats and how much the players improvise follow from the seed.
 // The actions are kept too, so that a game can be played again (`replay`) when the list of numbers changes.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Room } from '@w40k/net';
-import { controller } from '../src/judge/index.ts';
+import { controller, createJudge } from '../src/judge/index.ts';
+import type { Judge } from '../src/judge/index.ts';
 import { custodesSeat, features } from '../src/judge/features.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { readWorld } from '../src/facts/world.ts';
@@ -123,14 +125,16 @@ if (import.meta.main) {
   const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const opt = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const stop = opt('stop');
-  const judge = opt('judge') ? createLearnedJudge(JSON.parse(readFileSync(opt('judge')!, 'utf8')) as never) : undefined;
+  const load = (f: string | undefined): Judge => (f && f !== 'hand' ? createLearnedJudge(JSON.parse(readFileSync(f, 'utf8')) as never) : createJudge());
+  const judge = load(opt('judge'));
+  const foe = opt('foe') ? load(opt('foe')) : judge;
   mkdirSync(out, { recursive: true });
   for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     if (stop && existsSync(stop)) break;
     const file = `${out}/g${String(seed).padStart(6, '0')}.json.gz`;
     if (existsSync(file)) continue;
     try {
-      const g = playAndRecord(seed, () => (judge ? { judge } : {}));
+      const g = playAndRecord(seed, (seat) => ({ judge: (seat === 1) === (Math.floor(seed / 6) % 2 === 0) ? judge : foe }));
       writeFileSync(`${file}.part`, gzipSync(JSON.stringify(g)));
       renameSync(`${file}.part`, file);
       console.log(`${seed} ${g.setup.board} ${g.setup.first} noise ${g.noise.join('/')} ${g.ended ? '' : 'NOT COMPLETE '}C${g.vp[0]} O${g.vp[1]} ${g.moments.length} moments ${g.actions.length} actions ${g.seconds.toFixed(1)}s`);
