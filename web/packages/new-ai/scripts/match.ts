@@ -7,7 +7,7 @@
 //   +quick:1                moves in a hurry (quickMovement)
 //   +halve:0                looks at every step equally long
 //   +reply:1                plays the enemy's next turn too
-//   +lean:<leanings.json>   what the movement expert learned from long looks
+//   +lean:<leanings.json>   what the experts learned by playing
 //   +inside:<judge>         plays inside the imagined turn (default hand, the fastest)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
