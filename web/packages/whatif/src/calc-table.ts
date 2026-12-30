@@ -28,7 +28,7 @@
 
 import type { State } from '@w40k/engine/core';
 import { applyStateChanges } from '@w40k/engine/core';
-import { rulesProfileChange } from '@w40k/engine/engine';
+import { newGameChanges } from '@w40k/engine/engine';
 import type { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { newGameState } from '@w40k/engine/phases/setup';
 import { PX_PER_INCH, Phase, UnitStatus } from '@w40k/engine/state';
@@ -255,7 +255,7 @@ export function calcTableToState(t: CalcLiveTable, deps: CalcTableDeps): CalcTab
  * calcTableToState itself stays profile-free: the exit harness and the bench pick their profile explicitly.
  */
 export function withNewGameProfile(state: State): State {
-  applyStateChanges(state as never, rulesProfileChange() as never);
+  applyStateChanges(state as never, newGameChanges(state) as never);
   return state;
 }
 

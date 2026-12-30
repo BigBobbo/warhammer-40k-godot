@@ -1,6 +1,7 @@
 // One whole game under the referee: the test behind "plays complete, legal games".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { bestParts } from '../../src/index.ts';
 import { playGame } from './play.ts';
 import type { ArmyId, BoardId, OtherBoard } from './game.ts';
 import { Referee } from './referee.ts';
@@ -14,21 +15,23 @@ const BY_ACTION = ['secure_asset', 'sabotage', 'vanguard_operation', 'gather_int
 const GAMES = 4;
 
 /** A game of `seed`; when it gave the referee no cause to look at some rule (no charge landed, say), another of the next seed too. */
-export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: number): void {
-  test(`board ${board}, ${first} in seat 1: both seats play a complete, legal game (seed ${seed})`, () => {
+/** `best`: with the version that plays people (src/best.ts) in both seats, instead of the hand-written parts. */
+export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, best = false): void {
+  test(`board ${board}, ${first} in seat 1${best ? ', best version' : ''}: both seats play a complete, legal game (seed ${seed})`, () => {
     const looked = new Set<string>();
     for (let s = seed; s < seed + GAMES && (s === seed || LOOKED_AT.some((r) => !looked.has(r))); s++) {
-      for (const [rule, n] of Object.entries(oneGame(board, first, s))) if (n > 0) looked.add(rule);
+      for (const [rule, n] of Object.entries(oneGame(board, first, s, best))) if (n > 0) looked.add(rule);
     }
     for (const rule of LOOKED_AT) assert.ok(looked.has(rule), `the referee never checked: ${rule}`);
   });
 }
 
 /** Plays one game to the end, asserts that it was legal, and returns how often the referee looked at each rule. */
-function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number): Record<string, number> {
+function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, best: boolean): Record<string, number> {
   let referee: Referee | null = null;
   const started = { 1: 0, 2: 0 };
   const r = playGame({ board, first, seed }, {
+    ...(best ? { brain: () => bestParts() } : {}),
     onSend: (seat, action, before, room, ok) => {
       referee ??= new Referee(before);
       if (ok) referee.saw(action, room.state);
