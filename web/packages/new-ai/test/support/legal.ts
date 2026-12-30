@@ -1,8 +1,9 @@
 // One whole game under the referee: the test behind "plays complete, legal games".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestParts } from '../../src/index.ts';
+import { bestParts, createMovementExpert, createMoveModel } from '../../src/index.ts';
 import type { BrainOptions, ExpertTeam } from '../../src/index.ts';
+import { anyWeights, trainedWeights } from './move-weights.ts';
 import { playGame } from './play.ts';
 import type { ArmyId, BoardId, OtherBoard } from './game.ts';
 import { Referee } from './referee.ts';
@@ -30,6 +31,15 @@ export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: numb
 /** One game in which `expert` offers three times its usual ideas and both seats often take another than the best: the odd ones have to be legal too. */
 export function legalWideGame(expert: keyof ExpertTeam, board: BoardId, first: ArmyId, seed: number): void {
   test(`${expert}: three times the ideas, chosen loosely, still a complete, legal game (seed ${seed})`, () => { oneGame(board, first, seed, { ...bestParts(), wide: { expert, times: 3 }, noise: 0.03 }); });
+}
+
+/** One game in which the movement model scores the moves, guides and all. Without `trained`: weights made up on the spot, so that the oddest moves come up. */
+export function legalModelGame(board: BoardId, first: ArmyId, seed: number, trained: boolean): void {
+  const weights = trained ? trainedWeights() : anyWeights(302, 160, seed);
+  test(`the movement model${trained ? '' : ' with made-up weights'} on board ${board}, ${first} in seat 1: a complete, legal game (seed ${seed})`, () => {
+    assert.ok(weights, 'there are no trained weights');
+    oneGame(board, first, seed, { ...bestParts(), experts: { movement: createMovementExpert({ model: createMoveModel(weights), guides: true, keep: 3 }) }, ...(trained ? {} : { noise: 0.03 }) });
+  });
 }
 
 /** Plays one game to the end, asserts that it was legal, and returns how often the referee looked at each rule. */

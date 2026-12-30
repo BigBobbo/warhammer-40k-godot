@@ -29,4 +29,10 @@ export function keyOf(army: string, by: string, label: string): string {
   return `${army}|${by}|${kind.replace(/ into .*$/, '').replace(/ obj_\w+$/, '').replace(/^discard .*/, 'discard')}`;
 }
 
+/** The same table without one expert's part: for a phase that has a trained model instead (.llm/new-ai-phase-models.md). */
+export function withoutNudges(t: Leanings, by: string): Leanings {
+  const rest = (x: Readonly<Record<string, number>>): Record<string, number> => Object.fromEntries(Object.entries(x).filter(([k]) => k.split('|')[1] !== by));
+  return { ...t, add: rest(t.add), bonus: rest(t.bonus) };
+}
+
 export const createLeaning = (t: Leanings): Lean => ({ add: (k) => t.add[k] ?? 0, bonus: (k) => t.bonus[k] ?? 0 });
