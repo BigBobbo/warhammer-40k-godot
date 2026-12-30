@@ -77,6 +77,11 @@
 {"seed":630076,"board":"B","first":"orks","asCustodes":[57,47],"asOrks":[68,45],"ended":true,"seconds":[15,11]}
 {"seed":630077,"board":"C","first":"orks","asCustodes":[47,53],"asOrks":[32,69],"ended":true,"seconds":[15,13]}
 {"seed":630078,"board":"A","first":"custodes","asCustodes":[62,28],"asOrks":[59,36],"ended":true,"seconds":[23,16]}
+{"seed":630079,"board":"B","first":"custodes","asCustodes":[32,61],"asOrks":[62,31],"ended":true,"seconds":[14,16]}
+{"seed":630080,"board":"C","first":"custodes","asCustodes":[45,72],"asOrks":[78,54],"ended":true,"seconds":[14,17]}
+{"seed":630081,"board":"A","first":"orks","asCustodes":[68,55],"asOrks":[71,56],"ended":true,"seconds":[17,16]}
+{"seed":630082,"board":"B","first":"orks","asCustodes":[60,48],"asOrks":[23,46],"ended":true,"seconds":[14,12]}
+{"seed":630083,"board":"C","first":"orks","asCustodes":[53,63],"asOrks":[77,52],"ended":true,"seconds":[11,13]}
 {"seed":632000,"board":"C","first":"custodes","asCustodes":[49,59],"asOrks":[77,43],"ended":true,"seconds":[22,15]}
 {"seed":632001,"board":"A","first":"orks","asCustodes":[55,48],"asOrks":[74,31],"ended":true,"seconds":[19,15]}
 {"seed":632002,"board":"B","first":"orks","asCustodes":[57,72],"asOrks":[32,60],"ended":true,"seconds":[16,19]}
@@ -157,6 +162,10 @@
 {"seed":632077,"board":"B","first":"custodes","asCustodes":[52,64],"asOrks":[37,47],"ended":true,"seconds":[16,17]}
 {"seed":632078,"board":"C","first":"custodes","asCustodes":[41,64],"asOrks":[58,60],"ended":true,"seconds":[18,14]}
 {"seed":632079,"board":"A","first":"orks","asCustodes":[68,47],"asOrks":[74,42],"ended":true,"seconds":[15,17]}
+{"seed":632080,"board":"B","first":"orks","asCustodes":[60,51],"asOrks":[45,48],"ended":true,"seconds":[16,14]}
+{"seed":632081,"board":"C","first":"orks","asCustodes":[48,59],"asOrks":[46,50],"ended":true,"seconds":[13,15]}
+{"seed":632082,"board":"A","first":"custodes","asCustodes":[38,58],"asOrks":[82,37],"ended":true,"seconds":[17,15]}
+{"seed":632083,"board":"B","first":"custodes","asCustodes":[26,73],"asOrks":[67,35],"ended":true,"seconds":[14,13]}
 {"seed":634000,"board":"B","first":"orks","asCustodes":[47,58],"asOrks":[26,76],"ended":true,"seconds":[18,17]}
 {"seed":634001,"board":"C","first":"orks","asCustodes":[55,54],"asOrks":[60,73],"ended":true,"seconds":[15,16]}
 {"seed":634002,"board":"A","first":"custodes","asCustodes":[41,66],"asOrks":[79,34],"ended":true,"seconds":[17,14]}
@@ -239,6 +248,8 @@
 {"seed":634079,"board":"C","first":"orks","asCustodes":[55,59],"asOrks":[66,51],"ended":true,"seconds":[12,14]}
 {"seed":634080,"board":"A","first":"custodes","asCustodes":[55,45],"asOrks":[75,33],"ended":true,"seconds":[17,14]}
 {"seed":634081,"board":"B","first":"custodes","asCustodes":[49,43],"asOrks":[72,26],"ended":true,"seconds":[13,13]}
+{"seed":634082,"board":"C","first":"custodes","asCustodes":[46,61],"asOrks":[46,64],"ended":true,"seconds":[13,13]}
+{"seed":634083,"board":"A","first":"orks","asCustodes":[69,60],"asOrks":[75,53],"ended":true,"seconds":[19,13]}
 {"seed":636000,"board":"A","first":"custodes","asCustodes":[82,50],"asOrks":[62,43],"ended":true,"seconds":[22,18]}
 {"seed":636001,"board":"B","first":"custodes","asCustodes":[60,51],"asOrks":[65,57],"ended":true,"seconds":[20,17]}
 {"seed":636002,"board":"C","first":"custodes","asCustodes":[30,54],"asOrks":[68,51],"ended":true,"seconds":[17,16]}
@@ -320,3 +331,6 @@
 {"seed":636078,"board":"A","first":"custodes","asCustodes":[44,64],"asOrks":[54,57],"ended":true,"seconds":[19,12]}
 {"seed":636079,"board":"B","first":"custodes","asCustodes":[51,50],"asOrks":[78,18],"ended":true,"seconds":[13,14]}
 {"seed":636080,"board":"C","first":"custodes","asCustodes":[55,55],"asOrks":[55,54],"ended":true,"seconds":[16,14]}
+{"seed":636081,"board":"A","first":"orks","asCustodes":[59,53],"asOrks":[72,46],"ended":true,"seconds":[14,13]}
+{"seed":636082,"board":"B","first":"orks","asCustodes":[74,51],"asOrks":[70,37],"ended":true,"seconds":[19,16]}
+{"seed":636083,"board":"C","first":"orks","asCustodes":[52,61],"asOrks":[60,46],"ended":true,"seconds":[14,11]}
