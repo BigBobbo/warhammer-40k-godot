@@ -1,7 +1,7 @@
 // A seat played by the new AI (@w40k/new-ai) in an in-page game. It is a player like any other: its NetClient sends an
 // action, the room accepts or refuses it, and only then does the brain think again. The controls and the status are the
 // current AI's (ai-seat.ts AiSeat), so the top bar's Pause / Step / speed work the same for both.
-import { createBrain, NewAiSeat } from '@w40k/new-ai';
+import { bestParts, createBrain, NewAiSeat } from '@w40k/new-ai';
 import type { Host, Step } from '@w40k/new-ai';
 import type { State } from '@w40k/engine/core';
 import type { EngineData, EngineSettings } from '@w40k/engine/engine';
@@ -50,7 +50,7 @@ export class NewAiPlayer {
 
   constructor(o: NewAiSeatOptions) {
     this.o = o;
-    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings, gameAi: (p) => (o.currentAiSeats ?? []).includes(p) }), (s) => this.say(s));
+    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings, gameAi: (p) => (o.currentAiSeats ?? []).includes(p), ...bestParts() }), (s) => this.say(s));
   }
 
   get status(): AiSeatStatus { return { ...this.now_ }; }
