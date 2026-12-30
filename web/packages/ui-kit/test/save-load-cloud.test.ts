@@ -27,6 +27,10 @@ let ST: State;
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
 };
+/** Flush until `done` (at most 10 s): a compressed save inflates off-thread, which can outlast one flush on a busy machine. */
+const until = async (done: () => boolean): Promise<void> => {
+  for (const end = Date.now() + 10000; !done() && Date.now() < end;) await flush();
+};
 
 before(async () => {
   GODOT_TEXT = readFileSync(FIXTURE, 'utf8');
@@ -231,6 +235,7 @@ test('load: a shared row downloads by its owner_id (Godot\'s notices), a Godot-w
   await click('#sl-load');
   assert.ok($('.uk-sl-confirm').textContent!.includes("Load 'From Godot'?"));
   await click('[data-sl="confirm-yes"]');
+  await until(() => notes.at(-1) === 'Game loaded!');
   assert.deepEqual(c.calls.filter((x) => x.startsWith('get')), [`get From Godot ${THEM}`]);
   assert.equal(loaded.length, 1);
   assert.equal(stateHash(loaded[0].state), stateHash(ST), 'the Godot desktop save (gzip + base64) loads to its state');
