@@ -649,7 +649,7 @@
      "id": "m1",
      "wounds": 3,
      "current_wounds": 3,
-     "base_mm": 32,
+     "base_mm": 40,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -658,7 +658,7 @@
      "id": "m2",
      "wounds": 3,
      "current_wounds": 3,
-     "base_mm": 32,
+     "base_mm": 40,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -1071,7 +1071,7 @@
      "id": "m1",
      "wounds": 3,
      "current_wounds": 3,
-     "base_mm": 32,
+     "base_mm": 40,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -1080,7 +1080,7 @@
      "id": "m2",
      "wounds": 3,
      "current_wounds": 3,
-     "base_mm": 32,
+     "base_mm": 40,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -2092,7 +2092,7 @@
      "id": "m1",
      "wounds": 3,
      "current_wounds": 3,
-     "base_mm": 32,
+     "base_mm": 40,
      "position": null,
      "alive": true,
      "status_effects": []
