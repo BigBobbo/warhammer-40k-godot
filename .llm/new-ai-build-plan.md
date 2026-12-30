@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed) and 4 (first learned judge) are done. Steps 5 to 7 are being played out.
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. The learned judge plays in the web game since 1.246.0. Steps 6 and 7 are being played out.
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
@@ -79,6 +79,15 @@ One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official board
 - When it says 65%, it happens 66% of the time.
 - It is three small networks averaged, reading 302 numbers. Weights: `web/packages/new-ai/weights/judge-2.json`. Code: `src/judge/features.ts`, `src/judge/learned.ts`. Trainer and checkpoint: `training/train.py`.
 - The Orks win about 60% of these games. The judge is always asked for one seat, so this does not favour either version in a match.
+
+## Matches between versions
+
+Each pair is one board and one seed, played twice with the armies swapped, so neither the board nor the stronger army decides it. Command: `node scripts/match.ts <version> <version> <first seed> <pairs>`. The range is 95%, counting whole pairs.
+
+| Version | Against | Games | Wins | Points a game |
+|---|---|---|---|---|
+| **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 318 | **60.1%** (55.2 to 65.1) | +6.0 |
+| The same, an earlier match | hand-written judge | 154 | 62.0% (54.5 to 69.8) | +8.2 |
 
 ## Decisions to review
 
