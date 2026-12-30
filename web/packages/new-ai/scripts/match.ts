@@ -7,8 +7,9 @@
 //   +quick:1                moves in a hurry (quickMovement)
 //   +halve:0                looks at every step equally long
 //   +reply:1                plays the enemy's next turn too
-//   +lean:<leanings.json>   what the movement expert learned from long looks
+//   +lean:<leanings.json>   what the experts learned by playing
 //   +inside:<judge>         plays inside the imagined turn (default hand, the fastest)
+//                           (the preferences of +lean count there too)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
 import { createJudge, createLeaning, createThinker, worthALook } from '../src/index.ts';
@@ -22,7 +23,7 @@ import { roomHost } from '../test/support/play.ts';
 import { createBrain, NewAiSeat } from '../src/index.ts';
 
 const judges = new Map<string, Judge>();
-function judgeOf(name: string): Judge {
+export function judgeOf(name: string): Judge {
   let j = judges.get(name);
   if (!j && name.startsWith('blend:')) { const [, share, ...file] = name.split(':'); judges.set(name, (j = createBlend([[judgeOf(`learned:${file.join(':')}`), Number(share)], [judgeOf('hand'), 1 - Number(share)]]))); }
   if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
@@ -38,7 +39,7 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   const lean = opt.has('lean') ? { lean: createLeaning(JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as never) } : {};
   if (!think) return { judge, ...lean, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
-  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand') } });
+  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...lean } });
   return { judge, ...lean, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 

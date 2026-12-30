@@ -89,6 +89,14 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 672 | **58.5%** (55.3 to 61.7) | +5.9 |
 | The same, another match | hand-written judge | 312 | 60.4% (55.3 to 65.5) | +7.0 |
 | judge-3: the same trained on 7,338 games | judge-2 | 200 | 47.0% (41.5 to 52.0): not better | -0.1 |
+| **Blend**: the average of judge-3 and the hand-written judge (by their odds) | judge-2 | 398 | **55.3%** (51.5 to 58.8) | +3.6 (1.4 to 5.6) |
+
+## What did not work, and faults found on the way (steps 5 to 7)
+
+- **More of the same games** (judge-3): predicts winners better, does not play better.
+- **Lessons from long looks:** teaching the judge itself overfits (a few thousand looks are too few). A small table of "which kinds of move are better than they seem" held up on unseen looks, but not in matches: 53.4% of 88 games (45.5 to 61.4) and, without the one for ending the phase, 50.0% of 86. Likely cause: the turn in the AI's head is finished by the quick hand-written judge, so the lesson is about that player, not about this one. Dropped.
+- **Practice games that never ended** (1 in 170): "ready" pressed while an aircraft could still go to reserve (23.01), and a fall back with no way out. Fixed; `test/finishes.test.ts`.
+- **Endless tries inside an imagined turn:** passengers were set up 6" from their transport. That distance is only for a unit that cannot be set up within 3" (18.04). In a real game the option was turned down; in the AI's head it was tried 800 times, which made 1 look in many take minutes and score a turn that never ended. Fixed; `test/imagine.test.ts`. Matches of the thinking version from before 04:38 UTC on 2026-12-30 have this fault.
 
 ## Decisions to review
 
@@ -129,6 +137,9 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D34 | Inside an imagined turn both sides play with the quick hand-written judge. The learned one scores only the end | About 0.35 s a turn instead of 1.2 s |
 | D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 to 6 dice outcomes each, dropping the worse half half way. Measured since: only moving and charging are worth it, the best few options when shooting or fighting come to the same | The design's 290 imagined turns per decision would take over a minute each |
 | D36 | One version beats another when the 95% range of its wins is above 50%, or when the range of its points a game is above 0 and it wins at least half | Fixed on 2026-12-30, after the first 16 games of the step 6 matches had come in (points ahead, wins level), before the rest. Between two learned judges the Orks win about 80% of games, so most pairs split 1-1 whatever the skill; points still show who plays better |
+| D37 | The new AI is two menu choices: quick, and "thinks ahead (slower)" | Thinking takes much longer per turn. You can pick the default once you have tried both |
+| D39 | The champion's judge is half learned, half hand-written | Together they play better than either alone. Likely the hand-written one fills in what the learned one has not seen enough of |
+| D38 | The AI never uses a combat disembark (6", hazard rolls, battle-shock) | Only allowed when 3" is impossible (18.04), rarely worth it, and hard to prove impossible |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
 ### Simple for now
