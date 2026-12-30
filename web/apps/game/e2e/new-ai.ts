@@ -4,7 +4,7 @@
 //   mixed   the new AI against the current AI, once in either seat: whole games
 //   human   a player against the new AI, in either seat: the player sets up with the board's own buttons, the new AI
 //           sets up and plays its turn; reload the page: the game and its new AI are still there
-//   node apps/game/e2e/new-ai.ts [--only watch|mixed|human] [--board a|b|c]     (SKIP_BUILD=1 reuses the build)
+//   node apps/game/e2e/new-ai.ts [--only watch|mixed|human|ahead] [--board a|b|c]     (SKIP_BUILD=1 reuses the build)
 // Screenshots: web/test-results/game-new-ai/.
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -77,7 +77,7 @@ async function stuck(page: Page): Promise<void> {
 }
 
 /** Watches a game between two AIs to its end. */
-async function watchToEnd(page: Page, name: string, shots: Record<string, string>): Promise<void> {
+async function watchToEnd(page: Page, name: string, shots: Record<string, string>, quietMs = 30_000): Promise<void> {
   await page.selectOption('#ai-speed', '0');
   const taken = new Set<string>();
   let last = -1, still = Date.now();
@@ -94,7 +94,7 @@ async function watchToEnd(page: Page, name: string, shots: Record<string, string
       still = Date.now();
     }
     if (n.seq !== last) { last = n.seq; still = Date.now(); }
-    if (n.over || Date.now() - still > 30_000) {
+    if (n.over || Date.now() - still > quietMs) {
       const text = (await page.locator('#ai-status').textContent().catch(() => '')) ?? '';
       await page.waitForTimeout(800);
       await page.screenshot({ path: join(out, `${name}-end.png`) });
@@ -146,6 +146,12 @@ if (!only || only === 'mixed') for (const seat of [1, 2] as const) games.push([`
   const page = await open(`mixed-p${seat}`, errors);
   await start(page, { mode: 'watch', board: arg('board') || (seat === 1 ? 'a' : 'b'), ai: { [seat]: 'new', [3 - seat]: '' } });
   await watchToEnd(page, `mixed-p${seat}`, { '2:7': 'round2-movement' });
+}]);
+// thinking ahead takes its time over a move: only when asked for
+if (only === 'ahead') games.push(['ahead', async () => {
+  const page = await open('ahead', errors);
+  await start(page, { mode: 'watch', board: arg('board') || 'a', ai: { 1: 'new_deep', 2: 'new' }, shot: 'menu-ahead.png' });
+  await watchToEnd(page, 'ahead', { '1:7': 'round1-movement', '2:7': 'round2-movement', '3:7': 'round3-movement' }, 120_000);
 }]);
 if (!only || only === 'human') for (const seat of [1, 2] as const) games.push([`human-vs-p${seat}`, async () => {
   const me = (3 - seat) as 1 | 2;

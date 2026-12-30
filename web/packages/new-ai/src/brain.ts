@@ -8,6 +8,9 @@ import type { State } from '@w40k/engine/core';
 import { FIRST_TEAM } from './experts/index.ts';
 import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
 import type { Outcome } from './experts/types.ts';
+import { custodesSeat } from './judge/features.ts';
+import { keyOf } from './leanings.ts';
+import type { Lean } from './leanings.ts';
 import { readWorld } from './facts/world.ts';
 import type { World } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
@@ -60,14 +63,16 @@ export interface BrainOptions {
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
+  /** What the experts have learned by playing: which kinds of option are better or worse than they seem (leanings.ts). */
+  readonly lean?: Lean;
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
   readonly noise?: number;
-  /** Told about every option the brain turned down because the rules refused it. */
   /**
    * Plays inside another AI's head (imagine.ts): the game it is given is a private copy already, and a refused step does
    * no harm there. It skips its own copy and the rehearsal.
    */
   readonly inHead?: boolean;
+  /** Told about every option the brain turned down because the rules refused it. */
   readonly onRefused?: (option: Option, error: string) => void;
 }
 
@@ -93,6 +98,8 @@ export class Brain {
   private rules: Rules | null = null;
   private table: Table | null = null;
   private world: World | null = null;
+  /** The army it plays, for the leanings ('' = not one it has learned about). */
+  private army: '' | 'custodes' | 'orks' = '';
 
   constructor(o: BrainOptions) {
     this.o = o;
@@ -110,6 +117,7 @@ export class Brain {
     this.rules.state = state;
     this.table ??= tableOf(state.board as Dict);
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);
+    if (this.o.lean && this.army === '') { const c = custodesSeat(this.world); if (c !== 0) this.army = c === this.seat ? 'custodes' : 'orks'; }
     const offers = this.offers();
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, random: this.random };
     const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
@@ -129,8 +137,10 @@ export class Brain {
 
   private chance(o: Option): number {
     let s = 0;
-    for (const x of o.outcomes) s += x.p * (this.judge.winChance(x.world, this.seat) + (x.bonus ?? 0));
-    return s;
+    const lean = this.army === '' ? undefined : this.o.lean;
+    const more = lean ? 1 + lean.bonus(`${this.army}|${o.by}`) : 1;
+    for (const x of o.outcomes) s += x.p * (this.judge.winChance(x.world, this.seat) + (x.bonus ?? 0) * more);
+    return lean ? s + lean.add(keyOf(this.army, o.by, o.label)) : s;
   }
 
   private whim(): number {
@@ -151,7 +161,7 @@ export class Brain {
       if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
-      if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
+      if (!exact || exact.actions.length === 0 || (avoid.size > 0 && exact.actions.some((a) => avoid.has(JSON.stringify(a))))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
       if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
       const run = this.o.inHead ? { ok: true, played: exact.actions.length } as Rehearsal : this.rules!.rehearse(exact.actions);

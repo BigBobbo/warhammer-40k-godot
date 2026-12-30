@@ -9,6 +9,7 @@ import { armyList, armyText } from './data.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig, PlayDeps } from './play.ts';
 import { randomToken } from '../core/lobby.ts';
+import { isNewAi } from '../core/seats.ts';
 import type { AiKinds } from '../core/seats.ts';
 
 type Dict = { [key: string]: unknown };
@@ -82,9 +83,9 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     seed,
     gameId: `watch-${Date.now()}`,
     createdAt: Date.now(),
-    playerTypes: { 1: s.aiKinds?.[1] === 'new' ? 'HUMAN' : 'AI', 2: s.aiKinds?.[2] === 'new' ? 'HUMAN' : 'AI' },
+    playerTypes: { 1: isNewAi(s.aiKinds?.[1]) ? 'HUMAN' : 'AI', 2: isNewAi(s.aiKinds?.[2]) ? 'HUMAN' : 'AI' },
   });
-  for (const p of [1, 2] as const) if (s.aiKinds?.[p] === 'new') (state.meta as { game_config: Dict }).game_config[`player${p}_ai`] = 'new';
+  for (const p of [1, 2] as const) if (isNewAi(s.aiKinds?.[p])) (state.meta as { game_config: Dict }).game_config[`player${p}_ai`] = 'new';
   if (s.gameConfig !== undefined) {
     const meta = ((state as Dict).meta ??= {}) as Dict;
     meta.game_config = { ...((meta.game_config ?? {}) as Dict), ...s.gameConfig };

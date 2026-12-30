@@ -24,6 +24,8 @@ export interface WorkerInit {
   humanSeats: number[];
   /** AiSeatOptions.newAiSeats. */
   newAiSeats?: number[];
+  /** WorkerAiSeatOptions.thinkAhead. */
+  thinkAhead?: boolean;
   started: boolean;
   /** AiData.userPlans: the player's own plans (localStorage, which a worker cannot read). */
   userPlans?: Record<string, unknown>;
