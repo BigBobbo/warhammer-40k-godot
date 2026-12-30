@@ -127,7 +127,7 @@ const hiddenCache = new WeakMap<Body, boolean>();
 export function hidden(d: Body, table: Table): boolean {
   let h = hiddenCache.get(d);
   if (h === undefined) {
-    h = !d.revealed && (has(d, 'INFANTRY') || has(d, 'BEASTS') || has(d, 'SWARM')) && d.models.every((m) => table.inDense(m.base));
+    h = !(d.exact && d.revealed) && (has(d, 'INFANTRY') || has(d, 'BEASTS') || has(d, 'SWARM')) && d.models.every((m) => table.inDense(m.base));
     hiddenCache.set(d, h);
   }
   return h;
@@ -135,7 +135,7 @@ export function hidden(d: Body, table: Table): boolean {
 
 const coverCache = new WeakMap<object, boolean>();
 /** Standing in a dense terrain area, whoever it is (13.08, roughly). */
-function covered(d: Body, table: Table): boolean {
+export function covered(d: Body, table: Table): boolean {
   let c = coverCache.get(d.spot);
   if (c === undefined) coverCache.set(d.spot, (c = d.models.every((m) => table.inDense(m.base))));
   return c;
@@ -155,10 +155,9 @@ const strikes = new WeakMap<Body, WeakMap<Body, Strike>>();
 const scale = (d: Damage, k: number): Damage => (k === 1 ? d : { mean: d.mean * k, variance: d.variance * k + d.mean * d.mean * k * (1 - k) });
 
 /** What the guns of `a` do to `d` from the best place `a` can move to (danger.ts). */
-function afterMove(a: Body, d: Body, table: Table): Damage {
+export function afterMove(a: Body, d: Body, table: Table, isHidden = hidden(d, table)): Damage {
   const inches = closestShot(a, d, table);
   if (inches === SAFE) return NO_DAMAGE;
-  const isHidden = hidden(d, table);
   if (isHidden && inches > 15) return NO_DAMAGE;
   // other units may be standing in the best place, or the unit may be wanted elsewhere: hence 0.9
   return scale(volley(a, d, inches, isHidden || covered(d, table)), 0.9);
