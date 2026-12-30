@@ -17,6 +17,8 @@ export interface ThinkOptions {
   readonly judge?: Judge;
   /** How many times each step's turn is played, each time with other dice. */
   readonly dice: number;
+  /** 1: to the end of this turn. 2: with the enemy's reply (design section 4). */
+  readonly turns?: number;
   /** The players inside the head (they do not take a longer look themselves). */
   readonly inside?: Partial<BrainOptions>;
   /** A step has to beat the judge's first choice by this many standard errors. */
@@ -33,7 +35,7 @@ export function createThinker(o: ThinkOptions): Thinker {
     const base = ((o.seed ?? 1) * 7919 + ++looks * 101) % 1_000_000_007;
     const values = steps.map(() => [] as number[]);
     for (let d = 0; d < o.dice; d++) steps.forEach((step, i) => {
-      const end = imagineTurn(state, { data: o.data, dice: base + d, questions: question ? [question] : [], first: { seat, step }, brain: () => o.inside ?? {} });
+      const end = imagineTurn(state, { data: o.data, dice: base + d, turns: o.turns ?? 1, questions: question ? [question] : [], first: { seat, step }, brain: () => o.inside ?? {} });
       values[i]!.push(judgeOf(end.state));
     });
     // the first impression stands unless another step is clearly better with the same dice

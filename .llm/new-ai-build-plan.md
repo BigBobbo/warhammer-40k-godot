@@ -59,7 +59,7 @@ One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official board
 | Charge | 0.2 s | 0.4 s | 0.04 s |
 | Fight | 0.1 s | 0.3 s | 0.03 s |
 
-- 30 imagined turns per row. The same turn with other dice takes about 1.2 times as long at worst.
+- 30 imagined turns per row. With other dice, the slowest run of a turn is typically 1.2 times the fastest.
 - Cross-check from whole games: a real turn takes the AI about 0.85 s of thinking, against 0.8 s of thinking in an imagined turn.
 - Without the short cut for games nobody follows (D27), an imagined turn takes 2.1 s, not 0.9.
 - What it means: in 10 seconds on one core, about 10 imagined turns from the start of Movement. Looking hard at every movement step (15 a turn) is out of reach in a live game. Looking at the best few steps is not.
@@ -100,6 +100,7 @@ One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official board
 | D30 | The learned judge reads about 300 worked-out numbers (points, objectives, threats, each unit's strength and place), not raw positions | Needs far fewer games. Can be replaced by a richer view later |
 | D31 | Training games: 40% by the book, 60% with small random changes of mind, sometimes for one side only | Otherwise the judge only ever sees one style of play |
 | D32 | A draw counts as half a win | Simplest reading |
+| D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
 ### Simple for now
 

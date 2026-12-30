@@ -107,9 +107,9 @@ class Net(nn.Module):
         super().__init__()
         layers, n = [], Z.shape[1]
         for i, h in enumerate(sizes): layers += [nn.Dropout(a.drop if i else a.drop / 2), nn.Linear(n, h), nn.ReLU()]; n = h
-        self.body = nn.Sequential(*layers); self.win = nn.Linear(n, 1); self.vp = nn.Linear(n, 2); self.alive = nn.Linear(n, len(UNITS))
+        self.body = nn.Sequential(*layers); self.win = nn.Linear(n, 1); self.straight = nn.Linear(Z.shape[1], 1, bias=False); nn.init.zeros_(self.straight.weight); self.vp = nn.Linear(n, 2); self.alive = nn.Linear(n, len(UNITS))
 
-    def forward(self, z): h = self.body(z); return self.win(h)[:, 0], self.vp(h), self.alive(h)
+    def forward(self, z): h = self.body(z); return (self.win(h) + self.straight(z))[:, 0], self.vp(h), self.alive(h)
 
 
 def fit(train, stop, seed, epochs):
@@ -168,5 +168,5 @@ if a.out:
         n = max(1, round(np.mean([e for _, e in fits]))); nets = [fit(np.ones(len(X), bool), None, 50 + s, n)[0] for s in range(a.members)]
     r = lambda t: [float(f'{v:.5g}') for v in t.detach().numpy().reshape(-1)]
     out = dict(games=N, numbers=int(use.size), use=np.flatnonzero(use).tolist(), mean=[float(f'{v:.5g}') for v in mu], scale=[float(f'{v:.5g}') for v in sd],
-               members=[dict(layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
+               members=[dict(straight=r(net.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
     json.dump(out, open(a.out, 'w')); print('wrote', a.out, os.path.getsize(a.out) // 1024, 'KB')

@@ -17,19 +17,21 @@ export interface JudgeWeights {
   readonly use: readonly number[];
   readonly mean: readonly number[];
   readonly scale: readonly number[];
-  readonly members: readonly { readonly layers: readonly Layer[] }[];
+  /** `straight`: one weight per number that goes past the layers, straight to the answer. */
+  readonly members: readonly { readonly straight?: readonly number[]; readonly layers: readonly Layer[] }[];
 }
 
 /** The odds (as a logit) that the Custodes win. */
 export function readNet(k: JudgeWeights): (x: Float32Array) => number {
-  const nets = k.members.map((m) => m.layers.map((l) => ({ n: l.n, w: Float32Array.from(l.w), b: Float32Array.from(l.b) })));
+  const nets = k.members.map((m) => ({ straight: m.straight && Float32Array.from(m.straight), layers: m.layers.map((l) => ({ n: l.n, w: Float32Array.from(l.w), b: Float32Array.from(l.b) })) }));
   const input = new Float32Array(k.use.length);
   return (x) => {
     if (x.length !== k.numbers) throw new Error(`the judge was trained on ${k.numbers} numbers, the picture has ${x.length}`);
     for (let i = 0; i < input.length; i++) { const z = (x[k.use[i]] - k.mean[i]) / k.scale[i]; input[i] = z > 5 ? 5 : z < -5 ? -5 : z; }
     let sum = 0;
-    for (const layers of nets) {
+    for (const { straight, layers } of nets) {
       let v = input;
+      if (straight) for (let i = 0; i < input.length; i++) sum += straight[i] * input[i];
       layers.forEach((l, at) => {
         const out = new Float32Array(l.n);
         const last = at === layers.length - 1;
