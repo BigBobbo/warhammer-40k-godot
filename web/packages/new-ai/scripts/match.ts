@@ -26,8 +26,9 @@ function judgeOf(name: string): Judge {
   return j;
 }
 
-/** Nothing before the battle or in the Command phase, and no questions in the Movement phase (re-rolls and the like: many equal answers). */
-export function worthALook(c: Choice, phases: readonly number[] = [7, 8, 9, 10]): boolean {
+/** Moving and charging: there the options really differ. When shooting or fighting the best few come to the same (measured with 6 dice outcomes each).
+ * Nothing before the battle or in the Command phase, and no questions in the Movement phase (re-rolls and the like: many equal answers). */
+export function worthALook(c: Choice, phases: readonly number[] = [7, 9]): boolean {
   const p = Number(c.state.meta.phase);
   return phases.includes(p) && !(p === 7 && c.question !== null);
 }
