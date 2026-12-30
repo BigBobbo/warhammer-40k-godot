@@ -2,6 +2,7 @@
 // dice"): a copy of the game, both seats played by the experts, dice of its own. It never touches the real game.
 import type { State } from '@w40k/engine/core';
 import type { EngineData } from '@w40k/engine/engine';
+import { Phase } from '@w40k/engine/state';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { Room } from '@w40k/net';
 import type { Decision } from '@w40k/net';
@@ -58,11 +59,13 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
     if (given) { const next = brain.next.bind(brain); brain.next = (...a) => { const s = given; given = null; return s ?? next(...a); }; }
     return { ai: new NewAiSeat(brain), host: o.host?.(host, seat) ?? host };
   });
+  // before the battle there are no turns yet: getting ready belongs to the first one
+  const battle = (): boolean => { const p = Number(room.state.meta.phase); return p >= Phase.COMMAND && p !== Phase.FIRST_TURN_ROLLOFF; };
   const turn = (): string => `${room.state.meta.battle_round}-${room.state.meta.active_player}`;
-  let last = turn();
+  let last = battle() ? turn() : '';
   let left = o.turns ?? 1;
   const over = (): boolean => {
-    if (turn() !== last) { last = turn(); left--; }
+    if (battle() && turn() !== last) { if (last !== '') left--; last = turn(); }
     return left <= 0 || Boolean(room.state.meta.game_ended);
   };
   let actions = 0;

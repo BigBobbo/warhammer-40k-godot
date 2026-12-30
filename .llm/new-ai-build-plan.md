@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. The learned judge plays in the web game since 1.246.0. Steps 6 and 7 are being played out.
+**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed), 4 (first learned judge) and 5 (the judge chooses, one step at a time) are done. Step 6: thinking ahead is proven (a small gain) and in the game as a slower choice; enemy replies are not proven and stay off. Step 7 is **not** done: no expert has a trained model yet. A small table of learned nudges on the hand-written experts is proven (75% wins) and in the game; the first trap finder did not beat it. See "Where this differs from the design". What comes next, and the rules for it, are in `new-ai-phase-models.md`.
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
@@ -94,6 +94,11 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
 | **Preferences**, corrected rules: the version players get | Blend | 232 | **75.0%** (70.3 to 79.7) | +12.9 (10.5 to 15.3) |
 | Preferences, second round, full step (244 kinds changed) | the version above | 484 | 48.6% (45.7 to 51.3): not better | -1.4 (-2.6 to -0.0) |
+| **Thinking ahead** (`+think:4x6`), corrected rules: the slower menu choice | the version players get | 624 | **53.3%** (50.6 to 55.9) | +2.9 (1.7 to 4.1) |
+| Enemy replies (`+think:3x4+reply:1`) | the version players get | 74 | 48.6% (40.5 to 56.8): not proven | +3.0 (-0.6 to 6.5) |
+| Enemy replies on top (`+think:4x6+reply:1`) | Thinking ahead | 36 | 50.0% (41.7 to 58.3): not proven, 18 minutes a game | +2.7 (-3.0 to 8.6) |
+| Trap finder, bold (239 changes) | the version players get | 576 | 45.6% (42.6 to 48.7): worse | -3.0 (-4.3 to -1.7) |
+| Trap finder, careful (21 changes) | the version players get | 624 | 47.0% (44.2 to 49.8): worse | -2.2 (-3.3 to -1.1) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -105,10 +110,18 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
 - **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
 
-- **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps, matched until 07:48 UTC: only effects 3 standard errors from zero 48.7% of 338; 2 standard errors at half size 49.3% of 424; everything at 30% size 47.5% of 352. All dropped: random nudges have given what they can, and the first round stays in the game.
+- **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps: only effects 3 standard errors from zero 49.0% of 384; 2 standard errors at half size 48.9% of 442; everything at 30% size 48.5% of 406. All dropped: random nudges have given what they can, and the first round stays in the game.
 - **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
-- **Thinking ahead** is matched against the version players get, on the corrected rules. Decided at 08:02 UTC on 2026-12-30: six more helpers join, and every game of the nine jobs counts (the last end about 08:55 UTC), whatever the score is by then.
-- **Trap finder**, first try (from 08:12 UTC): one army plays the version players get, unchanged; the other tries every kind of option a little more or a little less often (`scripts/tune.ts --hunt`). What wins becomes a trap finder's preferences. Fixed beforehand: it then plays a match on fresh seeds against that version. If it wins, its best lessons go into training; if not, it found no simple weakness, and that is the result.
+- **Thinking ahead is a small, proven gain** (step 6): 53.3% of 624 games (50.6 to 55.9) and +2.9 points a game (1.7 to 4.1) against the version without it, on the corrected rules. Every game ended. It takes about ten times as long, so it stays a menu choice of its own.
+- **Enemy replies are not proven, and slow**: about 18 minutes a game, against 5 for thinking ahead alone (one core). No clear gain in two matches. The code stays, switched off (D41).
+- **The first trap finder found no simple weakness.** One army played the version players get, unchanged; the other tried every kind of option a little more or a little less often, over 2,283 games (`scripts/tune.ts --hunt`). Both opponents made from what won lost their match. Likely cause: those games mostly show how bad the wrong direction is (ending the shooting early costs 7 points), not that going further the right way helps. A stronger trap finder needs a judge of its own, trained against a fixed opponent.
+
+## Where this differs from the design
+
+- **The experts are not trained.** Section 7 says each expert learns to suggest what harder thinking chose. That was only tried in two small forms (teaching the judge, and a small table for movement), without a gain. The preferences (leanings-1) came from random nudges instead: 264 numbers over the six experts and both armies, the same in every position. This was a change of method and should have been listed as a decision. Still to do: a trained model for each phase, matched one at a time.
+- **The preferences also choose moves.** Section 7 says only the chance of winning does. They are added to the judge's score.
+- **Thinner options than agreed:** movement plans one unit at a time, not about 20 sets of moves for the army; deployment is not tested against enemy layouts, or for going first and second; the fight expert estimates the enemy's answer and does not work through it.
+- **Never run:** the test that finds the weak section (section 8).
 
 ## Decisions to review
 
@@ -152,6 +165,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D37 | The new AI is two menu choices: quick, and "thinks ahead (slower)" | Thinking takes much longer per turn. You can pick the default once you have tried both |
 | D40 | Units lose Martial Ka'tah when a new web game starts, not in the army files | The files and the converter are shared with Godot. Saved games keep what they were created with |
 | D39 | The champion's judge is half learned, half hand-written | Together they play better than either alone. Likely the hand-written one fills in what the learned one has not seen enough of |
+| D41 | Enemy replies stay off in the game, and the match was stopped early | No proven gain for three times the wait. Settling it takes several hundred games, about three hours on ten machines |
+| D42 | A leader left behind is freed for new games only | Same rule as the other fixes: saved games keep what they were created with |
 | D38 | The AI never uses a combat disembark (6", hazard rolls, battle-shock) | Only allowed when 3" is impossible (18.04), rarely worth it, and hard to prove impossible |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
