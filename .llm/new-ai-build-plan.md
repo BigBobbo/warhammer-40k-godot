@@ -1,6 +1,6 @@
 # New AI build plan (steps 1 and 2 of `new-ai-design.md`)
 
-**Status:** steps 1 and 2 are done. Web game only. Steps 3 (speed) and 4 (first learned judge) are under way.
+**Status:** steps 1 and 2 are done. Web game only. Step 3 (speed) is done. Step 4 (first learned judge) is under way.
 
 **Money:** up to $50 approved on 2026-12-30 for rented computers, step 4 only. None spent.
 
@@ -45,6 +45,24 @@ room / headless game → position (redacted) → expert → options → imagine 
 | Parts swap | A game with each part replaced |
 | Works for a player | Browser run of the real web game, with screenshots |
 | Nothing else broke | Web tests, typecheck, lint, build |
+
+## Speed (step 3, measured 2026-12-30)
+
+One core of an idle 2.1 GHz Xeon server (4 cores), 3 whole games, official boards A, B and C, both armies in both seats. Command: `node scripts/speed.ts A:custodes:1 B:orks:7 C:custodes:3` in `web/packages/new-ai`.
+
+**One imagined turn: the rest of a player's turn, played out in the AI's head by both seats with the real rules.**
+
+| From the start of | Average | 90% are under | Of which the rules engine |
+|---|---|---|---|
+| Movement | **0.9 s** | 1.3 s | 0.1 s |
+| Shooting | **0.4 s** | 0.5 s | 0.1 s |
+| Charge | 0.2 s | 0.4 s | 0.04 s |
+| Fight | 0.1 s | 0.3 s | 0.03 s |
+
+- 30 imagined turns per row. The same turn with other dice takes about 1.2 times as long at worst.
+- Cross-check from whole games: a real turn takes the AI about 0.85 s of thinking, against 0.8 s of thinking in an imagined turn.
+- Without the short cut for games nobody follows (D27), an imagined turn takes 2.1 s, not 0.9.
+- What it means: in 10 seconds on one core, about 10 imagined turns from the start of Movement. Looking hard at every movement step (15 a turn) is out of reach in a live game. Looking at the best few steps is not.
 
 ## Decisions to review
 

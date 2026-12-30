@@ -7,7 +7,7 @@ The checkpoint: on games it has never seen, does it predict the winner better th
 on the same training games. Moments of one game are not independent, so every game counts once and the uncertainty comes
 from drawing whole games again (bootstrap).
 """
-import argparse, base64, glob, gzip, json, os
+import argparse, glob, gzip, json, os
 import numpy as np
 import torch
 from torch import nn
@@ -17,58 +17,53 @@ ap.add_argument('games'); ap.add_argument('--out'); ap.add_argument('--epochs', 
 ap.add_argument('--members', type=int, default=4); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--threads', type=int, default=2)
 ap.add_argument('--drop', type=float, default=0.3); ap.add_argument('--decay', type=float, default=0.03); ap.add_argument('--lr', type=float, default=1e-3)
 ap.add_argument('--final', action='store_true', help='after the checkpoint, train on every game for the weights that are written')
-ap.add_argument('--names', help='file with the feature names, one per line'); ap.add_argument('--keep', default='', help='comma separated name prefixes to use (default all)')
+ap.add_argument('--keep', default='', help='comma separated name prefixes to use (default all)')
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 rng = np.random.default_rng(1)
 
 
 def load(folder):
-    cache = os.path.join(folder, 'cache.npz')
-    files = sorted(glob.glob(os.path.join(folder, '*.json.gz')))
-    if os.path.exists(cache):
-        c = np.load(cache)
-        if int(c['n']) == len(files):
-            return {k: c[k] for k in c.files}
-    xs, g, rnd, phase, turn, lead, seed, win, vp, alive = [], [], [], [], [], [], [], [], [], []
-    units = None
-    k = 0
-    for f in files:
-        try:
-            d = json.load(gzip.open(f))
-        except Exception as e:  # a file still being written
-            print('skipped', f, e); continue
-        if not d['ended'] or not d['moments']:
-            continue
-        mine = d['custodes']
-        for m in d['moments']:
-            xs.append(np.frombuffer(base64.b64decode(m['x']), dtype='<f4')); g.append(k); rnd.append(m['round']); phase.append(m['phase']); turn.append(1 if m['turn'] == mine else 0); lead.append(m['lead'])
-        seed.append(d['setup']['seed']); win.append(1.0 if d['vp'][0] > d['vp'][1] else 0.0 if d['vp'][0] < d['vp'][1] else 0.5); vp.append(d['vp'])
-        alive.append([1.0 if u in d['alive'] else 0.0 for u in UNITS])
-        k += 1
-    out = dict(n=len(files), x=np.stack(xs), g=np.array(g), round=np.array(rnd), phase=np.array(phase), turn=np.array(turn), lead=np.array(lead, dtype=np.float32), seed=np.array(seed), win=np.array(win, dtype=np.float32), vp=np.array(vp, dtype=np.float32), alive=np.array(alive, dtype=np.float32))
-    np.savez(cache, **out)
-    return out
+    """Every *.pack.gz (scripts/pack.ts) in the folder; a game that is in two packs counts once."""
+    cols = {k: [] for k in ('x', 'g', 'round', 'phase', 'turn', 'lead')}; per = {k: [] for k in ('seed', 'win', 'vp', 'alive', 'board', 'first')}
+    names, seen = None, set()
+    for f in sorted(glob.glob(os.path.join(folder, '**/*.pack.gz'), recursive=True)):
+        raw = gzip.open(f).read(); n = int.from_bytes(raw[:4], 'little'); head = json.loads(raw[4:4 + n])
+        x = np.frombuffer(raw[4 + n:], dtype='<i2').reshape(len(head['names']), head['rows']).T
+        if names is None: names = head['names']
+        if names != head['names']: print('other numbers, skipped:', f); continue
+        r = 0
+        for d in head['games']:
+            m = np.array(d['moments'], dtype=np.float32); k = slice(r, r + len(m)); r += len(m)
+            # the same seed played by another version is another game, but never split between training and checkpoint
+            key = (d['setup']['seed'], *d['vp'], len(m))
+            if key in seen or not len(m): continue
+            seen.add(key); g = len(per['win'])
+            cols['x'].append((x[k] / 1000).astype(np.float32)); cols['g'].append(np.full(len(m), g)); cols['round'].append(m[:, 1].astype(int)); cols['phase'].append(m[:, 2].astype(int))
+            cols['turn'].append((m[:, 3] == d['custodes']).astype(int)); cols['lead'].append(m[:, 4])
+            per['seed'].append(d['setup']['seed']); per['win'].append(1.0 if d['vp'][0] > d['vp'][1] else 0.0 if d['vp'][0] < d['vp'][1] else 0.5); per['vp'].append(d['vp'])
+            per['alive'].append([1.0 if u in d['alive'] else 0.0 for u in UNITS]); per['board'].append(d['setup']['board']); per['first'].append(d['setup']['first'])
+    D = {k: np.concatenate(v) for k, v in cols.items()}
+    return names, {**D, **{k: np.array(v) if k in ('board', 'first', 'seed') else np.array(v, dtype=np.float32) for k, v in per.items()}}
 
 
 src = open(os.path.join(os.path.dirname(__file__), '../src/judge/features.ts')).read()
 UNITS = [w for w in src[src.index('export const UNITS'):src.index('] as const')].replace('[', ' ').replace(',', ' ').replace("'", ' ').split() if w.startswith('U_')]
-D = load(a.games)
+names, D = load(a.games)
 if a.limit:
     keep = D['g'] < a.limit
     for k in ('x', 'g', 'round', 'phase', 'turn', 'lead'): D[k] = D[k][keep]
-    for k in ('seed', 'win', 'vp', 'alive'): D[k] = D[k][:a.limit]
-names = open(a.names).read().split() if a.names else [str(i) for i in range(D['x'].shape[1])]
+    for k in ('seed', 'win', 'vp', 'alive', 'board', 'first'): D[k] = D[k][:a.limit]
 use = np.array([not a.keep or any(n.startswith(p) for p in a.keep.split(',')) for n in names])
 X = D['x'][:, use]; G = D['g']; N = len(D['win'])
 # games are shared out by seed: 20% are only ever used for the checkpoint, 10% to know when to stop
-part = np.array([(int(s) * 7919) % 10 for s in D['seed']])
+part = np.array([(int(s) * 7919 // 7) % 10 for s in D['seed']])
 is_test, is_val = part < 2, part == 2
 tr, va, te = ~(is_test | is_val)[G], is_val[G], is_test[G]
 count = np.bincount(G, minlength=N)
 weight = (1 / count[G]).astype(np.float32)
 Y = D['win'][G]
-print(f"{N} games, {len(X)} moments, {X.shape[1]} numbers each; test {is_test.sum()} games. Custodes win {D['win'].mean():.1%}; by board and seat not shown")
+print(f"{N} games, {len(X)} moments, {X.shape[1]} numbers each; test {is_test.sum()} games. Custodes win {D['win'].mean():.1%}: " + ', '.join(f"{b} {f} first {D['win'][(D['board'] == b) & (D['first'] == f)].mean():.0%}" for b in 'ABC' for f in ('custodes', 'orks')))
 
 
 def nll(p, y): p = np.clip(p, 1e-4, 1 - 1e-4); return -(y * np.log(p) + (1 - y) * np.log(1 - p))
@@ -98,7 +93,7 @@ def by_half(col):
 
 
 ahead = by_half(D['lead'] / 20)
-hand = by_half(D['x'][:, names.index('margin')]) if a.names else None
+hand = by_half(D['x'][:, names.index('margin')])
 
 mu = X[tr].mean(0); sd = X[tr].std(0); sd[sd < 1e-3] = 1.0
 Z = torch.tensor(np.clip((X - mu) / sd, -5, 5).astype(np.float32))
@@ -153,7 +148,7 @@ def score(p, i): w = weight[i]; return (nll(p[i], Y[i]) * w).sum() / w.sum(), ((
 def per_game(p, i): return np.bincount(G[i], nll(p[i], Y[i]) * weight[i], minlength=N) / np.maximum(np.bincount(G[i], weight[i], minlength=N), 1e-9)
 
 
-models = [('ahead on points', ahead)] + ([('hand-written judge', hand)] if hand is not None else []) + [('learned judge', P)]
+models = [('ahead on points', ahead)] + [('hand-written judge', hand)] + [('learned judge', P)]
 rows = [('all moments', te), *[(f'round {r}', te & (D['round'] == r) & (D['phase'] >= 6)) for r in range(1, 6)], ('before round 1', te & (D['phase'] < 6))]
 print(f"{'on unseen games':18}" + ''.join(f'{n:>34}' for n, _ in models) + f"{'learned better than ahead by':>34}")
 for label, i in rows:
@@ -161,7 +156,7 @@ for label, i in rows:
     gi = np.unique(G[i]); d = (per_game(ahead, i) - per_game(P, i))[gi]
     boot = np.sort([d[rng.integers(0, len(d), len(d))].mean() for _ in range(2000)])
     print(f'{label:18}' + ''.join('{:>34}'.format('loss {:.3f} brier {:.3f} right {:.1%}'.format(*score(p, i))) for _, p in models) + f'{d.mean():>14.3f} (95%: {boot[50]:+.3f} to {boot[1949]:+.3f})')
-if hand is not None:
+if True:
     i = te; gi = np.unique(G[i]); d = (per_game(hand, i) - per_game(P, i))[gi]; boot = np.sort([d[rng.integers(0, len(d), len(d))].mean() for _ in range(2000)])
     print(f'learned better than the hand-written judge by {d.mean():.3f} (95%: {boot[50]:+.3f} to {boot[1949]:+.3f})')
 # is 70% really 70%?

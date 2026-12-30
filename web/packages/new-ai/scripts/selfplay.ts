@@ -8,6 +8,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Room } from '@w40k/net';
 import { controller } from '../src/judge/index.ts';
 import { custodesSeat, features } from '../src/judge/features.ts';
+import { createLearnedJudge } from '../src/judge/learned.ts';
 import { readWorld } from '../src/facts/world.ts';
 import type { World } from '../src/facts/world.ts';
 import { tableOf } from '../src/facts/table.ts';
@@ -120,14 +121,16 @@ export const readGame = (file: string): GameRecord => JSON.parse(gunzipSync(read
 
 if (import.meta.main) {
   const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const stop = process.argv.find((a) => a.startsWith('--stop='))?.slice(7);
+  const opt = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const stop = opt('stop');
+  const judge = opt('judge') ? createLearnedJudge(JSON.parse(readFileSync(opt('judge')!, 'utf8')) as never) : undefined;
   mkdirSync(out, { recursive: true });
   for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     if (stop && existsSync(stop)) break;
     const file = `${out}/g${String(seed).padStart(6, '0')}.json.gz`;
     if (existsSync(file)) continue;
     try {
-      const g = playAndRecord(seed);
+      const g = playAndRecord(seed, () => (judge ? { judge } : {}));
       writeFileSync(`${file}.part`, gzipSync(JSON.stringify(g)));
       renameSync(`${file}.part`, file);
       console.log(`${seed} ${g.setup.board} ${g.setup.first} noise ${g.noise.join('/')} ${g.ended ? '' : 'NOT COMPLETE '}C${g.vp[0]} O${g.vp[1]} ${g.moments.length} moments ${g.actions.length} actions ${g.seconds.toFixed(1)}s`);
