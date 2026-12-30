@@ -343,6 +343,9 @@ test('Sensor Sweep: the action, at the end of the turn, removes the marker its p
   a.control();
   const q = pending(a);
   assert.deepEqual([q.action_name, q.mode, q.targets.length], ['Sensor Sweep', 'single', 5]);
+  // the choice names each marker by the letter the board shows on its terrain area
+  for (const x of q.targets) assert.match(x.label, new RegExp(`^${P.getTerrainBadges11e(a.s as never, x.id)[0]!.replace('MARKER', 'Marker')}: .*(territory|No Man's Land)`));
+  assert.equal(new Set(q.targets.map((x: Dict) => x.label.split(':')[0])).size, 5);
   const gone = q.targets[4].id;
   assert.equal((P.resolveCardAction11e(a.ctx as never, a.s as never, a.tx(), 1, [gone]) as Dict).success, true);
   assert.equal(a.s.mission_manager.relic_markers_11e.length, 5, 'not before the action completes');
@@ -380,6 +383,7 @@ test('Booby Trap: in the Shooting phase, at once; a kill pays for where the unit
   assert.equal(a.startable('U')[0].targets.length, 1);
   a.start('U');
   assert.equal(pst(a).trapped.length, 1, 'it completes immediately');
+  assert.deepEqual(P.getTerrainBadges11e(a.s as never, pst(a).trapped[0]), ['TRAPPED (P1)']);
   assert.equal(a.s.units.U.flags.performing_action, '');
   assert.deepEqual(a.startable('V'), [], 'that area is trapped');
   assert.equal(a.end(), 5);
