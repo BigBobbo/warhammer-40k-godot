@@ -7,7 +7,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { Room } from '@w40k/net';
 import type { Decision } from '@w40k/net';
 import { createBrain } from './brain.ts';
-import type { BrainOptions } from './brain.ts';
+import type { BrainOptions, Step } from './brain.ts';
 import { copyState } from './position.ts';
 import type { Dict, Seat } from './position.ts';
 import { NewAiSeat } from './seat.ts';
@@ -21,6 +21,8 @@ export interface ImagineOptions {
   readonly questions?: readonly Decision[];
   /** The parts to play with. */
   readonly brain?: (seat: Seat) => Partial<BrainOptions>;
+  /** What one seat does first: the step it is thinking about. */
+  readonly first?: { readonly seat: Seat; readonly step: Step };
   /** Watches, or times, what goes between a seat and the game. */
   readonly host?: (host: Host, seat: Seat) => Host;
   readonly limit?: number;
@@ -48,7 +50,10 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
       send: (a) => room.submit(seat, a),
       answer: (q, a) => room.decide(seat, q.id, a),
     };
-    return { ai: new NewAiSeat(createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, ...o.brain?.(seat) })), host: o.host?.(host, seat) ?? host };
+    const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, ...o.brain?.(seat) });
+    let given = o.first?.seat === seat ? o.first.step : null;
+    if (given) { const next = brain.next.bind(brain); brain.next = (...a) => { const s = given; given = null; return s ?? next(...a); }; }
+    return { ai: new NewAiSeat(brain), host: o.host?.(host, seat) ?? host };
   });
   const turn = (): string => `${room.state.meta.battle_round}-${room.state.meta.active_player}`;
   const first = turn();

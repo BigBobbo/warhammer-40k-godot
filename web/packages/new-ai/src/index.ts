@@ -1,5 +1,5 @@
 export { Brain, createBrain } from './brain.ts';
-export type { BrainOptions, Step } from './brain.ts';
+export type { BrainOptions, Choice, Step, Thinker } from './brain.ts';
 export { NewAiSeat } from './seat.ts';
 export type { Host, Reply, SeatStats } from './seat.ts';
 export { FIRST_TEAM } from './experts/index.ts';
@@ -10,5 +10,7 @@ export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';
 export { imagineTurn } from './imagine.ts';
 export type { Imagined, ImagineOptions } from './imagine.ts';
+export { createThinker } from './think.ts';
+export type { ThinkOptions } from './think.ts';
 export { redact } from './position.ts';
 export type { Seat } from './position.ts';

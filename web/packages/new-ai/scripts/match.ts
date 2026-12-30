@@ -1,0 +1,58 @@
+// One version of the new AI against another. Every pairing is played twice on the same board with the same dice seed,
+// each version once with each army, so that neither the board nor the stronger army decides it.
+//   node scripts/match.ts <version> <version> <first seed> <pairs>
+// A version: hand | learned:<weights.json>, then optional settings:
+//   +think:<steps>x<dice>   takes a longer look at its best few steps (src/think.ts)
+//   +within:<win chance>    only at steps this close to the best (default 0.05)
+//   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
+import { readFileSync } from 'node:fs';
+import { createJudge, createThinker } from '../src/index.ts';
+import type { BrainOptions, Judge, Seat } from '../src/index.ts';
+import { createLearnedJudge } from '../src/judge/learned.ts';
+import type { ArmyId } from '../test/support/game.ts';
+import { newRoom } from '../test/support/game.ts';
+import { roomHost } from '../test/support/play.ts';
+import { createBrain, NewAiSeat } from '../src/index.ts';
+
+const judges = new Map<string, Judge>();
+function judgeOf(name: string): Judge {
+  let j = judges.get(name);
+  if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
+  return j;
+}
+
+/** What a version is made of. */
+export function version(text: string, data: unknown, seed: number): Partial<BrainOptions> {
+  const [name = 'hand', ...more] = text.split('+');
+  const opt = new Map(more.map((m) => { const i = m.indexOf(':'); return [m.slice(0, i), m.slice(i + 1)] as const; }));
+  const judge = judgeOf(name);
+  const think = opt.get('think')?.split('x').map(Number);
+  if (!think) return { judge };
+  const phases = opt.get('phases')?.split(',').map(Number);
+  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge } });
+  return { judge, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (phases && !phases.includes(Number(c.state.meta.phase)) ? 0 : look(c)) } };
+}
+
+export function playMatch(custodes: string, orks: string, board: 'A' | 'B' | 'C', first: ArmyId, seed: number): { vp: [number, number]; ended: boolean; seconds: number } {
+  const t0 = performance.now();
+  const room = newRoom({ board, first, seed }, true);
+  room.start();
+  const custodesSeat: Seat = first === 'custodes' ? 1 : 2;
+  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seed * 10 + seat, ...version(seat === custodesSeat ? custodes : orks, room.ctx.data, seed * 10 + seat) })), host: roomHost(room, seat) }));
+  let n = 0;
+  while (!room.state.meta.game_ended && n < 6000 && seats.some((s) => s.ai.act(s.host))) n++;
+  const p = room.state.players as Record<string, { vp?: number }>;
+  return { vp: [Number(p[String(custodesSeat)]!.vp ?? 0), Number(p[String(3 - custodesSeat)]!.vp ?? 0)], ended: Boolean(room.state.meta.game_ended), seconds: (performance.now() - t0) / 1000 };
+}
+
+if (import.meta.main) {
+  const [a = 'hand', b = 'hand', from = '1', pairs = '1'] = process.argv.slice(2);
+  for (let seed = Number(from); seed < Number(from) + Number(pairs); seed++) {
+    const board = (['A', 'B', 'C'] as const)[seed % 3]!;
+    const first: ArmyId = Math.floor(seed / 3) % 2 === 0 ? 'custodes' : 'orks';
+    const one = playMatch(a, b, board, first, seed);
+    const two = playMatch(b, a, board, first, seed);
+    // from the first version's side: its points and the other's, with each army
+    console.log(JSON.stringify({ seed, board, first, asCustodes: one.vp, asOrks: [two.vp[1], two.vp[0]], ended: one.ended && two.ended, seconds: [Math.round(one.seconds), Math.round(two.seconds)] }));
+  }
+}

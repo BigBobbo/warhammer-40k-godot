@@ -30,7 +30,19 @@ export interface Step {
   readonly fallback: boolean;
 }
 
+/** Several steps worked out exactly, best first: which one is best after a longer look? */
+export interface Choice {
+  readonly seat: Seat;
+  /** What the seat may know. Not to be changed. */
+  readonly state: State;
+  readonly question: Decision | null;
+  readonly steps: readonly Step[];
+}
+export type Thinker = (c: Choice) => number;
+
 export interface BrainOptions {
+  /** Takes a longer look at the best few steps (think.ts); without it the judge's first impression decides. */
+  readonly think?: { readonly steps: number; /** Only steps this close (win chance) to the best are looked at. */ readonly within: number; readonly choose: Thinker };
   readonly data: EngineData;
   readonly seat: Seat;
   /** Seeds the AI's own choices, not the game's dice. */
@@ -92,7 +104,7 @@ export class Brain {
     const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
     // some questions only announce that it is this seat's go: they are answered by an ordinary step
     const options = decision && (decision.responses.length > 0 || KIND_EXPERT[decision.kind]) ? ((this.team[KIND_EXPERT[decision.kind] ?? (PHASE_EXPERT[this.world.phase] ?? 'setup')].answer?.(look, decision)) ?? []) : phase.suggest(look);
-    return this.pick(options, avoid) ?? this.fallback(decision, offers);
+    return this.pick(options, avoid, decision) ?? this.fallback(decision, offers);
   }
 
   private offers(): Dict[] {
@@ -114,22 +126,31 @@ export class Brain {
   }
 
   /** The best option that works out exactly and that the rules accept. */
-  private pick(options: readonly Option[], avoid: ReadonlySet<string>): Step | null {
+  private pick(options: readonly Option[], avoid: ReadonlySet<string>, question: Decision | null): Step | null {
+    const think = this.o.think;
     const ranked = options.map((o) => { const whim = this.whim(); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
-    let top: { o: Option; v: number; actions: readonly Dict[] } | null = null;
+    const found: Step[] = [];
+    let top = -Infinity;
     let tries = 0;
     for (const { o, v, whim } of ranked) {
-      if (top && (v <= top.v || tries >= TRIES)) break;
+      const more = think !== undefined && found.length < think.steps * 2 && v > top - think.within;
+      if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
       if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
-      if (top && worth <= top.v) continue;
+      if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
       const run = this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }
-      top = { o: exact, v: worth, actions: exact.actions.slice(0, run.played) };
+      found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false });
+      top = Math.max(top, worth);
     }
-    return top && { actions: top.actions, by: top.o.by, label: top.o.label, chance: top.v, fallback: false };
+    if (found.length === 0) return null;
+    found.sort((a, b) => b.chance - a.chance);
+    if (!think || found.length === 1) return found[0]!;
+    const steps = apart(found.filter((s) => s.chance > top - think.within)).slice(0, think.steps);
+    if (steps.length === 1) return steps[0]!;
+    return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps })] ?? steps[0]!;
   }
 
   /** The default answer, when no expert has one: decline, or move the phase along. */
@@ -144,6 +165,13 @@ export class Brain {
     for (const a of [...offers].sort((x, y) => rank(x) - rank(y)).map(tidy)) if (this.rules!.rehearse([a]).ok) return wrap(a);
     return null;
   }
+}
+
+/** Steps worth comparing: first those of the unit the best step is for (the others can still act afterwards), then the rest. */
+function apart(steps: readonly Step[]): Step[] {
+  const actor = (s: Step): string => String(s.actions[0]?.actor_unit_id ?? s.actions[0]?.unit_id ?? s.actions[0]?.type);
+  const best = actor(steps[0]!);
+  return [...steps.filter((s) => actor(s) === best), ...steps.filter((s) => actor(s) !== best)];
 }
 
 export const createBrain = (o: BrainOptions): Brain => new Brain(o);
