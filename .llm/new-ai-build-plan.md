@@ -91,7 +91,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | judge-3: the same trained on 7,338 games | judge-2 | 200 | 47.0% (41.5 to 52.0): not better | -0.1 |
 | **Blend**: the average of judge-3 and the hand-written judge (by their odds) | judge-2 | 398 | **55.3%** (51.5 to 58.8) | +3.6 (1.4 to 5.6) |
 | judge-4 (9,104 games) in the blend | Blend | 98 | 47.4% (39.8 to 55.6): not better | -1.5 |
-| **Preferences** (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 96 | **75.0%** (67.7 to 82.3) | +14.0 (10.8 to 17.2) |
+| Preferences (leanings-1, from 1,785 practice games) on the blend; old ka'tah rule, see below | Blend | 98 | 75.5% (68.4 to 82.7) | +14.2 (11.1 to 17.3) |
+| **Preferences**, corrected rules: the version players get | Blend | 192 | **76.0%** (70.8 to 81.3) | +13.0 (10.2 to 15.6) |
 
 ## What did not work, and faults found on the way (steps 5 to 7)
 
@@ -100,7 +101,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **Practice games that never ended** (1 in 170): "ready" pressed while an aircraft could still go to reserve (23.01), and a fall back with no way out. Fixed; `test/finishes.test.ts`.
 - **Endless tries inside an imagined turn:** passengers were set up 6" from their transport. That distance is only for a unit that cannot be set up within 3" (18.04). In a real game the option was turned down; in the AI's head it was tried 800 times, which made 1 look in many take minutes and score a turn that never ended. Fixed; `test/imagine.test.ts`. Matches of the thinking version from before 04:38 UTC on 2026-12-30 have this fault.
 
-- **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences are being matched again on the corrected rules.
+- **Sisters of Silence and Custodes tanks used ka'tahs.** Their datasheets do not print Martial Ka'tah; the army converter gives a faction's army rule to all its units. A new web game now takes it off them (`engine/src/engine/new-game.ts`); army files and converter, shared with Godot, are unchanged. In the default army it touched 3 of 10 units, so every match and practice game before 06:00 UTC on 2026-12-30 was played with that fault. The preferences were matched again on the corrected rules and did as well.
 - **The whole-game tests played the hand-written version, not the one players get.** Now both are tested (`test/best-*.test.ts`).
 
 ## Decisions to review
