@@ -1,14 +1,15 @@
 // Practice games for the experts (design section 7, training loop 3): in every game each kind of option (src/leanings.ts
 // keyOf) is made a little more or a little less attractive, at random, for each seat. training/tune.py then works out which
 // changes win points: every game tries all of them at once, so a few thousand quick games are enough.
-//   node scripts/tune.ts <out file.jsonl> <first seed> <games> --judge=<weights.json> [--lean=<leanings.json>] [--step=0.03] [--stop=<file>]
+//   node scripts/tune.ts <out file.jsonl> <first seed> <games> --judge=<weights.json, or a judge as in match.ts> [--lean=<leanings.json>] [--step=0.03] [--stop=<file>]
 // `--lean`: what is known already; the changes come on top of it. One line per game; every tenth also lists the kinds of option it met.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { createBrain, createJudge, createLeaning, createLearnedJudge, NewAiSeat } from '../src/index.ts';
+import { createBrain, createLeaning, NewAiSeat } from '../src/index.ts';
 import type { Lean, Leanings, Seat } from '../src/index.ts';
 import { newRoom } from '../test/support/game.ts';
 import type { ArmyId } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
+import { judgeOf } from './match.ts';
 
 /** Up or down for this kind of option in this game (training/tune.py gives the same answer). */
 export function upOrDown(seed: number, key: string): 1 | -1 {
@@ -21,7 +22,7 @@ export function upOrDown(seed: number, key: string): 1 | -1 {
 if (import.meta.main) {
   const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const opt = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const judge = opt('judge') ? createLearnedJudge(JSON.parse(readFileSync(opt('judge')!, 'utf8')) as never) : createJudge();
+  const judge = judgeOf(opt('judge')?.endsWith('.json') && !opt('judge')!.includes(':') ? `learned:${opt('judge')}` : opt('judge') ?? 'hand');
   const known: Lean = createLeaning(opt('lean') ? (JSON.parse(readFileSync(opt('lean')!, 'utf8')) as Leanings) : { games: 0, add: {}, bonus: {} });
   const step = Number(opt('step') ?? 0.03);
   for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
