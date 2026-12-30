@@ -6,8 +6,11 @@ import type { Pt } from '../facts/geometry.ts';
 import { bodyGap, engaged, ENGAGED } from '../facts/threat.ts';
 import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
+import { readerFor } from '../models/movement.ts';
+import type { MoveKind, MoveModel, MoveReader, MoveScorer } from '../models/movement.ts';
 import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
+import { guides } from './guides.ts';
 import { best, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
 import type { Doing } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
@@ -19,13 +22,46 @@ const KEEP = 5;
 
 type Kind = 'NORMAL' | 'ADVANCE' | 'FALL_BACK';
 
-export const movementExpert: Expert = {
-  name: NAME,
+export interface MovementOptions {
+  /** The trained model: it scores every move of the list and the best few go on (.llm/new-ai-phase-models.md). Without it the judge's first impression does. */
+  readonly model?: MoveModel;
+  /** Also lists moves that are often worth a look (guides.ts). They are scored like all the others. */
+  readonly guides?: boolean;
+  /** How many moves of each kind and unit go on. */
+  readonly keep?: number;
+}
+
+/** One move on the list, with the unit as it would stand (roughly: the exact places come with `finish`). */
+export interface Idea { readonly kind: MoveKind; readonly at: Body; readonly flying: boolean; readonly can: Doing; readonly guide?: string; readonly option: () => Option }
+
+/** How the list is made and who scores it. */
+interface How {
+  readonly keep: number;
+  readonly guides: boolean;
+  readonly score: ((b: Body, at: Body, kind: MoveKind, flying: boolean, can: Doing) => number) | null;
+}
+
+function scorerOf(look: Look, model: MoveModel): How['score'] {
+  const score: MoveScorer | null = model.position(look.world);
+  if (score === null) return null;
+  const readers = new Map<string, MoveReader>();
+  return (b, at, kind, flying, can) => {
+    let q = readers.get(b.id);
+    if (!q) readers.set(b.id, (q = readerFor(look.world, b)!));
+    return score(q.read(at, kind, flying, can));
+  };
+}
+
+export function createMovementExpert(o: MovementOptions = {}): Expert {
+  const how = (look: Look): How => ({ keep: (o.keep ?? KEEP) * look.wide, guides: o.guides ?? false, score: o.model ? scorerOf(look, o.model) : null });
+  return {
+  name: o.model ? `${NAME} (${o.model.name})` : NAME,
   suggest(look) {
+    const h = how(look);
     const prices = new Prices(look);
     const foes = enemies(look);
     const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => !m.completed && !flag(look.world.bodies.get(id) ?? ({ flags: { moved: true } } as unknown as Body), 'moved'));
-    if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict);
+    if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h);
     const out: Option[] = [];
     const seen = new Set<string>();
     for (const a of look.offers) {
@@ -40,11 +76,11 @@ export const movementExpert: Expert = {
       if (String(a.type).startsWith('BEGIN_') && look.rules.refusal(begin(look, a.type, id)) !== null) continue;
       const before = out.length;
       switch (a.type) {
-        case 'BEGIN_NORMAL_MOVE': out.push(...moves(look, prices, foes, b, 'NORMAL', b.stats.move, begin(look, a.type, id))); break;
-        case 'BEGIN_ADVANCE': out.push(...advance(look, prices, foes, b)); break;
-        case 'BEGIN_FALL_BACK': out.push(...moves(look, prices, foes, b, 'FALL_BACK', b.stats.move, begin(look, a.type, id))); break;
-        case 'PLACE_REINFORCEMENT': out.push(...arrive(look, prices, foes, b)); break;
-        case 'DISEMBARK_UNIT': out.push(...disembark(look, prices, foes, b)); break;
+        case 'BEGIN_NORMAL_MOVE': out.push(...moves(look, prices, foes, b, 'NORMAL', b.stats.move, begin(look, a.type, id), h)); break;
+        case 'BEGIN_ADVANCE': out.push(...advance(look, prices, foes, b, h)); break;
+        case 'BEGIN_FALL_BACK': out.push(...moves(look, prices, foes, b, 'FALL_BACK', b.stats.move, begin(look, a.type, id), h)); break;
+        case 'PLACE_REINFORCEMENT': out.push(...arrive(look, prices, foes, b, h)); break;
+        case 'DISEMBARK_UNIT': out.push(...disembark(look, prices, foes, b, h)); break;
         default: break;
       }
       for (let i = before; i < out.length; i++) out[i] = { ...out[i]!, unit: id };
@@ -52,10 +88,13 @@ export const movementExpert: Expert = {
     return out;
   },
   answer(look, d) {
-    if (d.kind === 'rapid_ingress') return rapidIngress(look, d);
+    if (d.kind === 'rapid_ingress') return rapidIngress(look, d, how(look));
     return windowOptions(look, d, NAME);
   },
-};
+  };
+}
+
+export const movementExpert: Expert = createMovementExpert();
 
 /**
  * The same expert in a hurry, for the players inside the AI's head (think.ts): it settles the order of the units once,
@@ -97,7 +136,7 @@ function value(look: Look, o: Option): number {
   return s;
 }
 
-const begin = (look: Look, type: string, id: string, payload: Dict = {}): Dict => ({ type, actor_unit_id: id, payload, player: look.seat });
+export const begin = (look: Look, type: string, id: string, payload: Dict = {}): Dict => ({ type, actor_unit_id: id, payload, player: look.seat });
 
 /** 20.03: whatever is still in reserve at the end of round 3 is destroyed. */
 function lateReserves(look: Look): World {
@@ -120,7 +159,7 @@ export function doing(look: Look, b: Body, kind: Kind | 'STAY' | 'ARRIVE'): Doin
 const with1 = (look: Look, b: Body, at: Body): World => withBodies(look.world, [[b.id, at]]);
 
 /** Win chance of the unit ending there, with what it can still do this turn. */
-function worth(look: Look, prices: Prices, foes: readonly Body[], b: Body, moved: Body, can: Doing): number {
+export function worth(look: Look, prices: Prices, foes: readonly Body[], b: Body, moved: Body, can: Doing): number {
   return look.judge.winChance(with1(look, b, moved), look.seat) + followUp(look, prices, moved, can, foes);
 }
 
@@ -130,21 +169,22 @@ function flight(b: Body): MoveOptions[] {
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, opts: readonly MoveOptions[] = flight(b), keep = KEEP * look.wide): Option[] {
+/** Every place on the list for one kind of move: the whole grid, and the guides when asked for. */
+export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
-  const stay = look.judge.winChance(look.world, look.seat) + now;
   const flags = kind === 'ADVANCE' ? { advanced: true, moved: true } : kind === 'FALL_BACK' ? { fell_back: true, moved: true } : { moved: true };
-  const out: Option[] = [];
+  const out: Idea[] = [];
   for (const o of opts) {
     const cap = reachFor(inches, o);
     if (cap <= 0) continue;
     const mode: MoveOptions = kind === 'FALL_BACK' && !isBig(b) ? { ...o, through: escapes(look, b) } : o;
-    const rough = look.place.moveSpots(b, cap, mode).map((s) => ({ s, v: worth(look, prices, foes, b, shifted(b, s.at, flags), can) }));
-    for (const { s, v } of thin(rough, keep)) {
-      if (kind !== 'FALL_BACK' && first && v <= stay + 1e-5) continue;
+    const grid = look.place.moveSpots(b, cap, mode);
+    const list: (MoveSpot & { guide?: string })[] = [...grid, ...(withGuides ? guides(look, b, cap, grid, foes) : []), ...more(cap, mode)];
+    for (const s of list) {
+      const rough = shifted(b, s.at, flags);
       const make = (at: Body, actions: readonly Dict[]): Option => step(look, NAME, `${kind.toLowerCase()} ${b.name}${o.flying ? ' (flying)' : ''}`, actions, with1(look, b, at), followUp(look, prices, at, can, foes) - now);
-      out.push({ ...make(shifted(b, s.at, flags), []), finish: () => {
+      out.push({ kind, at: rough, flying: Boolean(o.flying), can, ...(s.guide ? { guide: s.guide } : {}), option: () => ({ ...make(rough, []), finish: () => {
         const at = look.place.move(b, s, cap, mode);
         if (!at) return null;
         const acts: Dict[] = first ? [o.flying ? { ...first, payload: { ...first.payload, take_to_skies: true } } : first] : [];
@@ -159,18 +199,32 @@ function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind:
           else if (!stays) acts.push(...stage(look, b, m.unit, m.id, at.paths[i].slice(1), p.rot));
         }
         return make(placed(b, at.spots, flags), [...acts, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: b.id, player: look.seat }]);
-      } });
+      } }) });
+    }
+  }
+  return out;
+}
+
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(b), keep = how.keep): Option[] {
+  const out: Option[] = [];
+  const can = doing(look, b, 'STAY');
+  const stay = how.score ? how.score(b, b, 'STAY', false, can) : look.judge.winChance(look.world, look.seat) + followUp(look, prices, b, can, foes);
+  const all = moveIdeas(look, prices, foes, b, kind, inches, first, how.guides, opts).map((s) => ({ s, v: how.score ? how.score(b, s.at, s.kind, s.flying, s.can) : worth(look, prices, foes, b, s.at, s.can) }));
+  for (const o of opts) {
+    for (const { s, v } of thin(all.filter((x) => x.s.flying === Boolean(o.flying)), keep)) {
+      if (kind !== 'FALL_BACK' && first && v <= stay + 1e-5) continue;
+      out.push(s.option());
     }
   }
   return out;
 }
 
 /** The best few ideas that are not all the same place. */
-function thin(list: { s: MoveSpot; v: number }[], count: number): { s: MoveSpot; v: number }[] {
-  const out: { s: MoveSpot; v: number }[] = [];
+function thin(list: { s: Idea; v: number }[], count: number): { s: Idea; v: number }[] {
+  const out: { s: Idea; v: number }[] = [];
   for (const x of list.sort((a, b) => b.v - a.v)) {
     if (out.length >= count) break;
-    if (out.every((o) => dist(o.s.at, x.s.at) > 1.2 * PX)) out.push(x);
+    if (out.every((o) => dist(centre(o.s.at), centre(x.s.at)) > 1.2 * PX || (o.s.guide !== x.s.guide && x.s.at.models.length > 1))) out.push(x);
   }
   return out;
 }
@@ -186,7 +240,7 @@ function escapes(look: Look, b: Body): ReadonlySet<string> {
 }
 
 /** 09.05: the roll comes first; the place is chosen when it is known. */
-function advance(look: Look, prices: Prices, foes: readonly Body[], b: Body): Option[] {
+function advance(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How): Option[] {
   if (isAircraft(b)) return [];
   const can = doing(look, b, 'ADVANCE');
   const flags = { advanced: true, moved: true };
@@ -194,7 +248,7 @@ function advance(look: Look, prices: Prices, foes: readonly Body[], b: Body): Op
   const c = centre(b);
   const spots = look.place.moveSpots(b, b.stats.move + 6).map((s) => ({ s, d: s.route ? s.route.inches : dist(c, s.at) / PX, v: 0 }));
   if (spots.length === 0) return [];
-  for (const x of spots) x.v = worth(look, prices, foes, b, shifted(b, x.s.at, flags), can);
+  for (const x of spots) x.v = how.score ? how.score(b, shifted(b, x.s.at, flags), 'ADVANCE', false, can) : worth(look, prices, foes, b, shifted(b, x.s.at, flags), can);
   const outcomes = [];
   for (let r = 1; r <= 6; r++) {
     let top = null as (typeof spots)[number] | null;
@@ -207,7 +261,7 @@ function advance(look: Look, prices: Prices, foes: readonly Body[], b: Body): Op
 }
 
 /** A move already announced (an advance after its roll, or one a stratagem window interrupted). */
-function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: string, m: Dict): Option[] {
+function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: string, m: Dict, how: How): Option[] {
   const b = look.world.bodies.get(id);
   if (!b) return [];
   const kind = String(m.mode) as Kind;
@@ -215,7 +269,7 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;
   if (staged) out.push(step(look, NAME, 'start the move again', [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }], look.world, 0.5));
-  else out.push(...moves(look, prices, foes, b, kind, cap, null, [{ flying: Boolean(m.took_to_skies) }], KEEP * 3 * look.wide));
+  else out.push(...moves(look, prices, foes, b, kind, cap, null, how, [{ flying: Boolean(m.took_to_skies) }], how.keep * 3));
   // the move was announced, but a stratagem since then has changed how far it goes and no place fits: it is called off
   if (kind === 'FALL_BACK' && !staged) out.push(step(look, NAME, `${b.name} stays after all`, [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }, { type: 'REMAIN_STATIONARY', actor_unit_id: id, player: look.seat }], look.world, -0.02));
   // 09.05: having advanced, the unit may still stay where it is
@@ -263,15 +317,16 @@ function overlapsZone(at: Pt, r: number, zone: readonly Pt[]): boolean {
   return inside || near < r + 1;
 }
 
-function arrive(look: Look, prices: Prices, foes: readonly Body[], b: Body, type = 'PLACE_REINFORCEMENT', mover = true): Option[] {
-  const out: Option[] = [];
+/** Every place on the list for setting a unit up from reserve. `more`: places to add (spacing 2.5" otherwise). */
+export function arriveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, type = 'PLACE_REINFORCEMENT', mover = true, more: (rules: SetupRules) => readonly Pt[] = () => []): Idea[] {
   const can: Doing = mover ? { guns: 'all', charge: !isAircraft(b) } : { guns: 'none', charge: false };
-  for (const way of arrivals(look, b)) {
-    const spots = look.place.setupSpots(b, way.rules, 2.5);
-    const at = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { arrived: true });
-    for (const p of best(spots, (s) => worth(look, prices, foes, b, at(s), can), KEEP * look.wide)) {
+  const at = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { arrived: true });
+  return arrivals(look, b).flatMap((way) => {
+    const list = look.place.setupSpots(b, way.rules, 2.5);
+    const idea = (p: Pt, guide?: string): Idea => {
       const make = (to: Body, actions: readonly Dict[]): Option => step(look, NAME, `${b.name} arrives (${way.type})`, actions, with1(look, b, to), followUp(look, prices, to, can, foes));
-      out.push({ ...make(at(p), []), finish: () => {
+      const rough = at(p);
+      return { kind: 'ARRIVE', at: rough, flying: way.type === 'deep_strike', can, ...(guide ? { guide } : {}), option: () => ({ ...make(rough, []), finish: () => {
         const fit = look.place.setup(b, p, way.rules);
         if (!fit) return null;
         const pos = groupPositions(look, b, fit);
@@ -282,27 +337,33 @@ function arrive(look: Look, prices: Prices, foes: readonly Body[], b: Body, type
           a.character_model_rotations = Object.fromEntries(joined.map((j) => [j, pos[j].rotations]));
         }
         return make(placed(b, fit.spots, { arrived: true }), [a]);
-      } });
-    }
-  }
-  return out;
+      } }) };
+    };
+    return [...list.map((p) => idea(p)), ...more(way.rules).map((p) => idea(p, 'random'))];
+  });
 }
 
-function rapidIngress(look: Look, d: Decision): Option[] {
+function arrive(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How, type = 'PLACE_REINFORCEMENT', mover = true): Option[] {
+  const all = arriveIdeas(look, prices, foes, b, type, mover);
+  const value = (s: Idea): number => (how.score ? how.score(b, s.at, s.kind, s.flying, s.can) : worth(look, prices, foes, b, s.at, s.can));
+  return [true, false].flatMap((deep) => best(all.filter((s) => s.flying === deep), value, how.keep)).map((s) => s.option());
+}
+
+function rapidIngress(look: Look, d: Decision, how: How): Option[] {
   const prices = new Prices(look);
   const foes = enemies(look);
   const waiting = String((look.rules.state.phase_state as Dict)?.movement?._rapid_ingress_unit_id ?? '');
   const say = (type: string, more: Dict = {}): Dict => ({ type, player: d.actingPlayer, ...more });
   if (waiting !== '') {
     const b = look.world.bodies.get(waiting);
-    return [...(b ? arrive(look, prices, foes, b, 'PLACE_RAPID_INGRESS_REINFORCEMENT', false) : []), step(look, NAME, 'no room for Rapid Ingress', [say('DECLINE_RAPID_INGRESS')], look.world, -0.001)];
+    return [...(b ? arrive(look, prices, foes, b, how, 'PLACE_RAPID_INGRESS_REINFORCEMENT', false) : []), step(look, NAME, 'no room for Rapid Ingress', [say('DECLINE_RAPID_INGRESS')], look.world, -0.001)];
   }
   const out: Option[] = [step(look, NAME, 'no Rapid Ingress', [say('DECLINE_RAPID_INGRESS')])];
   const ids = ((d.data.eligible_units ?? []) as (Dict | string)[]).map((u) => (typeof u === 'string' ? u : String(u.unit_id)));
   for (const id of ids) {
     const b = look.world.bodies.get(id);
     if (!b) continue;
-    const top = arrive(look, prices, foes, b, 'PLACE_RAPID_INGRESS_REINFORCEMENT', false).find((o) => o.finish?.());
+    const top = arrive(look, prices, foes, b, how, 'PLACE_RAPID_INGRESS_REINFORCEMENT', false).find((o) => o.finish?.());
     if (top) out.push({ ...top, finish: undefined, label: `Rapid Ingress: ${b.name}`, actions: [say('USE_RAPID_INGRESS', { unit_id: id })], outcomes: top.outcomes.map((o) => ({ ...o, bonus: (o.bonus ?? 0) - prices.command() })) });
   }
   return out;
@@ -310,15 +371,15 @@ function rapidIngress(look: Look, d: Decision): Option[] {
 
 // ── getting out of a transport (18.04) ──────────────────────────────────
 
-function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body): Option[] {
+/** Every place on the list for getting out of the transport it is in, and what the hand-made first impression says of it. */
+export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body): { ideas: Idea[]; valueOf: (s: Idea) => number } {
   const carrier = b.inside ? look.world.bodies.get(b.inside) : undefined;
-  if (!carrier || !onTable(carrier)) return [];
+  if (!carrier || !onTable(carrier)) return { ideas: [], valueOf: () => 0 };
   const drove = flag(carrier, 'moved') || flag(carrier, 'moved_this_phase');
   // wholly within 3". The 6" of a combat disembark is only for a unit that cannot be set up within 3", and costs hazard rolls and battle-shock: never chosen
   const range = 3 * PX;
   const hull = carrier.models[0].base;
   const rules: SetupRules = { away: ENGAGED + 2, test: (m, at) => Math.max(0, bodyGap({ ...b, models: [{ ...m, base: { ...m.base, x: at.x, y: at.y, rot: at.rot } }] }, carrier)) + 2 * m.base.r <= range - 2 && dist(at, hull) > 0 };
-  const spots = look.place.setupSpots(b, rules, 1.5);
   const can: Doing = { guns: 'all', charge: !drove };
   const spread = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { disembarked: true });
   // stepping out before the transport moves leaves the unit's own move to come
@@ -331,22 +392,33 @@ function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body): 
     }
     return top;
   };
-  const values = new Map(spots.map((s) => [s, later(s)]));
-  return best(spots, (s) => values.get(s)!, KEEP * look.wide).map((p) => {
-    const make = (to: Body, actions: readonly Dict[]): Option => {
-      const world = with1(look, b, to);
-      return step(look, NAME, `${b.name} gets out`, actions, world, values.get(p)! - look.judge.winChance(world, look.seat));
-    };
-    return { ...make(spread(p), []), finish: () => {
-      const fit = look.place.setup(b, p, rules);
-      if (!fit) return null;
-      const own = fit.spots.filter((_s, i) => b.models[i].unit === b.id).map((s) => ({ x: s.x, y: s.y }));
-      const others = Object.fromEntries(b.parts.slice(1).map((part) => [part, fit.spots.filter((_s, i) => b.models[i].unit === part).map((s) => ({ x: s.x, y: s.y }))]));
-      return make(placed(b, fit.spots, { disembarked: true }), [
-        { type: 'DISEMBARK_UNIT', actor_unit_id: b.id, player: look.seat },
-        { type: 'CONFIRM_DISEMBARK', actor_unit_id: b.id, player: look.seat, payload: { positions: own, ...(b.parts.length > 1 ? { group_positions: others } : {}) } },
-      ]);
+  const values = new Map<Idea, number>();
+  const spotOf = new Map<Idea, Pt>();
+  const valueOf = (s: Idea): number => { let v = values.get(s); if (v === undefined) values.set(s, (v = later(spotOf.get(s)!))); return v; };
+  const ideas = look.place.setupSpots(b, rules, 1.5).map((p) => {
+    const idea: Idea = { kind: 'DISEMBARK', at: spread(p), flying: false, can, option: () => {
+      const make = (to: Body, actions: readonly Dict[]): Option => {
+        const world = with1(look, b, to);
+        return step(look, NAME, `${b.name} gets out`, actions, world, valueOf(idea) - look.judge.winChance(world, look.seat));
+      };
+      return { ...make(spread(p), []), finish: () => {
+        const fit = look.place.setup(b, p, rules);
+        if (!fit) return null;
+        const own = fit.spots.filter((_s, i) => b.models[i].unit === b.id).map((s) => ({ x: s.x, y: s.y }));
+        const others = Object.fromEntries(b.parts.slice(1).map((part) => [part, fit.spots.filter((_s, i) => b.models[i].unit === part).map((s) => ({ x: s.x, y: s.y }))]));
+        return make(placed(b, fit.spots, { disembarked: true }), [
+          { type: 'DISEMBARK_UNIT', actor_unit_id: b.id, player: look.seat },
+          { type: 'CONFIRM_DISEMBARK', actor_unit_id: b.id, player: look.seat, payload: { positions: own, ...(b.parts.length > 1 ? { group_positions: others } : {}) } },
+        ]);
+      } };
     } };
+    spotOf.set(idea, p);
+    return idea;
   });
+  return { ideas, valueOf };
 }
 
+function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How): Option[] {
+  const { ideas, valueOf } = disembarkIdeas(look, prices, foes, b);
+  return best(ideas, (s) => (how.score ? how.score(b, s.at, s.kind, s.flying, s.can) : valueOf(s)), how.keep).map((s) => s.option());
+}
