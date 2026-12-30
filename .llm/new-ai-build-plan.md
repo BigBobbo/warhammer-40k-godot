@@ -96,7 +96,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | Preferences, second round, full step (244 kinds changed) | the version above | 484 | 48.6% (45.7 to 51.3): not better | -1.4 (-2.6 to -0.0) |
 | **Thinking ahead** (`+think:4x6`), corrected rules: the slower menu choice | the version players get | 624 | **53.3%** (50.6 to 55.9) | +2.9 (1.7 to 4.1) |
 | Enemy replies (`+think:3x4+reply:1`) | the version players get | 74 | 48.6% (40.5 to 56.8): not proven | +3.0 (-0.6 to 6.5) |
-| Enemy replies on top (`+think:4x6+reply:1`) | Thinking ahead | 24 | 50.0% (37.5 to 62.5): not proven, 17 minutes a game | +5.1 (-2.3 to 13.1) |
+| Enemy replies on top (`+think:4x6+reply:1`) | Thinking ahead | 36 | 50.0% (41.7 to 58.3): not proven, 18 minutes a game | +2.7 (-3.0 to 8.6) |
 | Trap finder, bold (239 changes) | the version players get | 576 | 45.6% (42.6 to 48.7): worse | -3.0 (-4.3 to -1.7) |
 | Trap finder, careful (21 changes) | the version players get | 624 | 47.0% (44.2 to 49.8): worse | -2.2 (-3.3 to -1.1) |
 
@@ -113,7 +113,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 - **A second round of preferences does not help.** The full step scored 48.6% of 484 games (45.7 to 51.3) against the first round. Three smaller steps: only effects 3 standard errors from zero 49.0% of 384; 2 standard errors at half size 48.9% of 442; everything at 30% size 48.5% of 406. All dropped: random nudges have given what they can, and the first round stays in the game.
 - **Two of about 1,200 match games never ended.** One was a rules fault: a leader whose last bodyguard was removed for coherency at the end of a turn stayed tied to the dead unit and could do nothing more (LEADER-LEFT-BEHIND, fixed for new games). In the other the AI kept rolling its saves while the other player had a stratagem to answer; it now waits. Both games now play to the end.
 - **Thinking ahead is a small, proven gain** (step 6): 53.3% of 624 games (50.6 to 55.9) and +2.9 points a game (1.7 to 4.1) against the version without it, on the corrected rules. Every game ended. It takes about ten times as long, so it stays a menu choice of its own.
-- **Enemy replies are not proven, and slow**: about 17 minutes a game, against 5 for thinking ahead alone (one core). No clear gain in two matches. The code stays, switched off (D41).
+- **Enemy replies are not proven, and slow**: about 18 minutes a game, against 5 for thinking ahead alone (one core). No clear gain in two matches. The code stays, switched off (D41).
 - **The first trap finder found no simple weakness.** One army played the version players get, unchanged; the other tried every kind of option a little more or a little less often, over 2,283 games (`scripts/tune.ts --hunt`). Both opponents made from what won lost their match. Likely cause: those games mostly show how bad the wrong direction is (ending the shooting early costs 7 points), not that going further the right way helps. A stronger trap finder needs a judge of its own, trained against a fixed opponent.
 
 ## Decisions to review
