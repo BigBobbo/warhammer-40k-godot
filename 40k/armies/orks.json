@@ -141,7 +141,7 @@
      "id": "m1",
      "wounds": 6,
      "current_wounds": 6,
-     "base_mm": 40,
+     "base_mm": 50,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -278,7 +278,7 @@
      "id": "m1",
      "wounds": 6,
      "current_wounds": 6,
-     "base_mm": 40,
+     "base_mm": 50,
      "position": null,
      "alive": true,
      "status_effects": []
@@ -1841,7 +1841,7 @@
      "id": "m1",
      "wounds": 4,
      "current_wounds": 4,
-     "base_mm": 40,
+     "base_mm": 50,
      "position": null,
      "alive": true,
      "status_effects": []

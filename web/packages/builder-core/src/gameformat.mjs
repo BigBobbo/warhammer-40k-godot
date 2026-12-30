@@ -72,6 +72,14 @@ export const BASE_SIZE_OVERRIDES = {
   'stompa': { shape: 'round', diameter: 180 },
   // Event Companion v1.3 (Oct 2026), "Base Size Guide: Wazbom Blastajet updated": 120x92mm oval (the data has 150x95)
   'wazbom-blastajet': { shape: 'oval', width: 120, length: 92 },
+  // Codex: Orks datasheet bases (Wahapedia 11e) the dataset has wrong: the
+  // buggies as a 150mm round, Wartrakks with none, the rest one size too small.
+  'rukkatrukk-squigbuggies': { shape: 'oval', width: 150, length: 95 },
+  'warbuggies': { shape: 'oval', width: 150, length: 95 },
+  'wartrakks': { shape: 'oval', width: 105, length: 70 },
+  'warboss': { shape: 'round', diameter: 50 },
+  'weirdboy': { shape: 'round', diameter: 50 },
+  'nobz': { shape: 'round', diameter: 40 },
 };
 
 // 10e -> 11e weapon renames (matched via looseName; -> 11e weapon id),

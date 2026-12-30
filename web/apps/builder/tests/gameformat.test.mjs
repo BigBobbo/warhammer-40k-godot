@@ -213,6 +213,47 @@ test('Stompa resolves to a 180mm round base, not the 32mm draft fallback', () =>
     'stompa stays a round base (no oval/rectangular base_type)');
 });
 
+test('Rukkatrukk Squigbuggies resolve to the 150 x 95mm oval of the datasheet, not the dataset round', () => {
+  const unit = V.RAW_DATA.units.find(u => u.faction_id === 'orks' && u.id === 'rukkatrukk-squigbuggies');
+  const comp = V.RAW_DATA.unitCompositions.find(c => c.faction_id === 'orks' && c.unit_id === 'rukkatrukk-squigbuggies');
+  assert.ok(unit && comp, 'squigbuggy unit + composition present in dataset');
+  const models = conv.buildModelsArray(unit, comp, 2);
+  assert.equal(models.length, 2);
+  for (const m of models) {
+    assert.deepEqual([m.base_type, m.base_mm, m.base_dimensions], ['oval', 150, { length: 95, width: 150 }]);
+  }
+});
+
+test('Codex: Orks bases the dataset has wrong resolve to the datasheet sizes', () => {
+  const want = {
+    'warbuggies': ['oval', 150, { length: 95, width: 150 }],
+    'wartrakks': ['oval', 105, { length: 70, width: 105 }],
+    'warboss': [undefined, 50, undefined],
+    'weirdboy': [undefined, 50, undefined],
+    'nobz': [undefined, 40, undefined],
+  };
+  for (const [id, base] of Object.entries(want)) {
+    const unit = V.RAW_DATA.units.find(u => u.faction_id === 'orks' && u.id === id);
+    const comp = V.RAW_DATA.unitCompositions.find(c => c.faction_id === 'orks' && c.unit_id === id);
+    const models = conv.buildModelsArray(unit, comp, comp.models.reduce((n, m) => n + m.min, 0));
+    assert.ok(models.length > 0, id);
+    for (const m of models) assert.deepEqual([m.base_type, m.base_mm, m.base_dimensions], base, id);
+  }
+});
+
+test('bundled lists carry the datasheet bases for Warboss, Weirdboy and Nobz', () => {
+  const want = { Warboss: 50, Weirdboy: 50, Nobz: 40 };
+  let seen = 0;
+  for (const { file, army } of armyFiles()) {
+    for (const u of Object.values(army.units)) {
+      if (!(u.meta.name in want)) continue;
+      seen++;
+      for (const m of u.models) assert.equal(m.base_mm, want[u.meta.name], `${file} ${u.meta.name}`);
+    }
+  }
+  assert.ok(seen >= 9, `${seen} units checked`);
+});
+
 test('package legality checker accepts the fresh roster shape', () => {
   const { roster } = conv.gameToRoster(
     JSON.parse(readFileSync(join(ARMIES, 'Orks_2000.json'), 'utf8')), { name: 'orks' });

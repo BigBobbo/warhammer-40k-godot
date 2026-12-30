@@ -6042,6 +6042,14 @@ Aggressor Squad (95 points)
     const coach = () => cp.evaluate(() => { const c = window.__calc.board().coach; return { state: c.state, fresh: c.fresh, phase: c.phase, myTurn: c.myTurn, done: c.done, plan: c.plan }; });
     const tok = (tk) => cp.evaluate((k) => { const t = window.__calc.board().tokens.find(x => x.tk === k); return t ? { x: t.x, y: t.y } : null; }, tk);
     const planned = (extra = '') => cp.waitForSelector(`#board-coach[data-state="ready"]${extra}`, { timeout: 120000 });
+    // a unit set down elsewhere, and "my turn starts from here" tapped: the plan is made again from the table as it stands
+    const settle = async () => {
+      // (the page again, as after any tap: the card is hidden and shown; the unit shows as moved, and the turn is started from here)
+      await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+      await cp.waitForSelector('#board-coach-restart', { timeout: 120000 });
+      await cp.tap('#board-coach-restart');
+      await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready' && !document.querySelector('#board-coach-moved') && !Object.keys(c.done?.moved ?? {}).length; }, null, { timeout: 120000 });
+    };
     const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
     // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.05, 09.06: more than engagement
     // range), and the units of mine a mover would end on (bases as circles, as the planner has them)
@@ -6187,13 +6195,6 @@ Aggressor Squad (95 points)
       //  planner itself is asked which unit and where - "my turn starts from here" is tapped, the row is read, and the unit
       //  is put back where it stood, which gives the plan the checks below were written for)
       const advOf = (c) => c.plan.moves.filter(m => m.advRoll && m.advP > 0.02 && m.advP < 0.9);
-      const settle = async () => {
-        // (the page again, as after any tap: the card is hidden and shown; the unit shows as moved, and the turn is started from here)
-        await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
-        await cp.waitForSelector('#board-coach-restart', { timeout: 120000 });
-        await cp.tap('#board-coach-restart');
-        await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready' && !document.querySelector('#board-coach-moved') && !Object.keys(c.done?.moved ?? {}).length; }, null, { timeout: 120000 });
-      };
       let cA = c0, made = null;
       if (!advOf(c0).length) {
         made = await cp.evaluate(async () => {
@@ -6298,8 +6299,14 @@ Aggressor Squad (95 points)
         const lost1 = await cp.evaluate(([k]) => { const [s, key] = [k.slice(0, 1), k.slice(2)]; return window.__calc.losses(s, key); }, [s0.shoot]);
         check('a casualty recorded from the target\'s row is a loss in the tracker (and the plan is made again)', JSON.stringify(lost1) !== JSON.stringify(lost0), `${JSON.stringify(lost0)} -> ${JSON.stringify(lost1)}`);
       } else check('the target\'s row has a casualty stepper', false, 'no .coach-loss button');
-      // tick the shooter: it has shot
-      const c5a = await coach(), s1 = c5a.plan.moves.find(m => m.shoot);
+      // tick the shooter: it has shot (the casualty can destroy the only target in range - then it is taken back first, on the
+      // army's list as a player would, which gives the plan its shooter again: the tick is checked wherever the bases stand)
+      let s1 = (await coach()).plan.moves.find(m => m.shoot);
+      if (!s1) {
+        await cp.locator(`button[data-action="loss-reset"][data-side="${s0.shoot.slice(0, 1)}"][data-unit="${s0.shoot.slice(2)}"]`).first().tap({ timeout: 10000 });
+        await planned();
+        s1 = (await coach()).plan.moves.find(m => m.shoot);
+      }
       if (s1) {
         await cp.locator(`#board-coach .coach-sec[data-sec="shooting"] .coach-row[data-unit="${s1.unit}"] .coach-tick`).tap();
         await cp.waitForFunction((k) => window.__calc.board().coach.fresh && window.__calc.board().coach.done?.shot?.[k] && document.querySelector('#board-coach')?.dataset.state === 'ready', s1.unit, { timeout: 120000 });
@@ -6469,12 +6476,42 @@ Aggressor Squad (95 points)
             ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
           {
             // (1.178.0) a charge made for what it stops: the Charge row says whom it ties up and what that saves
-            const c9 = await coach(), ties = c9.plan.moves.filter(m => m.kind === 'charge' && m.tie?.length);
+            // (when the plan of this table has none, the case is made, as for the Advance above: the planner is asked which unit of
+            //  mine, set down where, charges a unit of theirs to tie it up; it is put back after)
+            const tiesOf = (c) => c.plan.moves.filter(m => m.kind === 'charge' && m.tie?.length);
+            let c9 = await coach(), madeTie = null;
+            const was9 = JSON.stringify(c9.plan.moves);
+            if (!tiesOf(c9).length) {
+              madeTie = await cp.evaluate(async () => {
+                const N = await window.__calc.mod('nextturn'), CO = await window.__calc.mod('coach');
+                const b = window.__calc.board(), inp = b.coach.input();
+                const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+                const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+                let tried = 0;
+                for (const d of [9, 11, 7]) for (const t of inp.theirs) for (const u of inp.mine) for (let k = 0; k < 8; k += 2) {
+                  const at = { ...u, x: t.x + Math.cos(k * Math.PI / 4) * d, y: t.y + Math.sin(k * Math.PI / 4) * d };
+                  if (tried >= 90 || !onTable(at) || inp.theirs.some(q => N.unitGap(at, q) < 3) || inp.mine.some(q => q.key !== u.key && N.unitGap(at, q) < 0.5)) continue;
+                  tried++;
+                  if (!CO.coachPlan({ ...inp, mine: inp.mine.map(x => x.key === u.key ? at : x) }, {}).moves.some(m => m.kind === 'charge' && m.tie?.length)) continue;
+                  const p = b.plan; Object.assign(p.steps[p.cur].tokens[u.key], { x: at.x, y: at.y });
+                  const now = window.__calc.board().tokens.find(x => x.tk === u.key);
+                  return { unit: u.key, from: { x: u.x, y: u.y }, at: { x: at.x, y: at.y }, tried, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+                }
+                return { set: false, tried };
+              });
+              if (madeTie?.set) { await settle(); c9 = await coach(); }
+            }
+            const ties = tiesOf(c9);
             const tieRows = await cp.$$eval('#board-coach .coach-sec[data-sec="charge"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, tie: e.querySelector('.coach-tie')?.textContent ?? null })));
             check(`Charge: a charge that keeps their unit off my others says "ties them up" with what it saves, and no other charge says so (${ties.length} such charge${ties.length === 1 ? '' : 's'} in this plan)`,
-              tieRows.length >= 1 && tieRows.every(r => (r.tie != null) === ties.some(m => m.unit === r.unit)) && ties.every(m => /^ties them up: .+ \d+% → \d+% lost in their turn/.test(tieRows.find(r => r.unit === m.unit)?.tie ?? '') && /^it ties .+ up \(in combat it does not shoot or charge your others, 09\.07\)/.test(m.why.find(w => /^it ties /.test(w)) ?? '') && m.tie.every(x => x.was - x.now >= 0.08)),
-              JSON.stringify({ ties: ties.map(m => [m.unit, m.target, m.tie]), tieRows }));
+              ties.length >= 1 && tieRows.length >= 1 && tieRows.every(r => (r.tie != null) === ties.some(m => m.unit === r.unit)) && ties.every(m => /^ties them up: .+ \d+% → \d+% lost in their turn/.test(tieRows.find(r => r.unit === m.unit)?.tie ?? '') && /^it ties .+ up \(in combat it does not shoot or charge your others, 09\.07\)/.test(m.why.find(w => /^it ties /.test(w)) ?? '') && m.tie.every(x => x.was - x.now >= 0.08)),
+              JSON.stringify({ madeTie, ties: ties.map(m => [m.unit, m.target, m.tie]), tieRows }));
             if (ties.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${ties[0].unit}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_178_coach_ties_up.png') }); }
+            if (madeTie?.set) {
+              await cp.evaluate(({ unit, from }) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[unit], { x: from.x, y: from.y }); }, madeTie);
+              await settle();
+              check('… and with the unit put back where it stood, the plan is the one it was', JSON.stringify((await coach()).plan.moves) === was9);
+            }
           }
           // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
           const multi = await shootOrder(c8, 'round 2, the plan of the turn');

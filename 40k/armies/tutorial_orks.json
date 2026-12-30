@@ -161,7 +161,7 @@
           "id": "m1",
           "wounds": 6,
           "current_wounds": 6,
-          "base_mm": 40,
+          "base_mm": 50,
           "alive": true,
           "status_effects": []
         }
