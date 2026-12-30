@@ -19,10 +19,10 @@ run() {
   done
 }
 hand_in() {
-  if [ $kind = selfplay ]; then node --no-warnings scripts/pack.ts "$work" "farm/$job-$(date +%H%M).pack.gz"
+  if [ $kind = selfplay ]; then node --no-warnings scripts/pack.ts "$work" "farm/$job-$(date +%H%M%S).pack.gz"
   elif [ $kind = looks ]; then
     touch "$work/handed.txt"; (cd "$work"; ls | grep 'look.gz$' | grep -vxFf handed.txt > new.txt)
-    [ -s "$work/new.txt" ] && tar -C "$work" -cf "farm/$job-$(date +%H%M).tar" -T "$work/new.txt" && cat "$work/new.txt" >> "$work/handed.txt"
+    [ -s "$work/new.txt" ] && tar -C "$work" -cf "farm/$job-$(date +%H%M%S).tar" -T "$work/new.txt" && cat "$work/new.txt" >> "$work/handed.txt"
   else cat "$work"/match-*.jsonl > "farm/$job.jsonl"; fi
   [ -n "${NO_PUSH:-}" ] && return
   git add -f farm && git commit -qm "Practice games: $job" && for i in 1 2 3 4; do git push -q -u origin HEAD && break; sleep $((i * 4)); done
