@@ -5,7 +5,7 @@ import type { Base, Pt } from './geometry.ts';
 import { other } from '../position.ts';
 import type { Dict, Seat } from '../position.ts';
 
-interface Piece { readonly id: string; readonly group: string; readonly area: boolean; readonly dense: boolean; readonly solid: boolean; readonly poly: readonly Pt[]; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+export interface Piece { readonly id: string; readonly group: string; readonly area: boolean; readonly dense: boolean; readonly solid: boolean; readonly poly: readonly Pt[]; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 
 export interface Objective {
   readonly id: string;
@@ -62,6 +62,9 @@ export class Table {
       };
     });
   }
+
+  /** The pieces that can block sight or movement. */
+  blockers(): readonly Piece[] { return this.pieces; }
 
   /** Whether a straight line of sight between two points is clear (06.01, 13.10). Checked on a half-inch grid. */
   sees(a: Pt, b: Pt): boolean {
