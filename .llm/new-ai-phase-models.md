@@ -68,7 +68,7 @@ The changed side against the current player version. Every counted game played t
 | Phase | Games | Wins (95% range) | Points per game (95% range) | Gain? |
 |---|---|---|---|---|
 | Movement | 308 | 57.5% (53.3 to 61.7) | +5.7 (+3.8 to +7.6) | Yes |
-| Setup | 328 | 54.3% (50.8 to 57.8) | +1.7 (0.0 to +3.4) | Small |
+| Setup | 328 | 54.3% (50.8 to 57.8) | +1.7 (-0.02 to +3.3) | Small, on wins only |
 | Charge | 320 | 51.9% (48.7 to 55.1) | +2.4 (+0.9 to +3.9) | Small, on points only |
 | Command | 292 | 51.0% (46.9 to 55.1) | -0.5 (-2.2 to +1.2) | Not shown |
 | Fight | 324 | 48.0% (44.7 to 51.3) | -0.8 (-2.2 to +0.6) | Not shown |
