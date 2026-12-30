@@ -21,7 +21,7 @@ interface Squad { readonly id: string; readonly parts: Dict[]; readonly owner: S
 
 interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number }
 interface Leg extends P { readonly rot?: number }
-interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number }
+interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number; calistus?: boolean }
 
 const at = (p: Dict): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
 
@@ -228,6 +228,17 @@ export class Referee {
         this.going.set(id, { type, engaged: held.length > 0, cap: this.moveOf(before), from: new Map(before.men.map((m) => [`${m.unit}:${m.id}`, [m.s.c]])) });
         break;
       }
+      case 'USE_WINDOW_STRATAGEM': {
+        // Martial Ka'tah (Adeptus Custodes army rule), CALISTUS: "Your Movement phase, when a friendly readied unit is selected
+        // to move": that move goes through all types of model. A unit without the ability cannot use it
+        const to = this.rootOf(String(a.target_unit_id ?? ''));
+        const [g, u] = [this.going.get(to), was.get(to)];
+        if (!/katah_calistus$/.test(String(a.stratagem_id)) || !u) break;
+        const able = u.words.has('ADEPTUS CUSTODES') && u.parts.every((x) => ((x.meta.abilities ?? []) as Dict[]).some((y) => y.name === "Martial Ka'tah"));
+        this.ok("Martial Ka'tah: CALISTUS", able && g !== undefined && !g.calistus && this.phase === 7 && u.owner === Number(state.meta.active_player), a, () => `${to}: not a unit that can use it now`);
+        if (g) g.calistus = true;
+        break;
+      }
       case 'STAGE_MODEL_MOVE': {
         const g = this.going.get(id);
         const k = `${p.model_source_unit_id ?? id}:${p.model_id}`;
@@ -246,10 +257,12 @@ export class Referee {
         const d6 = Number(active.advance_roll ?? 0);
         if (g.type === 'advance') this.ok('09.06 one D6', d6 >= 1 && d6 <= 6, a, () => `rolled ${d6}`);
         const skies = Boolean(active.took_to_skies);
-        const max = g.cap + (g.type === 'advance' ? d6 : 0) - (skies ? 2 : 0);
+        // Solar Watch, Talon Sortie: "Favoured ka'tah: Calistus. Additional Effect: Your unit has +2" M."
+        const swift = g.calistus && this.detachments[after.owner].includes('Solar Watch') ? 2 : 0;
+        const max = g.cap + swift + (g.type === 'advance' ? d6 : 0) - (skies ? 2 : 0);
         for (const m of after.men) {
           const pts = g.from.get(`${m.unit}:${m.id}`);
-          if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), max, was, { move: `09 ${g.type}`, past: skies || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
+          if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), max, was, { move: `09 ${g.type}`, past: skies || g.calistus || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
         }
         settle(g.type, after);
         aloof('09 ends unengaged', after, ENGAGED);
