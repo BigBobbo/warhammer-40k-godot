@@ -57,7 +57,8 @@ export interface GameSetup {
   seed: number;
 }
 
-export function newRoom(g: GameSetup): Room {
+/** `alone`: without the bookkeeping other players need (RoomOptions.alone): the same game, sooner. */
+export function newRoom(g: GameSetup, alone = false): Room {
   const t = tables();
   const second: ArmyId = g.first === 'custodes' ? 'orks' : 'custodes';
   const a = { 1: ARMIES[g.first], 2: ARMIES[second] };
@@ -72,5 +73,5 @@ export function newRoom(g: GameSetup): Room {
   if (problems.length > 0) throw new Error(`army problems: ${problems.join('; ')}`);
   applyChanges(state as never, rulesProfileChange() as never); // the rules fixes a new web game plays (app.ts)
   const ctx = createEngineContext(t as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(g.seed), counter: 0 }), seats: { isAi: () => false, networked: false } });
-  return Room.create({ room: `new-ai-${g.board}-${g.first}-${g.seed}`, ctx, state: state as State, tokens: { '1': '1', '2': '2' }, rngSeeds: 'none', shareRng: true, keepResults: 1 });
+  return Room.create({ room: `new-ai-${g.board}-${g.first}-${g.seed}`, ctx, state: state as State, tokens: { '1': '1', '2': '2' }, rngSeeds: 'none', shareRng: true, keepResults: 1, alone });
 }

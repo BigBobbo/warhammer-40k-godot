@@ -1,5 +1,6 @@
 // How fast is the new AI? (design section 8, step 3)
 //   node scripts/speed.ts [board:first:seed ...]
+//   node scripts/speed.ts --selfplay [board:first:seed ...]   whole games only, as training would play them
 // Two readings that must agree:
 //   1. whole games: the time of every step, split by phase, thinking against the rules engine;
 //   2. imagined turns: the game as it stands at the start of a phase is copied and played on, by both
@@ -104,8 +105,24 @@ function run(setup: GameSetup, warm: boolean): void {
   say({ kind: 'game', id, ended: Boolean(room.state.meta.game_ended), seconds: (now() - t0 - aside) / 1000, bytes: JSON.stringify(room.state).length });
 }
 
-const specs = process.argv.slice(2);
+/** A game as training would play it: nobody follows, nothing is timed but the whole. */
+function selfPlay(setup: GameSetup): void {
+  const t0 = now();
+  const room = newRoom(setup, true);
+  room.start();
+  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: setup.seed * 10 + seat })), host: roomHost(room, seat) }));
+  let actions = 0;
+  while (!room.state.meta.game_ended && actions < 6000 && seats.some((s) => s.ai.act(s.host))) actions++;
+  const s = room.state as Dict;
+  say({ kind: 'selfplay', id: `${setup.board}:${setup.first}:${setup.seed}`, ended: Boolean(s.meta.game_ended), seconds: (now() - t0) / 1000, actions, vp: [s.players['1'].vp, s.players['2'].vp], mb: Math.round(process.memoryUsage().rss / 1e6) });
+}
+
+const whole = process.argv.includes('--selfplay');
+const specs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (specs.length === 0) specs.push('A:custodes:1');
 const parse = (x: string): GameSetup => { const [board, first, seed] = x.split(':'); return { board, first, seed: Number(seed) } as GameSetup; };
-run(parse(specs[0]!.replace(/\d+$/, '99')), true); // a few turns first: the first minutes of a program run slower
-for (const s of specs) run(parse(s), false);
+if (whole) for (const s of specs) selfPlay(parse(s));
+else {
+  run(parse(specs[0]!.replace(/\d+$/, '99')), true); // a few turns first: the first minutes of a program run slower
+  for (const s of specs) run(parse(s), false);
+}
