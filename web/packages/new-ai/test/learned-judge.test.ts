@@ -56,11 +56,11 @@ test('a battle between other armies is left to the hand-written judge', () => {
 test('the net is read as it was trained: scaled, clipped, ReLU between the layers, members averaged', () => {
   const net = readNet({ games: 1, numbers: 2, use: [1, 0], mean: [1, 0], scale: [2, 1], members: [
     { layers: [{ n: 2, w: [1, 0, 0, 1], b: [0, 0] }, { n: 1, w: [1, 10], b: [0.5] }] },
-    { layers: [{ n: 1, w: [0, 0], b: [2] }] },
+    { straight: [0, 0.5], layers: [{ n: 1, w: [0, 0], b: [2] }] },
   ] });
   // inputs become (3-1)/2 = 1 and -4; the ReLU drops the second
-  assert.ok(Math.abs(net(Float32Array.from([-4, 3])) - (1.5 + 2) / 2) < 1e-6);
-  assert.ok(Math.abs(net(Float32Array.from([100, 3])) - (51.5 + 2) / 2) < 1e-5, 'clipped at 5');
+  assert.ok(Math.abs(net(Float32Array.from([-4, 3])) - (1.5 + 0) / 2) < 1e-6);
+  assert.ok(Math.abs(net(Float32Array.from([100, 3])) - (51.5 + 4.5) / 2) < 1e-5, 'clipped at 5');
   assert.throws(() => net(new Float32Array(3)), /trained on 2/);
 });
 

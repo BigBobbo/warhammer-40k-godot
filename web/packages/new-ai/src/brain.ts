@@ -7,6 +7,7 @@ import type { Decision } from '@w40k/net';
 import type { State } from '@w40k/engine/core';
 import { FIRST_TEAM } from './experts/index.ts';
 import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
+import type { Outcome } from './experts/types.ts';
 import { readWorld } from './facts/world.ts';
 import type { World } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
@@ -18,6 +19,7 @@ import type { PlacementMaker } from './placement/index.ts';
 import { redact } from './position.ts';
 import type { Dict, Seat } from './position.ts';
 import { Rules } from './rules.ts';
+import type { Rehearsal } from './rules.ts';
 
 /** One committed step: these actions in order, unless the game interrupts. */
 export interface Step {
@@ -28,6 +30,8 @@ export interface Step {
   readonly chance: number;
   /** True when no expert had a usable option and a default answer was given. */
   readonly fallback: boolean;
+  /** How the expert expects it to turn out (not on a default answer). */
+  readonly outcomes?: readonly Outcome[];
 }
 
 /** Several steps worked out exactly, best first: which one is best after a longer look? */
@@ -37,6 +41,8 @@ export interface Choice {
   readonly state: State;
   readonly question: Decision | null;
   readonly steps: readonly Step[];
+  /** The units there is something to do with, the most pressing first. */
+  readonly units: readonly string[];
 }
 export type Thinker = (c: Choice) => number;
 
@@ -57,6 +63,11 @@ export interface BrainOptions {
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
   readonly noise?: number;
   /** Told about every option the brain turned down because the rules refused it. */
+  /**
+   * Plays inside another AI's head (imagine.ts): the game it is given is a private copy already, and a refused step does
+   * no harm there. It skips its own copy and the rehearsal.
+   */
+  readonly inHead?: boolean;
   readonly onRefused?: (option: Option, error: string) => void;
 }
 
@@ -94,7 +105,7 @@ export class Brain {
 
   /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it; `avoid`: actions (as JSON) the game has just refused. */
   next(live: State, decision: Decision | null = null, avoid: ReadonlySet<string> = new Set()): Step | null {
-    const state = redact(live, this.seat);
+    const state = this.o.inHead ? live : redact(live, this.seat);
     this.rules ??= new Rules(this.o.data, state, this.o.settings, this.o.gameAi);
     this.rules.state = state;
     this.table ??= tableOf(state.board as Dict);
@@ -104,7 +115,10 @@ export class Brain {
     const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
     // some questions only announce that it is this seat's go: they are answered by an ordinary step
     const options = decision && (decision.responses.length > 0 || KIND_EXPERT[decision.kind]) ? ((this.team[KIND_EXPERT[decision.kind] ?? (PHASE_EXPERT[this.world.phase] ?? 'setup')].answer?.(look, decision)) ?? []) : phase.suggest(look);
-    return this.pick(options, avoid, decision) ?? this.fallback(decision, offers);
+    const step = this.pick(options, avoid, decision);
+    if (step) return step;
+    if (this.o.inHead) this.rules.state = redact(live, this.seat); // the default answers are tried out
+    return this.fallback(decision, offers);
   }
 
   private offers(): Dict[] {
@@ -140,9 +154,9 @@ export class Brain {
       if (!exact || exact.actions.length === 0 || avoid.has(JSON.stringify(exact.actions[0]))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
       if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
-      const run = this.rules!.rehearse(exact.actions);
+      const run = this.o.inHead ? { ok: true, played: exact.actions.length } as Rehearsal : this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }
-      found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false });
+      found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false, outcomes: exact.outcomes });
       top = Math.max(top, worth);
     }
     if (found.length === 0) return null;
@@ -150,7 +164,7 @@ export class Brain {
     if (!think || found.length === 1) return found[0]!;
     const steps = apart(found.filter((s) => s.chance > top - think.within)).slice(0, think.steps);
     if (steps.length === 1) return steps[0]!;
-    return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps })] ?? steps[0]!;
+    return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps, units: [...new Set(ranked.map((r) => r.o.unit).filter((u): u is string => u !== undefined))] })] ?? steps[0]!;
   }
 
   /** The default answer, when no expert has one: decline, or move the phase along. */

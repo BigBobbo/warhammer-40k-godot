@@ -16,6 +16,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('games'); ap.add_argument('--out'); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--hidden', default='64,32')
 ap.add_argument('--members', type=int, default=4); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--threads', type=int, default=2)
 ap.add_argument('--drop', type=float, default=0.3); ap.add_argument('--decay', type=float, default=0.03); ap.add_argument('--lr', type=float, default=1e-3)
+ap.add_argument('--tune', action='store_true', help='only the validation loss: for choosing settings without looking at the checkpoint games')
 ap.add_argument('--final', action='store_true', help='after the checkpoint, train on every game for the weights that are written')
 ap.add_argument('--keep', default='', help='comma separated name prefixes to use (default all)')
 a = ap.parse_args()
@@ -107,9 +108,9 @@ class Net(nn.Module):
         super().__init__()
         layers, n = [], Z.shape[1]
         for i, h in enumerate(sizes): layers += [nn.Dropout(a.drop if i else a.drop / 2), nn.Linear(n, h), nn.ReLU()]; n = h
-        self.body = nn.Sequential(*layers); self.win = nn.Linear(n, 1); self.vp = nn.Linear(n, 2); self.alive = nn.Linear(n, len(UNITS))
+        self.body = nn.Sequential(*layers); self.win = nn.Linear(n, 1); self.straight = nn.Linear(Z.shape[1], 1, bias=False); nn.init.zeros_(self.straight.weight); self.vp = nn.Linear(n, 2); self.alive = nn.Linear(n, len(UNITS))
 
-    def forward(self, z): h = self.body(z); return self.win(h)[:, 0], self.vp(h), self.alive(h)
+    def forward(self, z): h = self.body(z); return (self.win(h) + self.straight(z))[:, 0], self.vp(h), self.alive(h)
 
 
 def fit(train, stop, seed, epochs):
@@ -117,10 +118,13 @@ def fit(train, stop, seed, epochs):
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.decay)
     idx = np.flatnonzero(train); best, state, at = 9e9, None, 0
     bce = nn.functional.binary_cross_entropy_with_logits
-    for e in range(epochs):
-        net.train(); np.random.default_rng(seed * 100 + e).shuffle(idx)
-        for s in range(0, len(idx), 512):
-            i = torch.tensor(idx[s:s + 512]); w, v, al = net(Z[i]); wt = W[i]
+    size = max(1, len(idx) // 4)
+    for e in range(round(epochs * 4)):
+        net.train()
+        if e % 4 == 0: np.random.default_rng(seed * 100 + e // 4).shuffle(idx)
+        part = idx[e % 4 * size:(e % 4 + 1) * size]
+        for s in range(0, len(part), 512):
+            i = torch.tensor(part[s:s + 512]); w, v, al = net(Z[i]); wt = W[i]
             loss = (bce(w, Yt[i], reduction='none') * wt).mean() + 0.5 * (((v - VP[i]) ** 2).mean(1) * wt).mean() + 0.2 * (bce(al, AL[i], reduction='none').mean(1) * wt).mean()
             opt.zero_grad(); loss.backward(); opt.step()
         if stop is not None:
@@ -130,16 +134,18 @@ def fit(train, stop, seed, epochs):
             if v < best: best, state, at = v, {k: t.clone() for k, t in net.state_dict().items()}, e
             elif e - at > 6: break
     if state: net.load_state_dict(state)
-    net.eval(); return net, at + 1
+    net.eval(); return net, at + 1, best
 
 
 def predict(nets):
     with torch.no_grad(): return torch.sigmoid(torch.stack([n(Z)[0] for n in nets]).mean(0)).numpy()
 
 
+# early stopping looks every quarter of a pass: with few games one pass is already a lot
 fits = [fit(tr, np.flatnonzero(va), s, a.epochs) for s in range(a.members)]
-nets = [n for n, _ in fits]; P = predict(nets)
-print('epochs', [e for _, e in fits])
+nets = [n for n, _, _ in fits]; P = predict(nets)
+vw = weight[va]; print('looks', [e for _, e, _ in fits], 'validation loss', [round(float(b), 4) for _, _, b in fits], 'together', round(float((nll(P[va], Y[va]) * vw).sum() / vw.sum()), 4), flush=True)
+if a.tune: raise SystemExit
 
 
 def score(p, i): w = weight[i]; return (nll(p[i], Y[i]) * w).sum() / w.sum(), (((p[i] - Y[i]) ** 2) * w).sum() / w.sum(), (((p[i] > .5) == (Y[i] > .5)) * (Y[i] != .5) * w).sum() / (w * (Y[i] != .5)).sum()
@@ -165,8 +171,8 @@ print('said -> happened: ' + ', '.join(f"{(P[te][q == b] * weight[te][q == b]).s
 
 if a.out:
     if a.final:
-        n = max(1, round(np.mean([e for _, e in fits]))); nets = [fit(np.ones(len(X), bool), None, 50 + s, n)[0] for s in range(a.members)]
-    r = lambda t: [float(f'{v:.5g}') for v in t.detach().numpy().reshape(-1)]
+        n = max(1, round(np.mean([e for _, e, _ in fits]))); nets = [fit(np.ones(len(X), bool), None, 50 + s, n / 4)[0] for s in range(a.members)]
+    r = lambda t: [float(f'{v:.4g}') for v in t.detach().numpy().reshape(-1)]
     out = dict(games=N, numbers=int(use.size), use=np.flatnonzero(use).tolist(), mean=[float(f'{v:.5g}') for v in mu], scale=[float(f'{v:.5g}') for v in sd],
-               members=[dict(layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
+               members=[dict(straight=r(net.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
     json.dump(out, open(a.out, 'w')); print('wrote', a.out, os.path.getsize(a.out) // 1024, 'KB')
