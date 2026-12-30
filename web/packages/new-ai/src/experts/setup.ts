@@ -111,7 +111,7 @@ function deployment(look: Look): Option[] {
   if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => size(b) - size(a)), spots));
   plans.sort((a, b) => b.value - a.value);
   const room = squeeze(look, units, zone);
-  return [...plans.slice(0, 6).map((p): Option => ({
+  return [...plans.slice(0, 6 * look.wide).map((p): Option => ({
     by: NAME, label: `deploy ${p.first.name}`, actions: [], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }],
     finish: () => {
       const at = look.place.setup(p.first, p.at, { zone });
@@ -150,7 +150,7 @@ interface Plan { readonly world: World; readonly first: Body; readonly at: Pt; r
 
 function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>): Plan[] {
   const out: Plan[] = [];
-  for (let k = 0; k < 14; k++) {
+  for (let k = 0; k < 14 * look.wide; k++) {
     const plan = layout(look, order, spots, k);
     if (plan) out.push({ ...plan, value: look.judge.winChance(plan.world, look.seat) + plan.sense - plan.left * 0.05 });
   }
@@ -232,7 +232,7 @@ function scouts(look: Look): Option[] {
 
       const spots = look.place.moveSpots(b, inches).filter((s) => [...look.world.bodies.values()].every((e) => e.owner === b.owner || !onTable(e) || e.models.every((m) => dist(m.base, s.at) > 9 * PX)));
       const value = (s: MoveSpot): number => look.judge.winChance(withBodies(look.world, [[id, shifted(b, s.at)]]), look.seat);
-      for (const s of best(spots, value, 5)) {
+      for (const s of best(spots, value, 5 * look.wide)) {
         out.push({ by: NAME, label: `scout ${b.name}`, actions: [], outcomes: [{ p: 1, world: withBodies(look.world, [[id, shifted(b, s.at)]]) }], finish: () => {
           const at = look.place.move(b, s, inches);
           if (!at || tooNear(look.world, placed(b, at.spots), 8.05 * PX)) return null;
