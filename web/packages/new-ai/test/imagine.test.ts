@@ -1,0 +1,30 @@
+// The imagined turn (src/imagine.ts): the same game with or without the bookkeeping other players need, the same dice
+// give the same turn, and the game it starts from is left alone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Phase } from '@w40k/engine/state';
+import { createBrain, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
+import type { Seat } from '../src/index.ts';
+import { newRoom } from './support/game.ts';
+import { roomHost } from './support/play.ts';
+
+test('an imagined turn is the real rules, with nothing copied for other players', () => {
+  const room = newRoom({ board: 'A', first: 'orks', seed: 3 });
+  room.start();
+  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: 30 + seat })), host: roomHost(room, seat) }));
+  const reached = (): boolean => Number(room.state.meta.battle_round) === 2 && Number(room.state.meta.phase) === Phase.MOVEMENT;
+  while (!reached()) assert.ok(seats.some((s) => s.ai.act(s.host)), 'the game goes on');
+  const from = redact(room.state, Number(room.state.meta.active_player) as Seat);
+  const before = JSON.stringify(from);
+  const run = (dice: number, followed = false): string => {
+    const r = imagineTurn(from, { data: room.ctx.data as never, dice, followed, questions: room.openDecisions() });
+    assert.ok(r.ended, 'to the end of the turn');
+    assert.ok(r.actions > 10);
+    return JSON.stringify(r.state);
+  };
+  const alone = run(1);
+  assert.equal(alone, run(1, true), 'the bookkeeping changes nothing');
+  assert.equal(alone, run(1), 'the same dice, the same turn');
+  assert.notEqual(alone, run(2), 'other dice, another turn');
+  assert.equal(JSON.stringify(from), before);
+});

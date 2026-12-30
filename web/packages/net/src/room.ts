@@ -25,7 +25,7 @@
 // Clients must run the same `localEffect` before applying each result
 // (NetClient option): it must be deterministic and idempotent.
 
-import { cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { cloneValue, dispatch, startPhase, undo } from '@w40k/engine/core';
 import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
@@ -71,6 +71,12 @@ export interface RoomOptions {
   spectators?: { token?: string; max?: number };
   /** Send the seed source with snapshots and results (lockstep clients, src/replica.ts). Lets clients predict dice: trusted / test rooms only. */
   shareRng?: boolean;
+  /**
+   * Nobody else follows this room: a turn an AI plays out in its head (packages/new-ai). Every rule check is the same,
+   * but a result carries no change list and no checksums, and nothing is copied first: a refused action is undone, an
+   * engine exception goes to the caller and leaves the room unusable. Not with a store or a connected client.
+   */
+  alone?: boolean;
   /** Restore only: the sequence number and private bookkeeping the state corresponds to. */
   seq?: number;
   roomState?: Dict;
@@ -102,6 +108,7 @@ export class Room {
   private readonly watchers = new Map<string, Sink>();
   private readonly spectate: { token?: string; max: number } | null;
   private readonly shareRng: boolean;
+  private readonly alone: boolean;
   private readonly observers: Array<(r: ResultMessage) => void> = [];
   private ended: GameOver | null;
   /** Open decisions, oldest first (see decisions.ts). */
@@ -128,6 +135,8 @@ export class Room {
     this.seq = o.seq ?? 0;
     this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
     this.shareRng = o.shareRng === true;
+    this.alone = o.alone === true;
+    if (this.alone && this.store !== null) throw new Error(`Room ${this.id}: a room nobody follows has no store`);
     this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
@@ -405,6 +414,7 @@ export class Room {
    * Returns false (and sends an error) on a bad hello.
    */
   connect(hello: Extract<ClientMessage, { t: 'hello' }>, sink: Sink): boolean {
+    if (this.alone) return this.refuse(sink, 'nobody can follow this room');
     const player = Math.trunc(Number(hello.player));
     if (hello.v !== PROTOCOL_VERSION) return this.refuse(sink, `protocol version ${hello.v} (room speaks ${PROTOCOL_VERSION})`);
     if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
@@ -566,6 +576,7 @@ export class Room {
 
   private stepNow(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
     const type = String(action.type ?? '');
+    if (this.alone) return this.stepAlone(action, by, type, run);
     // cloneValue, not structuredClone: a structured clone drops the Godot value classes, so a rejected
     // action restored terrain polygons (GodotPackedVector2Array) as plain {data} objects, which the
     // mission terrain reader saw as no polygon at all: no objective in an area piece could be controlled
@@ -629,6 +640,23 @@ export class Room {
     }
     this.broadcast(result);
     this.announceDecisions(changes);
+    for (const fn of this.observers) fn(result);
+    return { ok: true, seq: this.seq };
+  }
+
+  /** stepNow for a room nobody follows (RoomOptions.alone). */
+  private stepAlone(action: Dict, by: number, type: string, run: () => DispatchResult): SubmitOutcome {
+    const seeds = this.ctx.seeds.snapshot();
+    this.localEffect?.(this.state);
+    const res = run();
+    if (!res.success) {
+      undo(this.state, res);
+      this.restoreSeeds(seeds as unknown as Dict);
+      return this.reject(by, type, res.error ?? String(res.failure ?? 'rejected'));
+    }
+    this.seq += 1;
+    const result: ResultMessage = { t: 'result', seq: this.seq, action: res.action ?? action, by, batches: [], hashes: {} as ResultMessage['hashes'], phase: Number(this.state.meta?.phase ?? -1), events: wire(res.events ?? []) };
+    this.updateDecisions(result);
     for (const fn of this.observers) fn(result);
     return { ok: true, seq: this.seq };
   }

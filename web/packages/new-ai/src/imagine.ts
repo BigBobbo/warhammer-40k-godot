@@ -1,0 +1,58 @@
+// Plays the rest of a turn in the AI's head (design section 2: "imagine the rest of the turn for each option, with
+// dice"): a copy of the game, both seats played by the experts, dice of its own. It never touches the real game.
+import type { State } from '@w40k/engine/core';
+import type { EngineData } from '@w40k/engine/engine';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import { SeedSource } from '@w40k/engine/rng';
+import { Room } from '@w40k/net';
+import type { Decision } from '@w40k/net';
+import { createBrain } from './brain.ts';
+import type { BrainOptions } from './brain.ts';
+import type { Seat } from './position.ts';
+import { NewAiSeat } from './seat.ts';
+import type { Host } from './seat.ts';
+
+export interface ImagineOptions {
+  readonly data: EngineData;
+  /** The dice of this imagined turn: the same number gives the same turn. */
+  readonly dice: number;
+  /** Questions the game has open. */
+  readonly questions?: readonly Decision[];
+  /** The parts to play with. */
+  readonly brain?: (seat: Seat) => Partial<BrainOptions>;
+  /** Watches, or times, what goes between a seat and the game. */
+  readonly host?: (host: Host, seat: Seat) => Host;
+  readonly limit?: number;
+  /** A room that also makes the checksums and change lists other players need: slower, the same game (tests, measurements). */
+  readonly followed?: boolean;
+}
+
+export interface Imagined {
+  readonly state: State;
+  /** False: it stopped before the turn was over. */
+  readonly ended: boolean;
+  readonly actions: number;
+}
+
+/** Plays `from` (what the AI may know: see redact) to the end of the turn it is in. `from` itself is not changed. */
+export function imagineTurn(from: State, o: ImagineOptions): Imagined {
+  const state = structuredClone(from);
+  const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(o.dice), counter: 0 }), seats: { isAi: () => false, networked: false } });
+  const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
+  const seats = ([1, 2] as const).map((seat) => {
+    const host: Host = {
+      state: () => room.state,
+      waitingOn: () => room.waitingOn(),
+      questions: () => room.openDecisions().filter((d) => d.player === seat),
+      send: (a) => room.submit(seat, a),
+      answer: (q, a) => room.decide(seat, q.id, a),
+    };
+    return { ai: new NewAiSeat(createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, ...o.brain?.(seat) })), host: o.host?.(host, seat) ?? host };
+  });
+  const turn = (): string => `${room.state.meta.battle_round}-${room.state.meta.active_player}`;
+  const first = turn();
+  const over = (): boolean => turn() !== first || Boolean(room.state.meta.game_ended);
+  let actions = 0;
+  while (!over() && actions < (o.limit ?? 800) && seats.some((s) => s.ai.act(s.host))) actions++;
+  return { state: room.state, ended: over(), actions };
+}

@@ -8,5 +8,7 @@ export { createJudge, WEIGHTS } from './judge/index.ts';
 export type { Judge, Weights } from './judge/index.ts';
 export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';
+export { imagineTurn } from './imagine.ts';
+export type { Imagined, ImagineOptions } from './imagine.ts';
 export { redact } from './position.ts';
 export type { Seat } from './position.ts';
