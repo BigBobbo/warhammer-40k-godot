@@ -16,7 +16,15 @@ export type { Spot } from './ground.ts';
 /** Where each model of a unit ends (in the order of body.models) and the corners it turns on the way. */
 export interface Layout { readonly spots: readonly Spot[]; readonly paths: readonly (readonly Spot[])[] }
 
-export interface MoveSpot { readonly at: Pt; /** Unit's middle for a single model's route. */ readonly route?: Reached }
+export interface MoveSpot {
+  readonly at: Pt;
+  /** Unit's middle for a single model's route. */
+  readonly route?: Reached;
+  /** The models stand as far apart as coherency lets them, instead of as close together as they can. */
+  readonly loose?: boolean;
+  /** Where each model has to end (behind the wall, say). */
+  readonly only?: (at: Pt) => boolean;
+}
 
 export interface SetupRules {
   /** Every base wholly inside this area. */
@@ -117,11 +125,11 @@ class Placement implements PlacementTool {
     const reach = inches - 0.02;
     const goes = (m: Model, at: Spot): boolean => {
       const from = { x: m.base.x, y: m.base.y, rot: at.rot };
-      if (dist(from, at) / PX > reach || !g.clear(m, at)) return false;
+      if (dist(from, at) / PX > reach || !g.clear(m, at) || (to.only && !to.only(at))) return false;
       if (opts.flying) return true;
       return g.cost(from, at) <= reach && g.leg(m, from, at, opts.through);
     };
-    const spots = this.pack(body, to.at, goes, (m, at) => dist(m.base, at) * 0.25);
+    const spots = this.pack(body, to.at, goes, (m, at) => dist(m.base, at) * 0.25, to.loose);
     return spots && { spots, paths: spots.map((s, i) => [{ x: body.models[i].base.x, y: body.models[i].base.y, rot: s.rot }, s]) };
   }
 
@@ -155,7 +163,7 @@ class Placement implements PlacementTool {
    * Fits the whole unit round `middle`, one model at a time, each touching distance from one already
    * placed: always in coherency (03.03: within 2" of another and 9" of all).
    */
-  private pack(body: Body, middle: Pt, ok: (m: Model, at: Spot) => boolean, cost: (m: Model, at: Spot) => number): Spot[] | null {
+  private pack(body: Body, middle: Pt, ok: (m: Model, at: Spot) => boolean, cost: (m: Model, at: Spot) => number, loose = false): Spot[] | null {
     const g = this.ground(body);
     const order = body.models.map((m, i) => ({ m, i })).sort((a, b) => dist(a.m.base, middle) - dist(b.m.base, middle));
     const done: Base[] = [];
@@ -179,7 +187,7 @@ class Placement implements PlacementTool {
         for (let ring = 1; ring <= 6 && !best; ring++) for (let a = 0; a < 24; a += 2) consider({ x: middle.x + Math.cos(TURNS[a]) * ring * PX * 0.5, y: middle.y + Math.sin(TURNS[a]) * ring * PX * 0.5 });
       } else {
         consider(m.base);
-        for (const room of [HAIR + 2, 0.8 * PX, 1.7 * PX]) {
+        for (const room of loose ? [1.7 * PX, 0.8 * PX, HAIR + 2] : [HAIR + 2, 0.8 * PX, 1.7 * PX]) {
           for (const d of done) for (const a of TURNS) consider({ x: d.x + Math.cos(a) * (d.r + m.base.r + room), y: d.y + Math.sin(a) * (d.r + m.base.r + room) });
           if (best) break;
         }

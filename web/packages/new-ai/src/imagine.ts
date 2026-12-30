@@ -28,6 +28,8 @@ export interface ImagineOptions {
   readonly host?: (host: Host, seat: Seat) => Host;
   /** How many turns to play: 1 to the end of this one (the default), 2 with the enemy's reply. */
   readonly turns?: number;
+  /** Told whenever a turn has ended (the state must not be kept). */
+  readonly onTurnEnd?: (state: State) => void;
   readonly limit?: number;
   /** A room that also makes the checksums and change lists other players need: slower, the same game (tests, measurements). */
   readonly followed?: boolean;
@@ -65,7 +67,7 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   let last = battle() ? turn() : '';
   let left = o.turns ?? 1;
   const over = (): boolean => {
-    if (battle() && turn() !== last) { if (last !== '') left--; last = turn(); }
+    if (battle() && turn() !== last) { if (last !== '') { left--; o.onTurnEnd?.(room.state); } last = turn(); }
     return left <= 0 || Boolean(room.state.meta.game_ended);
   };
   let actions = 0;

@@ -188,7 +188,7 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
     oc: shocked ? 0 : models.reduce((a, m) => a + m.oc, 0),
     flags: fl,
     shocked,
-    revealed: exact && gaveAway(state, id),
+    revealed: gaveAway(state, id),
     spot: models,
     stands: true,
     exact,
@@ -209,7 +209,7 @@ export function readWorld(ctx: EngineContext, state: State, table: Table, before
   const bodies = new Map<string, Body>();
   for (const [id, u] of Object.entries(state.units as Dict)) {
     if (u.attached_to) continue;
-    const sign = `${signature(state, id)}${exact ? (gaveAway(state, id) ? 'r' : 'e') : ''}`;
+    const sign = `${signature(state, id)}${exact ? 'e' : ''}${gaveAway(state, id) ? 'r' : ''}`;
     const old = before?.bodies.get(id);
     const b = old && signatures.get(old) === sign ? old : readBody(ctx, state, id, exact);
     if (!b) continue;
