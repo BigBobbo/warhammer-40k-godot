@@ -1,6 +1,6 @@
 # Agreement: a trained model for each phase
 
-**Status: approved by the user on 2026-12-30. Step 1 is done; waiting for the user to pick the first phase. No phase model is built yet.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+**Status: approved by the user on 2026-12-30. Step 1 is done. Now at step 2: the user picked **movement** as the first phase. No phase model is built yet.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
 
 ## What we are building
 
@@ -33,6 +33,17 @@ One small neural network per phase: deployment, command, movement, shooting, cha
 
 A phase is "done" only when all four pass. Otherwise its status is "not built" or "failed", never "part done" or "proven".
 
+## Additions approved by the user on 2026-12-30
+
+1. **Danger map.** For each enemy unit: where it could move, what it could see from there (with the 15" limit for hidden units, 13.09) and
+   the damage it would do, charges included. It is an input of the movement and setup models, it is used by the guides, and it replaces the
+   fixed guess in `facts/threat.ts`. That replacement is a change of its own with a match of its own; it does not count as a phase model.
+   **It has to be fast and efficient** (the user's words: "as fast and efficient manner"): its time is measured and reported.
+2. **The enemy's next turn is played out when teaching**, not in live games.
+3. **Guides may only suggest moves.** They never score a move, and never take other moves off the list. The whole grid and random legal moves stay.
+4. **"What's missing" check, before each phase's model is trained:** play out many random legal moves and count how often one beats the best
+   listed move. If that happens often, the list is fixed first.
+
 ## If something does not work
 
 - Report it as failed, with the numbers. **Do not replace it with another method**, even one that wins more games. Offer that as an option and wait.
@@ -48,7 +59,7 @@ The last column is never left out. If nothing differs, it says "nothing".
 
 ## Out of scope unless the user asks
 
-Godot code, a pull request or merge, spending money, enemy replies, a new trap finder.
+Godot code, a pull request or merge, spending money, enemy replies in live games (allowed in teaching, see below), a new trap finder.
 
 ## Step 1: the weakest-phase test (settings fixed before the results came in, 2026-12-30)
 
