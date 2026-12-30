@@ -172,7 +172,7 @@ print('said -> happened: ' + ', '.join(f"{(P[te][q == b] * weight[te][q == b]).s
 if a.out:
     if a.final:
         n = max(1, round(np.mean([e for _, e, _ in fits]))); nets = [fit(np.ones(len(X), bool), None, 50 + s, n / 4)[0] for s in range(a.members)]
-    r = lambda t: [float(f'{v:.5g}') for v in t.detach().numpy().reshape(-1)]
+    r = lambda t: [float(f'{v:.4g}') for v in t.detach().numpy().reshape(-1)]
     out = dict(games=N, numbers=int(use.size), use=np.flatnonzero(use).tolist(), mean=[float(f'{v:.5g}') for v in mu], scale=[float(f'{v:.5g}') for v in sd],
                members=[dict(straight=r(net.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
     json.dump(out, open(a.out, 'w')); print('wrote', a.out, os.path.getsize(a.out) // 1024, 'KB')
