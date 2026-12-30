@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bestParts } from '../../src/index.ts';
+import type { BrainOptions, ExpertTeam } from '../../src/index.ts';
 import { playGame } from './play.ts';
 import type { ArmyId, BoardId, OtherBoard } from './game.ts';
 import { Referee } from './referee.ts';
@@ -20,18 +21,23 @@ export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: numb
   test(`board ${board}, ${first} in seat 1${best ? ', best version' : ''}: both seats play a complete, legal game (seed ${seed})`, () => {
     const looked = new Set<string>();
     for (let s = seed; s < seed + GAMES && (s === seed || LOOKED_AT.some((r) => !looked.has(r))); s++) {
-      for (const [rule, n] of Object.entries(oneGame(board, first, s, best))) if (n > 0) looked.add(rule);
+      for (const [rule, n] of Object.entries(oneGame(board, first, s, best ? bestParts() : {}))) if (n > 0) looked.add(rule);
     }
     for (const rule of LOOKED_AT) assert.ok(looked.has(rule), `the referee never checked: ${rule}`);
   });
 }
 
+/** One game in which `expert` offers three times its usual ideas and both seats often take another than the best: the odd ones have to be legal too. */
+export function legalWideGame(expert: keyof ExpertTeam, board: BoardId, first: ArmyId, seed: number): void {
+  test(`${expert}: three times the ideas, chosen loosely, still a complete, legal game (seed ${seed})`, () => { oneGame(board, first, seed, { ...bestParts(), wide: { expert, times: 3 }, noise: 0.03 }); });
+}
+
 /** Plays one game to the end, asserts that it was legal, and returns how often the referee looked at each rule. */
-function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, best: boolean): Record<string, number> {
+function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, parts: Partial<BrainOptions>): Record<string, number> {
   let referee: Referee | null = null;
   const started = { 1: 0, 2: 0 };
   const r = playGame({ board, first, seed }, {
-    ...(best ? { brain: () => bestParts() } : {}),
+    brain: () => parts,
     onSend: (seat, action, before, room, ok) => {
       referee ??= new Referee(before);
       if (ok) referee.saw(action, room.state);
