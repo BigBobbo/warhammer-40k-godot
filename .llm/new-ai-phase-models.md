@@ -1,6 +1,6 @@
 # Agreement: a trained model for each phase
 
-**Status: DRAFT, waiting for the user's approval. Do not start before that.** Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+**Status: approved by the user on 2026-12-30. Now at step 1.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
 
 ## What we are building
 
