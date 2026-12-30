@@ -68,7 +68,7 @@ The changed side against the current player version. Every counted game played t
 | Phase | Games | Wins (95% range) | Points per game (95% range) | Gain? |
 |---|---|---|---|---|
 | Movement | 308 | 57.5% (53.3 to 61.7) | +5.7 (+3.8 to +7.6) | Yes |
-| Setup | 292 | 53.9% (50.2 to 57.6) | +1.1 (-0.7 to +2.9) | Small, only just |
+| Setup | 328 | 54.3% (50.8 to 57.8) | +1.7 (0.0 to +3.4) | Small |
 | Charge | 320 | 51.9% (48.7 to 55.1) | +2.4 (+0.9 to +3.9) | Small, on points only |
 | Command | 292 | 51.0% (46.9 to 55.1) | -0.5 (-2.2 to +1.2) | Not shown |
 | Fight | 324 | 48.0% (44.7 to 51.3) | -0.8 (-2.2 to +0.6) | Not shown |
@@ -76,10 +76,10 @@ The changed side against the current player version. Every counted game played t
 
 - By the rule set beforehand (wins): movement has the largest gain. Its range overlaps those of setup, charge and command, so on
   wins alone they can't be told apart. It is clear of fight and shooting.
-- Points, looked at as well but not the rule set beforehand, do separate it: movement gained more than every other phase (than setup +4.6, 95% +2.0 to +7.2;
+- Points, looked at as well but not the rule set beforehand, do separate it: movement gained more than every other phase (than setup +4.0, 95% +1.5 to +6.5;
   than charge +3.3, +0.9 to +5.7).
 - The settings were equal for each decision, not in total: movement got about 45 long looks a game, setup 12.
-- A few games were cut off by the helpers' time limit and are not counted; a few last setup games were still being played when this was written.
+- A few games were cut off by the helpers' time limit and are not counted.
 - Raw results: `web/packages/new-ai/farm/w-*.jsonl` on the branches `claude/new-ai-games-1` to `-10`.
 
 ### Found on the way: danger after the enemy has moved is a fixed guess
