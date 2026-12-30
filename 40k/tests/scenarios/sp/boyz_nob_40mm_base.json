@@ -1,0 +1,152 @@
+{
+ "id": "boyz_nob_40mm_base",
+ "covers": [
+  "armies.orks.load_path",
+  "scripts.DeploymentController.base_shape",
+  "scripts.TokenVisual.base_shape"
+ ],
+ "description": "The Nob in a mob of Boyz stands on a 40mm base, the Boyz on 32mm (Wahapedia 11e datasheet); the 40kdc dataset has one 32mm base for the whole unit. Boots to the real MainMenu, picks the Orks list as Player 1, real-clicks Start Game, deploys ten Boyz through DeploymentController and checks every token's size on the board.",
+ "edition": 11,
+ "rng_seed": 42,
+ "disable_ai": true,
+ "steps": [
+  {
+   "act": "wait_seconds",
+   "seconds": 1.5
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "fresh user:// shows the first-run tutorial prompt over the menu; press its 'Not now' if present",
+   "script": "var stack = [tree.root]\nwhile not stack.is_empty():\n\tvar n = stack.pop_back()\n\tif n is Button and n.text == \"Not now\" and n.is_visible_in_tree():\n\t\tn.pressed.emit()\n\t\treturn \"dismissed\"\n\tstack.append_array(n.get_children())\nreturn \"none\""
+  },
+  {
+   "act": "execute_script",
+   "script": "ArmyListManager.get_available_armies().has(\"orks\")",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "the dropdowns are rebuilt once with the ArmyListManager.show_all_armies dev override (the list may be hidden by data/army_allowlist.json). Then script-driven: the Player 1 OptionButton is set to the Orks list exactly as a dropdown click would (select + item_selected)",
+   "script": "var m = tree.current_scene\nArmyListManager.show_all_armies = true\nm._load_available_armies()\nm._populate_army_dropdowns()\nm._set_default_army_selections()\nArmyListManager.show_all_armies = false\nvar dd = m.get_node(\"ScrollContainer/MenuContainer/ArmySection/Player1Container/Player1Dropdown\")\nvar idx = -1\nfor i in range(m.army_options.size()):\n\tif str(m.army_options[i].id) == \"orks\":\n\t\tidx = i\nif idx < 0:\n\treturn \"missing\"\ndd.select(idx)\ndd.item_selected.emit(idx)\nreturn str(m.army_options[dd.selected].id)",
+   "equals": "orks"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var m = tree.current_scene\nvar dd = m.get_node(\"ScrollContainer/MenuContainer/ArmySection/Player2Container/Player2Dropdown\")\nreturn str(m.army_options[dd.selected].id)",
+   "equals": "custodes_lions"
+  },
+  {
+   "act": "screenshot",
+   "label": "01_menu_orks_selected"
+  },
+  {
+   "act": "execute_script",
+   "script": "main.get_node(\"ScrollContainer\").ensure_control_visible(main.get_node(\"ScrollContainer/MenuContainer/ButtonSection/StartButton\"))"
+  },
+  {
+   "act": "wait_frames",
+   "frames": 5
+  },
+  {
+   "act": "click_node",
+   "node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/StartButton"
+  },
+  {
+   "act": "wait_for_script",
+   "comment": "the game scene is up with the army loaded (a slow runner needs more than a fixed 3s)",
+   "multiline": true,
+   "script": "var cs = tree.current_scene\nreturn cs != null and str(cs.name) == \"Main\" and cs.is_node_ready() and GameState.get_unit(\"U_BOYZ_K\").has(\"models\")",
+   "equals": true,
+   "timeout_s": 60
+  },
+  {
+   "act": "execute_script",
+   "script": "GameState.state[\"factions\"][\"1\"][\"name\"]",
+   "equals": "Orks"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var f = tree.root.get_node_or_null(\"Main/FormationsDialog\")\nif f != null:\n\tf.hide()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "comment": "setup privilege: skip Battle Formations (declared, nobody attached: no attach dialog on Confirm) and the roll-off, Player 1 deploys",
+   "multiline": true,
+   "script": "GameState.state[\"meta\"][\"formations_declared\"] = true\nPhaseManager.transition_to_phase(GameStateData.Phase.DEPLOYMENT)\nGameState.set_active_player(1)\nreturn int(GameState.state.meta.phase)",
+   "equals": 1
+  },
+  {
+   "act": "wait_for_script",
+   "comment": "the deployment phase and its controller are up",
+   "multiline": true,
+   "script": "var m = tree.root.get_node_or_null(\"Main\")\nreturn int(GameState.state.meta.phase) == 1 and m.get(\"deployment_controller\") != null",
+   "equals": true,
+   "timeout_s": 60
+  },
+  {
+   "act": "execute_script",
+   "comment": "the shipped list carries the datasheet's bases: the Nob (3 wounds) first",
+   "multiline": true,
+   "script": "var out = []\nfor m in GameState.get_unit(\"U_BOYZ_K\")[\"models\"]:\n\tout.append(\"%d:%d\" % [int(m.wounds), int(m.base_mm)])\nreturn \",\".join(out)",
+   "equals": "3:40,1:32,1:32,1:32,1:32,1:32,1:32,1:32,1:32,1:32"
+  },
+  {
+   "act": "execute_script",
+   "script": "Main.deployment_controller.begin_deploy('U_BOYZ_K')"
+  },
+  {
+   "act": "wait_frames",
+   "frames": 4
+  },
+  {
+   "act": "execute_script",
+   "script": "Main.deployment_controller.unit_id",
+   "equals": "U_BOYZ_K"
+  },
+  {
+   "act": "execute_script",
+   "comment": "ten models in two rows of five, 1.9\" apart, at the first legal place in Player 1's zone, through the click handler's try_place_at",
+   "multiline": true,
+   "script": "var dc = tree.root.get_node(\"Main\").deployment_controller\nfor y in range(160, 2300, 80):\n\tfor x in range(160, 1300, 80):\n\t\twhile dc.get_placed_count() < 10:\n\t\t\tvar n = dc.get_placed_count()\n\t\t\tdc.try_place_at(Vector2(x + 76 * (n % 5), y + 76 * int(n / 5)))\n\t\t\tif dc.get_placed_count() == n:\n\t\t\t\tbreak\n\t\tif dc.get_placed_count() == 10:\n\t\t\treturn 10\n\t\tif dc.get_placed_count() > 0:\n\t\t\tdc.undo()\n\t\t\tdc.begin_deploy(\"U_BOYZ_K\")\nreturn dc.get_placed_count()",
+   "equals": 10
+  },
+  {
+   "act": "wait_frames",
+   "frames": 10
+  },
+  {
+   "act": "execute_script",
+   "comment": "Confirm the deployment",
+   "script": "Main.deployment_controller.confirm()"
+  },
+  {
+   "act": "wait_for_script",
+   "comment": "the deployment is applied",
+   "multiline": true,
+   "script": "return int(GameState.get_unit(\"U_BOYZ_K\").get(\"status\", 0)) == 2",
+   "equals": true,
+   "timeout_s": 20
+  },
+  {
+   "act": "expect_state",
+   "path": "units.U_BOYZ_K.status",
+   "equals": 2
+  },
+  {
+   "act": "execute_script",
+   "comment": "the tokens on the board: one 40mm circle (63 px across at 40 px per inch) and nine of 32mm (50 px)",
+   "multiline": true,
+   "script": "var hits = []\nfor t in tree.root.get_node(\"Main\").find_children(\"*\", \"\", true, false):\n\tif \"base_shape\" in t and t.base_shape != null and t.has_meta(\"unit_id\") and str(t.get_meta(\"unit_id\")) == \"U_BOYZ_K\":\n\t\tvar b = t.base_shape.get_bounds()\n\t\thits.append(\"%s %d\" % [t.base_shape.get_type(), roundi(b.size.x)])\nhits.sort()\nreturn \",\".join(hits)",
+   "equals": "circular 50,circular 50,circular 50,circular 50,circular 50,circular 50,circular 50,circular 50,circular 50,circular 63"
+  },
+  {
+   "act": "screenshot",
+   "label": "02_boyz_nob_tokens_on_board"
+  }
+ ]
+}

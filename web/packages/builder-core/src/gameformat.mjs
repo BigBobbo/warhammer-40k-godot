@@ -82,6 +82,15 @@ export const BASE_SIZE_OVERRIDES = {
   'nobz': { shape: 'round', diameter: 40 },
 };
 
+// The same for one model of a mixed unit: dataset unit id -> composition model
+// name -> base. The other models of the unit keep the dataset's base. Read by
+// buildModelsArray() only: the Combat Calc draws a unit's models on one base.
+export const MODEL_BASE_SIZE_OVERRIDES = {
+  // Codex: Orks datasheets (Wahapedia 11e): the Nob is on 40mm, the Boyz on 32mm
+  'boyz': { 'Nob': { shape: 'round', diameter: 40 } },
+  'breaka-boyz': { 'Nob': { shape: 'round', diameter: 40 } },
+};
+
 // 10e -> 11e weapon renames (matched via looseName; -> 11e weapon id),
 // applied when the direct name match fails. Each 11e display name is also
 // self-aliased where it differs from the datasheet's weapon_ids (the Telemon's
@@ -555,9 +564,10 @@ export function createConverter({ rawData, describeAbility, canonEntries = [], d
     for (let k = 0; k < compModels.length; k++) {
       const m = compModels[k];
       const p = profileFor(m.name, m.profile_name);
-      // A curated override wins over the dataset's base (often a dimensionless
-      // draft), then the per-composition-model base, then the unit default.
-      const base = BASE_SIZE_OVERRIDES[dcUnit.id]
+      // A curated override (the model's, then the unit's) wins over the
+      // dataset's base (often a dimensionless draft), then the per-composition-model base, then the unit default.
+      const base = MODEL_BASE_SIZE_OVERRIDES[dcUnit.id]?.[m.name]
+        ?? BASE_SIZE_OVERRIDES[dcUnit.id]
         ?? m.base_size_mm ?? dcUnit.base_size_mm ?? { shape: 'round', diameter: 32 };
       for (let n = 0; n < counts[k]; n++) {
         const model = {

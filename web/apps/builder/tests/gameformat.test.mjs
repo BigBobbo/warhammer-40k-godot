@@ -241,6 +241,17 @@ test('Codex: Orks bases the dataset has wrong resolve to the datasheet sizes', (
   }
 });
 
+test('Boyz and Breaka Boyz: the Nob is on 40mm, the rest of the mob on 32mm', () => {
+  // [unit, models, the 0-based places of its Nobs]
+  for (const [id, count, nobs] of [['boyz', 10, [0]], ['boyz', 20, [0, 1]], ['breaka-boyz', 6, [5]]]) {
+    const unit = V.RAW_DATA.units.find(u => u.faction_id === 'orks' && u.id === id);
+    const comp = V.RAW_DATA.unitCompositions.find(c => c.faction_id === 'orks' && c.unit_id === id);
+    const models = conv.buildModelsArray(unit, comp, count);
+    assert.deepEqual(models.map(m => m.base_mm), Array.from({ length: count }, (_, i) => (nobs.includes(i) ? 40 : 32)), `${id} x${count}`);
+    assert.ok(models.every(m => m.base_type === undefined), id);
+  }
+});
+
 test('bundled lists carry the datasheet bases for Warboss, Weirdboy and Nobz', () => {
   const want = { Warboss: 50, Weirdboy: 50, Nobz: 40 };
   let seen = 0;
@@ -249,6 +260,21 @@ test('bundled lists carry the datasheet bases for Warboss, Weirdboy and Nobz', (
       if (!(u.meta.name in want)) continue;
       seen++;
       for (const m of u.models) assert.equal(m.base_mm, want[u.meta.name], `${file} ${u.meta.name}`);
+    }
+  }
+  assert.ok(seen >= 9, `${seen} units checked`);
+});
+
+test('bundled lists: the Nobs in Boyz and Breaka Boyz are on 40mm, the rest on 32mm', () => {
+  let seen = 0;
+  for (const { file, army } of armyFiles()) {
+    for (const u of Object.values(army.units)) {
+      if (!['Boyz', 'Breaka Boyz'].includes(u.meta.name)) continue;
+      seen++;
+      // Boyz: the models with more wounds than a Boy; Breaka Boyz (all alike): the last one, as in the composition
+      const nob = (m, i) => (u.meta.name === 'Boyz' ? m.wounds > 1 : i === u.models.length - 1);
+      assert.ok(u.models.some(nob), `${file} ${u.meta.name} has a Nob`);
+      assert.deepEqual(u.models.map(m => m.base_mm), u.models.map((m, i) => (nob(m, i) ? 40 : 32)), `${file} ${u.meta.name}`);
     }
   }
   assert.ok(seen >= 9, `${seen} units checked`);

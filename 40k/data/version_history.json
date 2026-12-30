@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.240.4",
+      "date": "2026-12-30",
+      "summary": "The Nob in Boyz and Breaka Boyz stands on its real base",
+      "changes": [
+        "The Nobs in Boyz and Breaka Boyz now have 40mm bases, as on their datasheets. They were on 32mm bases like the rest of the mob.",
+        "The Combat Calc still draws every model of a mixed unit on the same base.",
+        "Lists you saved from the Army Builder keep the old bases until you open and save them again. Games you have already started keep them too."
+      ]
+    },
+    {
       "version": "1.240.3",
       "date": "2026-12-30",
       "summary": "More Ork units stand on their real bases",
