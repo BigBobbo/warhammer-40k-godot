@@ -4,7 +4,7 @@
 // expected to bring, and what each side has left to fight with. A draw counts as half a win (A5).
 import { chanceToLose } from '../facts/attack.ts';
 import { PX, dist } from '../facts/geometry.ts';
-import { nextTurn } from '../facts/threat.ts';
+import { engaged, nextTurn, tieOf } from '../facts/threat.ts';
 import { centre, isAircraft, side } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { Objective, Table } from '../facts/table.ts';
@@ -60,10 +60,14 @@ export function reachOf(b: Body, w: World): readonly number[] {
 function losses(attackers: readonly Body[], defenders: readonly Body[], table: Table): Map<Body, number> {
   const left = new Map<Body, number>();
   for (const d of defenders) if (d.where === 'table') left.set(d, d.wounds);
-  const strikers = attackers.filter((a) => a.where === 'table').map((a) => {
+  const here = attackers.filter((a) => a.where === 'table');
+  const there = [...left.keys()];
+  // most of the time nobody is engaged, and then nothing else needs asking
+  const locked = there.some((d) => here.some((a) => engaged(a, d)));
+  const strikers = here.map((a) => {
     let best = 0;
-    const on = [...left.keys()].map((d) => {
-      const s = nextTurn(a, d, table);
+    const on = there.map((d) => {
+      const s = nextTurn(a, d, table, locked ? tieOf(a, d, there, here) : 'free');
       const dmg = s.shoot.mean + s.melee.mean;
       const worth = (Math.min(dmg, d.wounds) / d.wounds) * d.stats.points;
       if (worth > best) best = worth;
