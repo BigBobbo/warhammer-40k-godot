@@ -67,18 +67,24 @@ export function bestVolley(a: Body, d: Body, inches: number, c: Conditions = {},
   return sum(cq) > sum(rest) ? cq : rest;
 }
 
-/** Which guns may fire: all of them, or [ASSAULT] only after an advance (09.05). */
-export type Guns = 'all' | 'assault';
+/**
+ * Which guns may fire, and how: all of them; [ASSAULT] only, after an advance (10.05); [CLOSE-QUARTERS] only, at the unit it is
+ * engaged with (10.06); `clumsy`: at -1 to hit, a MONSTER or VEHICLE that is engaged itself (10.06); `crowd`: the same and no
+ * [BLAST], at an engaged MONSTER or VEHICLE (17.03).
+ */
+export type Guns = 'all' | 'assault' | 'close' | 'clumsy' | 'crowd';
+const KINDS: readonly Guns[] = ['all', 'assault', 'close', 'clumsy', 'crowd'];
+const ALLOWED: Partial<Record<Guns, (w: Weapon) => boolean>> = { assault: (w) => w.assault, close: (w) => w.closeQuarters && w.blast === 0, crowd: (w) => w.blast === 0 };
 const volleys = new WeakMap<object, WeakMap<object, Map<number, Damage>>>();
 export function volley(a: Body, d: Body, inches: number, cover: boolean, guns: Guns = 'all'): Damage {
   let m = volleys.get(a.core);
   if (!m) volleys.set(a.core, (m = new WeakMap()));
   let k = m.get(d.core);
   if (!k) m.set(d.core, (k = new Map()));
-  const key = Math.ceil(inches) * 4 + (cover ? 1 : 0) + (guns === 'assault' ? 2 : 0);
+  const key = (Math.ceil(inches) * 2 + (cover ? 1 : 0)) * 8 + KINDS.indexOf(guns);
   let v = k.get(key);
   if (!v) {
-    v = bestVolley(a, d, Math.ceil(inches), { cover }, guns === 'assault' ? (w) => w.assault : undefined).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE);
+    v = bestVolley(a, d, Math.ceil(inches), guns === 'clumsy' || guns === 'crowd' ? { cover, hit: -1 } : { cover }, ALLOWED[guns]).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE);
     k.set(key, v);
   }
   return v;
@@ -122,22 +128,25 @@ export function brawl(a: Body, d: Body): Damage {
   return v;
 }
 
-/** 13.09: every model in dense terrain and not a vehicle: only seen from 15". */
+/** On foot, for 13.08 and 13.09. */
+export const small = (b: Body): boolean => has(b, 'INFANTRY') || has(b, 'BEASTS') || has(b, 'SWARM');
+
+/** 13.09: every model in light or dense terrain, and on foot: only seen from 15". */
 const hiddenCache = new WeakMap<Body, boolean>();
 export function hidden(d: Body, table: Table): boolean {
   let h = hiddenCache.get(d);
   if (h === undefined) {
-    h = !(d.exact && d.revealed) && (has(d, 'INFANTRY') || has(d, 'BEASTS') || has(d, 'SWARM')) && d.models.every((m) => table.inDense(m.base));
+    h = !(d.exact && d.revealed) && small(d) && covered(d, table);
     hiddenCache.set(d, h);
   }
   return h;
 }
 
 const coverCache = new WeakMap<object, boolean>();
-/** Standing in a dense terrain area, whoever it is (13.08, roughly). */
+/** 13.08: on foot in light or dense terrain; roughly for the others: standing in dense terrain. */
 export function covered(d: Body, table: Table): boolean {
   let c = coverCache.get(d.spot);
-  if (c === undefined) coverCache.set(d.spot, (c = d.models.every((m) => table.inDense(m.base))));
+  if (c === undefined) coverCache.set(d.spot, (c = d.models.every((m) => table.inTerrain(m.base, !small(d)))));
   return c;
 }
 
@@ -149,44 +158,79 @@ export function sees(a: Body, d: Body, table: Table): boolean {
   return false;
 }
 
+/**
+ * How being engaged changes what `a` can do to `d`, for a side about to take its turn.
+ * `free`: nothing changes. `with`: they are engaged with each other. `stuck`: `a` is engaged with somebody else.
+ * `held`: `d` is engaged with a friend of `a`, so nobody else may shoot it (04.02) unless it is a MONSTER or VEHICLE (17.03).
+ */
+export type Tie = 'free' | 'with' | 'stuck' | 'held';
+export function tieOf(a: Body, d: Body, foesOfA: readonly Body[], friendsOfA: readonly Body[]): Tie {
+  if (engaged(a, d)) return 'with';
+  if (foesOfA.some((x) => engaged(a, x))) return 'stuck';
+  return friendsOfA.some((x) => x.id !== a.id && engaged(x, d)) ? 'held' : 'free';
+}
+/** The guns `a` may fire at `d` as they stand, of those it could use otherwise; null: none. */
+export function gunsAt(a: Body, d: Body, tie: Tie, guns: Guns = 'all'): Guns | null {
+  switch (tie) {
+    case 'free': return guns;
+    case 'held': return !isBig(d) ? null : guns === 'all' ? 'crowd' : guns;
+    case 'with': return isBig(a) ? 'crowd' : 'close';
+    case 'stuck': return isBig(a) ? 'clumsy' : null;
+  }
+}
+/** How often the unit that holds `d` lets go in time (falls back, 09.07) for the others to shoot: 20 of 46 in games of the AI against itself. */
+const FREES = 0.4;
+
 export interface Strike { readonly shoot: Damage; readonly melee: Damage; readonly reach: number }
 const NOTHING: Strike = { shoot: NO_DAMAGE, melee: NO_DAMAGE, reach: 0 };
-const strikes = new WeakMap<Body, WeakMap<Body, Strike>>();
+const strikes: Readonly<Record<Tie, WeakMap<Body, WeakMap<Body, Strike>>>> = { free: new WeakMap(), with: new WeakMap(), stuck: new WeakMap(), held: new WeakMap() };
 const scale = (d: Damage, k: number): Damage => (k === 1 ? d : { mean: d.mean * k, variance: d.variance * k + d.mean * d.mean * k * (1 - k) });
 
+/** What the guns of an engaged unit do to `d`: it shoots from where it stands (10.06), or falls back and does not shoot (09.07). */
+function standing(a: Body, d: Body, table: Table, isHidden: boolean, tie: Tie): Damage {
+  const guns = gunsAt(a, d, tie);
+  const g = bodyGap(a, d) / PX;
+  if (guns === null || (isHidden && g > 15) || (tie !== 'with' && !sees(a, d, table))) return NO_DAMAGE;
+  return volley(a, d, g, isHidden || covered(d, table), guns);
+}
+
 /** What the guns of `a` do to `d` from the best place `a` can move to (danger.ts). */
-export function afterMove(a: Body, d: Body, table: Table, isHidden = hidden(d, table)): Damage {
+export function afterMove(a: Body, d: Body, table: Table, isHidden = hidden(d, table), tie: Tie = 'free'): Damage {
+  if (tie === 'with' || tie === 'stuck') return standing(a, d, table, isHidden, tie);
   const inches = closestShot(a, d, table);
   if (inches === SAFE) return NO_DAMAGE;
   if (isHidden && inches > 15) return NO_DAMAGE;
   // other units may be standing in the best place, or the unit may be wanted elsewhere: hence 0.9
-  return scale(volley(a, d, inches, isHidden || covered(d, table)), 0.9);
+  return scale(volley(a, d, inches, isHidden || covered(d, table), gunsAt(a, d, tie) ?? 'all'), tie === 'held' && !isBig(d) ? 0.9 * FREES : 0.9);
 }
 
 /** The guess used before the danger map: whoever is out of sight now still gets about half of it. */
-function guessed(a: Body, d: Body, table: Table, g: number, near: number): Damage {
+function guessed(a: Body, d: Body, table: Table, g: number, near: number, tie: Tie): Damage {
+  if (tie === 'with' || tie === 'stuck') return standing(a, d, table, hidden(d, table), tie);
+  const guns = gunsAt(a, d, tie) ?? 'all';
   const seen = sees(a, d, table);
   const isHidden = hidden(d, table);
   const cover = isHidden || !seen;
-  const from = (inches: number, sight: number): Damage => scale(volley(a, d, inches, cover), isHidden && inches > 15 ? 0 : sight);
+  const from = (inches: number, sight: number): Damage => scale(volley(a, d, inches, cover, guns), isHidden && inches > 15 ? 0 : sight);
   const still = from(g, seen ? 1 : 0);
   const moved = from(near, seen ? 0.9 : near < 12 ? 0.55 : 0.4);
-  return still.mean >= moved.mean ? still : moved;
+  return scale(still.mean >= moved.mean ? still : moved, tie === 'held' && !isBig(d) ? FREES : 1);
 }
 
 /** What `a` is expected to do to `d` in a whole turn of its own: move, shoot, charge, fight. */
-export function nextTurn(a: Body, d: Body, table: Table): Strike {
+export function nextTurn(a: Body, d: Body, table: Table, tie: Tie = 'free'): Strike {
   if (a.where !== 'table' || d.where !== 'table') return NOTHING;
-  let m = strikes.get(a);
-  if (!m) strikes.set(a, (m = new WeakMap()));
+  let m = strikes[tie].get(a);
+  if (!m) strikes[tie].set(a, (m = new WeakMap()));
   let s = m.get(d);
   if (s) return s;
   const g = bodyGap(a, d) / PX;
   const move = isAircraft(a) ? 20 : a.stats.move;
   const near = Math.max(0, g - move);
-  const shoot = a.exact ? afterMove(a, d, table) : guessed(a, d, table, g, near);
+  const shoot = a.exact ? afterMove(a, d, table, undefined, tie) : guessed(a, d, table, g, near, tie);
   let reach = 0;
-  if (!isAircraft(a) && !isAircraft(d) && a.stats.melee.length > 0) {
+  // an engaged unit cannot charge anybody else (11.02, 09.07)
+  if (tie !== 'stuck' && !isAircraft(a) && !isAircraft(d) && a.stats.melee.length > 0) {
     const need = g <= 2 ? 0 : near - 1;
     reach = need <= 0 ? 1 : twoD6(need) * 0.9;
   }

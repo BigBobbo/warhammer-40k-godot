@@ -5,6 +5,8 @@ import { newRoom } from './support/game.ts';
 import { anyWeights, trainedWeights } from './support/move-weights.ts';
 import { Rules } from '../src/rules.ts';
 import { centre, readWorld, shifted } from '../src/facts/world.ts';
+import type { Body } from '../src/facts/world.ts';
+import { afterMove, bodyGap, covered, nextTurn, sees, volley } from '../src/facts/threat.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { dist, PX } from '../src/facts/geometry.ts';
 import { createJudge } from '../src/judge/index.ts';
@@ -94,4 +96,31 @@ test('guides only add to the list: every place that was on it still is, and what
   const extra = with_.filter((i) => i.guide);
   assert.ok(extra.length > 0, 'there are guides');
   for (const i of extra) assert.ok(dist(centre(i.at), centre(b)) <= b.stats.move * PX + 1, i.guide);
+});
+
+test('shooting guides: the most damage, and hidden now with a clear shot next turn', () => {
+  const most = 'shoots for the most damage';
+  const wait = 'hidden now, clear shot next turn';
+  let asked = 0;
+  let waiting = 0;
+  for (const at of [[20, 12], [10, 20], [30, 22], [22, 26], [14, 30]] as const) {
+    const l = look({ U_TELEMON_HEAVY_DREADNOUGHT_A: at, U_GUNWAGON_A: [22, 44], U_STORMBOYZ_A: [30, 40] });
+    const b = l.world.bodies.get('U_TELEMON_HEAVY_DREADNOUGHT_A')!;
+    const foes = enemies(l);
+    const ideas = moveIdeas(l, new Prices(l), foes, b, 'NORMAL', b.stats.move, { type: 'BEGIN_NORMAL_MOVE' }, true);
+    /** The best single volley from there, as a share of the target times its points. */
+    const shot = (x: Body): number => Math.max(0, ...foes.map((f) => { const g = bodyGap(x, f) / PX; return sees(x, f, l.world.table) ? Math.min(1, volley(x, f, g, covered(f, l.world.table)).mean / f.wounds) * f.stats.points : 0; }));
+    const best = (name: string): number => Math.max(...ideas.filter((i) => i.guide === name).map((i) => shot(i.at)), 0);
+    if (ideas.some((i) => i.guide === most)) {
+      asked++;
+      const top = Math.max(...ideas.map((i) => shot(i.at)));
+      assert.ok(best(most) >= top * 0.9, `from ${at}: ${best(most).toFixed(0)} against ${top.toFixed(0)} from the best place on the list`);
+    }
+    for (const i of ideas.filter((x) => x.guide === wait)) {
+      waiting++;
+      for (const f of foes) assert.ok(afterMove(f, i.at, l.world.table).mean / b.wounds < 0.12, `${f.name} can still shoot it`);
+      assert.ok(foes.some((f) => nextTurn(i.at, f, l.world.table).shoot.mean > 0), 'there is a shot next turn');
+    }
+  }
+  assert.ok(asked >= 2 && waiting >= 2, `${asked} positions with a shot, ${waiting} places to wait`);
 });
