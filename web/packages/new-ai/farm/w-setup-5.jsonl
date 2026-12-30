@@ -1,9 +1,13 @@
 {"seed":3500000,"board":"C","first":"custodes","asCustodes":[69,66],"asOrks":[68,30],"ended":true,"seconds":[611,632],"looks":{"taken":25,"changed":8,"steps":177}}
 {"seed":3500001,"board":"A","first":"orks","asCustodes":[12,85],"asOrks":[83,15],"ended":true,"seconds":[579,692],"looks":{"taken":24,"changed":5,"steps":169}}
+{"seed":3500002,"board":"B","first":"orks","asCustodes":[50,74],"asOrks":[73,35],"ended":true,"seconds":[693,599],"looks":{"taken":24,"changed":5,"steps":169}}
 {"seed":3502000,"board":"B","first":"orks","asCustodes":[13,78],"asOrks":[70,51],"ended":true,"seconds":[615,590],"looks":{"taken":24,"changed":7,"steps":165}}
 {"seed":3502001,"board":"C","first":"orks","asCustodes":[64,74],"asOrks":[68,63],"ended":true,"seconds":[643,545],"looks":{"taken":23,"changed":10,"steps":164}}
+{"seed":3502002,"board":"A","first":"custodes","asCustodes":[57,69],"asOrks":[66,58],"ended":true,"seconds":[690,639],"looks":{"taken":25,"changed":8,"steps":176}}
 {"seed":3504000,"board":"A","first":"custodes","asCustodes":[24,75],"asOrks":[78,57],"ended":true,"seconds":[599,684],"looks":{"taken":25,"changed":9,"steps":177}}
 {"seed":3504001,"board":"B","first":"custodes","asCustodes":[47,76],"asOrks":[63,40],"ended":true,"seconds":[667,616],"looks":{"taken":24,"changed":7,"steps":161}}
+{"seed":3504002,"board":"C","first":"custodes","asCustodes":[75,64],"asOrks":[77,61],"ended":true,"seconds":[719,597],"looks":{"taken":24,"changed":6,"steps":169}}
 {"seed":3506000,"board":"C","first":"custodes","asCustodes":[44,69],"asOrks":[67,55],"ended":true,"seconds":[567,575],"looks":{"taken":24,"changed":5,"steps":172}}
 {"seed":3506001,"board":"A","first":"orks","asCustodes":[47,78],"asOrks":[70,44],"ended":true,"seconds":[562,651],"looks":{"taken":24,"changed":7,"steps":165}}
 {"seed":3506002,"board":"B","first":"orks","asCustodes":[66,38],"asOrks":[59,61],"ended":true,"seconds":[553,547],"looks":{"taken":24,"changed":6,"steps":159}}
+{"seed":3506003,"board":"C","first":"orks","asCustodes":[36,78],"asOrks":[83,55],"ended":true,"seconds":[464,542],"looks":{"taken":24,"changed":6,"steps":156}}
