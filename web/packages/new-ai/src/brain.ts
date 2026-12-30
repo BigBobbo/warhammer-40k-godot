@@ -8,6 +8,9 @@ import type { State } from '@w40k/engine/core';
 import { FIRST_TEAM } from './experts/index.ts';
 import type { Expert, ExpertTeam, Look, Option } from './experts/index.ts';
 import type { Outcome } from './experts/types.ts';
+import { custodesSeat } from './judge/features.ts';
+import { keyOf } from './leanings.ts';
+import type { Lean } from './leanings.ts';
 import { readWorld } from './facts/world.ts';
 import type { World } from './facts/world.ts';
 import { tableOf } from './facts/table.ts';
@@ -60,8 +63,8 @@ export interface BrainOptions {
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
-  /** What the movement expert has learned: win chance to add to a kind of move (leanings.ts). */
-  readonly lean?: (label: string) => number;
+  /** What the experts have learned by playing: which kinds of option are better or worse than they seem (leanings.ts). */
+  readonly lean?: Lean;
   /** How far (in win chance) its liking for an option may be off, at random: variety for training games. */
   readonly noise?: number;
   /**
@@ -75,8 +78,6 @@ export interface BrainOptions {
 
 /** How many rough ideas may be worked out exactly before settling. */
 const TRIES = 14;
-/** Where the leanings were learned: this many steps, this close to the best. */
-const LEAN = { steps: 6, within: 0.12 };
 
 const PHASE_EXPERT: Readonly<Record<number, keyof ExpertTeam>> = {
   [Phase.COMMAND]: 'command', [Phase.SCORING]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight',
@@ -97,6 +98,8 @@ export class Brain {
   private rules: Rules | null = null;
   private table: Table | null = null;
   private world: World | null = null;
+  /** The army it plays, for the leanings ('' = not one it has learned about). */
+  private army: '' | 'custodes' | 'orks' = '';
 
   constructor(o: BrainOptions) {
     this.o = o;
@@ -114,6 +117,7 @@ export class Brain {
     this.rules.state = state;
     this.table ??= tableOf(state.board as Dict);
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);
+    if (this.o.lean && this.army === '') { const c = custodesSeat(this.world); if (c !== 0) this.army = c === this.seat ? 'custodes' : 'orks'; }
     const offers = this.offers();
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, random: this.random };
     const phase: Expert = this.team[PHASE_EXPERT[this.world.phase] ?? 'setup'];
@@ -133,8 +137,10 @@ export class Brain {
 
   private chance(o: Option): number {
     let s = 0;
-    for (const x of o.outcomes) s += x.p * (this.judge.winChance(x.world, this.seat) + (x.bonus ?? 0));
-    return s;
+    const lean = this.army === '' ? undefined : this.o.lean;
+    const more = lean ? 1 + lean.bonus(`${this.army}|${o.by}`) : 1;
+    for (const x of o.outcomes) s += x.p * (this.judge.winChance(x.world, this.seat) + (x.bonus ?? 0) * more);
+    return lean ? s + lean.add(keyOf(this.army, o.by, o.label)) : s;
   }
 
   private whim(): number {
@@ -146,21 +152,18 @@ export class Brain {
   /** The best option that works out exactly and that the rules accept. */
   private pick(options: readonly Option[], avoid: ReadonlySet<string>, question: Decision | null): Step | null {
     const think = this.o.think;
-    const lean = question === null && Number(this.rules!.state.meta.phase) === Phase.MOVEMENT ? this.o.lean : undefined;
     const ranked = options.map((o) => { const whim = this.whim(); return { o, whim, v: this.chance(o) + whim }; }).sort((a, b) => b.v - a.v);
-    // the leanings were learned from the best few steps of a position (scripts/looks.ts), so that is where they count
-    const [few, close] = lean ? [LEAN.steps, Math.max(LEAN.within, think?.within ?? 0)] : [think?.steps ?? 0, think?.within ?? 0];
     const found: Step[] = [];
     let top = -Infinity;
     let tries = 0;
     for (const { o, v, whim } of ranked) {
-      const more = found.length < few * 2 && v > top - close;
+      const more = think !== undefined && found.length < think.steps * 2 && v > top - think.within;
       if (found.length > 0 && ((v <= top && !more) || tries >= TRIES)) break;
       const exact = o.finish ? o.finish() : o;
       if (o.finish) tries++;
       if (!exact || exact.actions.length === 0 || (avoid.size > 0 && exact.actions.some((a) => avoid.has(JSON.stringify(a))))) continue;
       const worth = o.finish ? this.chance(exact) + whim : v;
-      if (found.length > 0 && worth <= top && !(more && worth > top - close)) continue;
+      if (found.length > 0 && worth <= top && !(more && worth > top - think!.within)) continue;
       const run = this.o.inHead ? { ok: true, played: exact.actions.length } as Rehearsal : this.rules!.rehearse(exact.actions);
       if (!run.ok) { this.o.onRefused?.(exact, `${String(exact.actions[run.failed ?? 0]?.type)}: ${run.error}`); continue; }
       found.push({ actions: exact.actions.slice(0, run.played), by: exact.by, label: exact.label, chance: worth, fallback: false, outcomes: exact.outcomes });
@@ -168,11 +171,8 @@ export class Brain {
     }
     if (found.length === 0) return null;
     found.sort((a, b) => b.chance - a.chance);
-    if (few === 0 || found.length === 1) return found[0]!;
-    let steps = apart(found.filter((s) => s.chance > top - close)).slice(0, few);
-    if (lean) steps = steps.map((s) => ({ ...s, chance: s.chance + lean(s.label) })).sort((a, b) => b.chance - a.chance);
-    if (!think) return steps[0]!;
-    if (lean) steps = steps.filter((s) => s.chance > steps[0]!.chance - think.within).slice(0, think.steps);
+    if (!think || found.length === 1) return found[0]!;
+    const steps = apart(found.filter((s) => s.chance > top - think.within)).slice(0, think.steps);
     if (steps.length === 1) return steps[0]!;
     return steps[think.choose({ seat: this.seat, state: this.rules!.state, question, steps, units: [...new Set(ranked.map((r) => r.o.unit).filter((u): u is string => u !== undefined))] })] ?? steps[0]!;
   }
