@@ -82,7 +82,7 @@ function declare(look: Look, b: Body, ids: readonly string[]): Option[] {
   const ways = ids.map((id) => look.world.bodies.get(id)).filter((d): d is Body => d !== undefined).map((d) => {
     const at = shifted(b, beside(b, d), { charged_this_turn: true });
     return { d, need: Math.max(2, Math.ceil(bodyGap(b, d) / PX - 1)), gain: value(look, fought(look, b, at, [d])) - now };
-  }).filter((w) => w.gain > 0);
+  }).filter((w) => w.gain > 0 || look.wide > 1);
   if (ways.length === 0) return [];
   let total = 0;
   for (let r = 2; r <= 12; r++) {
@@ -98,9 +98,10 @@ function land(look: Look, b: Body, ids: readonly string[], inches: number, type:
   const near = ids.map((id) => look.world.bodies.get(id)).filter((d): d is Body => d !== undefined && bodyGap(b, d) <= (inches * PX) + ENGAGED);
   const sets: Body[][] = near.map((d) => [d]);
   for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) if (bodyGap(near[i], near[j]) < 8 * PX) sets.push([near[i], near[j]]);
+  if (look.wide > 1) for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) for (let k = j + 1; k < near.length; k++) sets.push([near[i], near[j], near[k]]);
   const out: Option[] = [];
   for (const set of sets) {
-    for (const way of look.place.charge(b, set, inches)) {
+    for (const way of look.place.charge(b, set, inches, look.wide > 1 ? 2 * look.wide : 0)) {
       const at = placed(b, way.spots, { charged_this_turn: true });
       const per: Dict = {};
       b.models.forEach((m, i) => { if (way.paths[i].length > 1) per[m.unit === b.id ? m.id : `${m.unit}:${m.id}`] = way.paths[i].map((p) => [p.x, p.y]); });

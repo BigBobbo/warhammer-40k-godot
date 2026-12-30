@@ -179,6 +179,30 @@ catches('shooting after falling back', /no shooting after falling back/, (bad) =
   return r.breaches.filter((b) => /SHOOT/.test(b));
 });
 
+// the Might of the Moritoi stratagem Unceasing Onslaught lets a Dreadnought charge after advancing; it does nothing for other units
+catches('Unceasing Onslaught on a unit that is no Dreadnought', /no charge after advancing/, (bad) => {
+  const id = bad ? ALLARUS : 'U_TELEMON_HEAVY_DREADNOUGHT_A';
+  const s = table({ [id]: [[X + 5, Y + 2]], [BOYZ]: row(X + 1, Y + 12, 2) });
+  s.meta.phase = 7;
+  const r = new Referee(s);
+  const after = walk(r, s, id, 'BEGIN_ADVANCE', [[X + 5, Y + 2.5]], { advance_roll: 3 });
+  r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'faction_ac_might_of_the_moritoi_unceasing_onslaught', target_unit_id: id }, after);
+  r.saw({ type: 'DECLARE_CHARGE', actor_unit_id: id }, after);
+  return r.breaches.filter((b) => /DECLARE_CHARGE/.test(b));
+});
+
+// a fall back called off before any model moved is no fall back; one that has moved is
+catches('a fall back that moved and then claims to have stayed', /no shooting after falling back/, (bad) => {
+  const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 2), [BOYZ]: row(X + 1, Y + 3, 2) });
+  const r = new Referee(s);
+  r.saw({ type: 'BEGIN_FALL_BACK', actor_unit_id: PROSECUTORS }, s);
+  const after = structuredClone(s);
+  if (bad) after.units[PROSECUTORS].models[0].position.y -= 40;
+  r.saw({ type: 'REMAIN_STATIONARY', actor_unit_id: PROSECUTORS }, after);
+  r.saw({ type: 'SHOOT', actor_unit_id: PROSECUTORS, payload: { assignments: [] } }, after);
+  return r.breaches.filter((b) => /09\.07/.test(b));
+});
+
 // 10.06: a vehicle may shoot the enemy it is itself engaged with (2" or less), also when others are engaged with it too
 catches('a shot into the melee of others', /17\.03/, (bad) => {
   const s = table({ [WAGON]: [[X + 5, Y + 2]], [PROSECUTORS]: [[X + 5, Y + 20]], [BOYZ]: [[X + 5, Y + 20]] });
