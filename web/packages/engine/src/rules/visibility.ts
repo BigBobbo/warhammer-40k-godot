@@ -32,6 +32,7 @@ import { toPx } from '../compat/f32.ts';
 import { modelDistancePxState } from './state-geometry.ts';
 import { geomModel, modelPosPx, terrainPieceInches } from './targeting-geometry.ts';
 import { get, truthy, vInt } from '../effects/variant.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import type { Dict } from '../effects/variant.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 import type { RulesLog } from './engagement.ts';
@@ -557,8 +558,12 @@ export function isModelHidden(model: Dict, unit: Dict, board: Dict, deps: Visibi
   const groupMap = pt.groupMap; // buildAreaGroupMap(features), built once per terrain array
   const groups = new Set<string>();
   for (const p of within) groups.add(groupMap.get(String(p.id ?? '')) ?? '');
+  // GODOT DEFECT HIDDEN-LIGHT (copied): only a terrain area with dense terrain hides. Fixed (13.09: a terrain area that
+  // "contains one or more light/dense terrain features"): light terrain hides too.
+  const denseOnly = godotDefectOn(board, 'HIDDEN-LIGHT');
   for (const p of features) {
-    if (groups.has(groupMap.get(String(p.id ?? '')) ?? '?') && categoryOf(p) === 'dense') return true;
+    const cat = categoryOf(p);
+    if ((cat === 'dense' || (cat === 'light' && !denseOnly)) && groups.has(groupMap.get(String(p.id ?? '')) ?? '?')) return true;
   }
   return false;
 }

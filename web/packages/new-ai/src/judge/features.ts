@@ -44,16 +44,28 @@ class Row {
 /** The names of the numbers, in order (known once a picture has been read). */
 export const featureNames = (): readonly string[] => NAMES;
 
-/** Null: not a battle between the two default lists. */
-export function features(w: World, a: Assessment = assess(w)): Float32Array | null {
+/** How the board is turned: the Custodes' own zone at the top, distances from -1 to 1, the objectives in a fixed order. */
+export interface Frame { readonly me: Seat; readonly X: (x: number) => number; readonly Y: (y: number) => number; readonly order: readonly number[] }
+export function frameOf(w: World): Frame | null {
   const me = custodesSeat(w);
   if (me === 0) return null;
   const foe = other(me);
   const t = w.table;
-  // turned so that the Custodes' own zone is at the top
   const flip = t.zoneCentre(me).y > t.zoneCentre(foe).y;
   const X = (x: number): number => ((flip ? t.width - x : x) / t.width) * 2 - 1;
   const Y = (y: number): number => ((flip ? t.height - y : y) / t.height) * 2 - 1;
+  const rank = (i: number): number => { const o = t.objectives[i]; return o.home === me ? 0 : o.home === foe ? 1 : o.central ? 3 : 2; };
+  const order = t.objectives.map((_o, i) => i).sort((i, j) => rank(i) - rank(j) || Y(t.objectives[i].at.y) - Y(t.objectives[j].at.y) || X(t.objectives[i].at.x) - X(t.objectives[j].at.x));
+  return { me, X, Y, order };
+}
+
+/** Null: not a battle between the two default lists. */
+export function features(w: World, a: Assessment = assess(w)): Float32Array | null {
+  const frame = frameOf(w);
+  if (frame === null) return null;
+  const { me, X, Y, order } = frame;
+  const foe = other(me);
+  const t = w.table;
   const r = new Row();
   r.add('round', w.round / 5);
   for (const p of PHASES) r.add(`phase${p}`, phaseSlot(w.phase) === p ? 1 : 0);
@@ -81,8 +93,6 @@ export function features(w: World, a: Assessment = assess(w)): Float32Array | nu
     r.add(`${n}HeldAtStart`, w.heldAtStart[s].length / 5);
   }
   // objectives
-  const rank = (i: number): number => { const o = t.objectives[i]; return o.home === me ? 0 : o.home === foe ? 1 : o.central ? 3 : 2; };
-  const order = t.objectives.map((_o, i) => i).sort((i, j) => rank(i) - rank(j) || Y(t.objectives[i].at.y) - Y(t.objectives[j].at.y) || X(t.objectives[i].at.x) - X(t.objectives[j].at.x));
   for (let k = 0; k < OBJECTIVES; k++) {
     const i = order[k];
     const o = i === undefined ? undefined : t.objectives[i];
