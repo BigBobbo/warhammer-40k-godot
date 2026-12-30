@@ -12,5 +12,8 @@ export { imagineTurn } from './imagine.ts';
 export type { Imagined, ImagineOptions } from './imagine.ts';
 export { createThinker } from './think.ts';
 export type { ThinkOptions } from './think.ts';
+export { bestParts } from './best.ts';
+export { createLearnedJudge } from './judge/learned.ts';
+export type { JudgeWeights } from './judge/learned.ts';
 export { redact } from './position.ts';
 export type { Seat } from './position.ts';

@@ -175,7 +175,7 @@ export class Brain {
       if (a) { const { auto_timeout: _t, ...rest } = a; return wrap(rest); }
     }
     const tidy = (a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? this.seat }; };
-    const rank = (a: Dict): number => (/^(DECLINE|SKIP)/.test(a.type) ? 0 : /^END_/.test(a.type) ? 1 : 2);
+    const rank = (a: Dict): number => (/^(DECLINE|SKIP)/.test(a.type) ? 0 : /^END_/.test(a.type) ? 1 : /^BEGIN_/.test(a.type) ? 3 : 2);
     for (const a of [...offers].sort((x, y) => rank(x) - rank(y)).map(tidy)) if (this.rules!.rehearse([a]).ok) return wrap(a);
     return null;
   }
