@@ -18,6 +18,9 @@ ap.add_argument('--members', type=int, default=4); ap.add_argument('--limit', ty
 ap.add_argument('--drop', type=float, default=0.3); ap.add_argument('--decay', type=float, default=0.03); ap.add_argument('--lr', type=float, default=1e-3)
 ap.add_argument('--tune', action='store_true', help='only the validation loss: for choosing settings without looking at the checkpoint games')
 ap.add_argument('--final', action='store_true', help='after the checkpoint, train on every game for the weights that are written')
+ap.add_argument('--start', help='weights to go on from (same layers), instead of from nothing')
+ap.add_argument('--side', choices=('custodes', 'orks'), help='only the games in which the first judge of selfplay.ts --foe played this army: for the trap finder')
+ap.add_argument('--orks', help='weights that are written as the set for playing the Orks')
 ap.add_argument('--keep', default='', help='comma separated name prefixes to use (default all)')
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
@@ -26,7 +29,7 @@ rng = np.random.default_rng(1)
 
 def load(folder):
     """Every *.pack.gz (scripts/pack.ts) in the folder; a game that is in two packs counts once."""
-    cols = {k: [] for k in ('x', 'g', 'round', 'phase', 'turn', 'lead')}; per = {k: [] for k in ('seed', 'win', 'vp', 'alive', 'board', 'first')}
+    cols = {k: [] for k in ('x', 'g', 'round', 'phase', 'turn', 'lead')}; per = {k: [] for k in ('seed', 'cseat', 'win', 'vp', 'alive', 'board', 'first')}
     names, seen = None, set()
     for f in sorted(glob.glob(os.path.join(folder, '**/*.pack.gz'), recursive=True)):
         raw = gzip.open(f).read(); n = int.from_bytes(raw[:4], 'little'); head = json.loads(raw[4:4 + n])
@@ -42,10 +45,10 @@ def load(folder):
             seen.add(key); g = len(per['win'])
             cols['x'].append((x[k] / 1000).astype(np.float32)); cols['g'].append(np.full(len(m), g)); cols['round'].append(m[:, 1].astype(int)); cols['phase'].append(m[:, 2].astype(int))
             cols['turn'].append((m[:, 3] == d['custodes']).astype(int)); cols['lead'].append(m[:, 4])
-            per['seed'].append(d['setup']['seed']); per['win'].append(1.0 if d['vp'][0] > d['vp'][1] else 0.0 if d['vp'][0] < d['vp'][1] else 0.5); per['vp'].append(d['vp'])
+            per['seed'].append(d['setup']['seed']); per['cseat'].append(d['custodes']); per['win'].append(1.0 if d['vp'][0] > d['vp'][1] else 0.0 if d['vp'][0] < d['vp'][1] else 0.5); per['vp'].append(d['vp'])
             per['alive'].append([1.0 if u in d['alive'] else 0.0 for u in UNITS]); per['board'].append(d['setup']['board']); per['first'].append(d['setup']['first'])
     D = {k: np.concatenate(v) for k, v in cols.items()}
-    return names, {**D, **{k: np.array(v) if k in ('board', 'first', 'seed') else np.array(v, dtype=np.float32) for k, v in per.items()}}
+    return names, {**D, **{k: np.array(v) if k in ('board', 'first', 'seed', 'cseat') else np.array(v, dtype=np.float32) for k, v in per.items()}}
 
 
 src = open(os.path.join(os.path.dirname(__file__), '../src/judge/features.ts')).read()
@@ -54,7 +57,13 @@ names, D = load(a.games)
 if a.limit:
     keep = D['g'] < a.limit
     for k in ('x', 'g', 'round', 'phase', 'turn', 'lead'): D[k] = D[k][keep]
-    for k in ('seed', 'win', 'vp', 'alive', 'board', 'first'): D[k] = D[k][:a.limit]
+    for k in ('seed', 'cseat', 'win', 'vp', 'alive', 'board', 'first'): D[k] = D[k][:a.limit]
+if a.side:
+    # selfplay.ts gives the first judge seat 1 when floor(seed / 6) is even
+    mine = (np.where(D['seed'] // 6 % 2 == 0, 1, 2) == D['cseat']) == (a.side == 'custodes'); at = np.cumsum(mine) - 1; keep = mine[D['g']]
+    for k in ('x', 'g', 'round', 'phase', 'turn', 'lead'): D[k] = D[k][keep]
+    D['g'] = at[D['g']]
+    for k in ('seed', 'cseat', 'win', 'vp', 'alive', 'board', 'first'): D[k] = D[k][mine]
 use = np.array([not a.keep or any(n.startswith(p) for p in a.keep.split(',')) for n in names])
 X = D['x'][:, use]; G = D['g']; N = len(D['win'])
 # games are shared out by seed: 20% are only ever used for the checkpoint, 10% to know when to stop
@@ -97,10 +106,12 @@ ahead = by_half(D['lead'] / 20)
 hand = by_half(D['x'][:, names.index('margin')])
 
 mu = X[tr].mean(0); sd = X[tr].std(0); sd[sd < 1e-3] = 1.0
+K = json.load(open(a.start)) if a.start else None
+if K: assert K['use'] == np.flatnonzero(use).tolist(); mu, sd = np.array(K['mean'], dtype=np.float32), np.array(K['scale'], dtype=np.float32)
 Z = torch.tensor(np.clip((X - mu) / sd, -5, 5).astype(np.float32))
 Yt = torch.tensor(Y); W = torch.tensor(weight / weight.mean())
 VP = torch.tensor((D['vp'][G] / 50).astype(np.float32)); AL = torch.tensor(D['alive'][G])
-sizes = [int(h) for h in a.hidden.split(',') if h]
+sizes = [l['n'] for l in K['members'][0]['layers'][:-1]] if K else [int(h) for h in a.hidden.split(',') if h]
 
 
 class Net(nn.Module):
@@ -115,10 +126,18 @@ class Net(nn.Module):
 
 def fit(train, stop, seed, epochs):
     torch.manual_seed(seed); net = Net()
+    if K:
+        m = K['members'][seed % 50 % len(K['members'])]; net.straight.weight.data = torch.tensor(m['straight']).reshape(1, -1)
+        for f, l in zip([*[f for f in net.body if isinstance(f, nn.Linear)], net.win], m['layers']): f.weight.data = torch.tensor(l['w']).reshape(l['n'], -1); f.bias.data = torch.tensor(l['b'])
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.decay)
     idx = np.flatnonzero(train); best, state, at = 9e9, None, 0
     bce = nn.functional.binary_cross_entropy_with_logits
     size = max(1, len(idx) // 4)
+    if K and stop is not None:
+        # never worse than what it starts from
+        net.eval()
+        with torch.no_grad(): p = torch.sigmoid(net(Z[torch.tensor(stop)])[0]).numpy()
+        best, state = (nll(p, Y[stop]) * weight[stop]).sum() / weight[stop].sum(), {k: v.clone() for k, v in net.state_dict().items()}; print(f'starts from {best:.4f}')
     for e in range(round(epochs * 4)):
         net.train()
         if e % 4 == 0: np.random.default_rng(seed * 100 + e // 4).shuffle(idx)
@@ -175,4 +194,5 @@ if a.out:
     r = lambda t: [float(f'{v:.4g}') for v in t.detach().numpy().reshape(-1)]
     out = dict(games=N, numbers=int(use.size), use=np.flatnonzero(use).tolist(), mean=[float(f'{v:.5g}') for v in mu], scale=[float(f'{v:.5g}') for v in sd],
                members=[dict(straight=r(net.straight.weight), layers=[dict(n=l.out_features, w=r(l.weight), b=r(l.bias)) for l in [*[m for m in net.body if isinstance(m, nn.Linear)], net.win]]) for net in nets])
+    if a.orks: out['orks'] = {k: v for k, v in json.load(open(a.orks)).items() if k != 'orks'}
     json.dump(out, open(a.out, 'w')); print('wrote', a.out, os.path.getsize(a.out) // 1024, 'KB')
