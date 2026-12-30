@@ -3,8 +3,8 @@
 import { SAFE, dangerMap, gridOf } from '../facts/danger.ts';
 import { dist, moveBase, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
-import { bodyGap, brawl, covered, volley } from '../facts/threat.ts';
-import { centre, has, isAircraft, onTable } from '../facts/world.ts';
+import { bodyGap, brawl, covered, engaged, gunsAt, small, volley } from '../facts/threat.ts';
+import { centre, isAircraft, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { MoveSpot } from '../placement/index.ts';
 import { mine } from './shared.ts';
@@ -17,12 +17,14 @@ export function riskMap(look: Look, b: Body, foes: readonly Body[]): Float32Arra
   const { table } = look.world;
   const grid = gridOf(table);
   const out = new Float32Array(grid.w * grid.h);
-  const hides = !b.revealed && (has(b, 'INFANTRY') || has(b, 'BEASTS') || has(b, 'SWARM'));
+  const hides = !b.revealed && small(b);
   const m = b.models[0];
   const dark = new Int8Array(out.length).fill(-1);
-  const inDark = (c: number): boolean => { if (dark[c] < 0) dark[c] = table.inDense(moveBase(m.base, grid.middle(c))) ? 1 : 0; return dark[c] === 1; };
+  const inDark = (c: number): boolean => { if (dark[c] < 0) dark[c] = table.inTerrain(moveBase(m.base, grid.middle(c)), !hides) ? 1 : 0; return dark[c] === 1; };
+  const friends = mine(look).filter((x) => x.id !== b.id);
   for (const f of foes) {
-    if (f.stats.ranged.length === 0) continue;
+    // 10.06: a unit that is fighting one of our others shoots nobody else, unless it is a MONSTER or VEHICLE
+    if (f.stats.ranged.length === 0 || (!isBig(f) && friends.some((x) => engaged(f, x)))) continue;
     const map = dangerMap(f, table);
     const by: number[] = [];
     for (let c = 0; c < out.length; c++) {
@@ -76,16 +78,19 @@ export function guides(look: Look, b: Body, cap: number, grid: readonly MoveSpot
   // shooting: the targets it can do most to, by the share of the target it is expected to destroy times the target's points
   const range = Math.max(0, ...b.stats.ranged.map((x) => x.weapon.range));
   if (range > 0) {
+    const friends = mine(look).filter((x) => x.id !== b.id);
     const sights = foes.map((f) => {
       const c = centre(f);
       const dark = covered(f, table);
-      const hides = dark && !f.revealed && (has(f, 'INFANTRY') || has(f, 'BEASTS') || has(f, 'SWARM'));
+      const hides = dark && !f.revealed && small(f);
+      // 04.02, 17.03: a target one of our others is fighting is out of bounds this turn, a MONSTER or VEHICLE is harder to hit
+      const guns = gunsAt(b, f, friends.some((x) => engaged(x, f)) ? 'held' : 'free');
       const row = cells.row(cells.cell(c.x, c.y));
       const edges = f.models[0].base.r + lead.r;
       const by: number[] = [];
       /** What a volley from this far (inches, base to base) is worth: half range counts, cover too, and 13.09 for a hidden target. */
-      const value = (inches: number): number => { const q = Math.max(0, Math.round(inches * 2)); return inches > range || (hides && inches > 15) ? 0 : (by[q] ??= Math.min(1, volley(b, f, q / 2, dark).mean / Math.max(1, f.wounds)) * f.stats.points); };
-      const from = (p: Pt): number => (row[cells.cell(p.x, p.y)] === 1 ? value((dist(c, p) - edges) / PX) : 0);
+      const value = (inches: number): number => { const q = Math.max(0, Math.round(inches * 2)); return inches > range || (hides && inches > 15) ? 0 : (by[q] ??= Math.min(1, volley(b, f, q / 2, dark, guns ?? 'all').mean / Math.max(1, f.wounds)) * f.stats.points); };
+      const from = (p: Pt): number => (guns !== null && row[cells.cell(p.x, p.y)] === 1 ? value((dist(c, p) - edges) / PX) : 0);
       return { c, value, from, edges, top: Math.max(...all.map((x) => from(x.s.at))) };
     });
     for (const t of [...sights].sort((x, y) => y.top - x.top).slice(0, 3)) if (t.top > 0) {

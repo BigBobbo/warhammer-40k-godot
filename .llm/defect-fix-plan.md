@@ -1828,6 +1828,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `oneGroup(board)` (`engine/rules/coherency.ts`) every coherency check also needs one group, and the End of Turn step reads the Attached unit as one unit. Offenders: the models outside the largest group. A leader that follows its unit (nobody placed it) now looks for a spot in coherency. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/coherency-one-group.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
 
+#### HIDDEN-LIGHT — light terrain does not hide anybody
+- **Rule**: 11e 13.09 Hidden: an INFANTRY/BEASTS/SWARM model within a terrain area that contains one or more **light/dense** terrain features, whose unit made no ranged attacks this turn or the previous turn (read 2026-12-30).
+- **Class**: `rules bug`. Godot `TerrainManager.is_model_hidden` asks for a dense piece in the terrain area. The three default boards have two (A, C) or four (B) areas with light terrain only, where infantry could be seen from any distance.
+- **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-LIGHT')` light pieces count too (`engine/rules/visibility.ts` isModelHidden). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/hidden-light.test.ts` (both profiles). Found while writing `.llm/40k-turn-guide.md`. **Risk**: L.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.

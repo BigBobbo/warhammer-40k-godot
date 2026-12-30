@@ -48,11 +48,11 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 |---|---|---|
 | M1 ★ | Stay out of sight **after the enemy has moved**, not only at the end of your own move | **Built** (danger map, guides, model input). Today's version uses a fixed guess |
 | M2 ★ | Go as far forward as you can while still just behind terrain | **Built** (guide) |
-| M3 ★ | Hidden (13.09): infantry, beasts and swarms in a terrain area with light or dense features are only seen from 15", if they didn't shoot this turn or the turn before | **Partly.** It only counts dense terrain, and today's version forgets that shooting gives you away |
+| M3 ★ | Hidden (13.09): infantry, beasts and swarms in a terrain area with light or dense features are only seen from 15", if they didn't shoot this turn or the turn before | **Partly.** Today's version forgets that shooting gives you away |
 | M4 | If you can't hide from everything, hide from the enemy that hurts you most | **Built** (guide) |
 | M5 | Stay out of charge range, or make the charge a long one: 2D6, and targets must be within 12" (11.02, 11.04) | **Yes** |
 | M6 | At the end of your Movement phase the enemy may use Fire Overwatch: within 24", only 6s hit (15.08, 15.09) | **No.** Not considered when moving |
-| M7 | Being engaged can protect you: normal shooting needs an unengaged target; only MONSTERS and VEHICLES can still be shot at, at -1 to hit (04.02, 10.06, 17.03) | **No.** It still counts that shooting as danger |
+| M7 | Being engaged can protect you: normal shooting needs an unengaged target; only MONSTERS and VEHICLES can still be shot at, at -1 to hit (04.02, 10.06, 17.03) | **Yes.** It counts on being let go and shot anyway 4 times in 10 |
 
 **Doing damage**
 
@@ -80,7 +80,7 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 | # | Think about | AI today |
 |---|---|---|
 | M19 | Advancing costs you the charge, actions and all guns except ASSAULT (09.06, 10.05), unless a rule says otherwise | **Yes** |
-| M20 | Falling back costs you shooting, charging and actions (09.07), unless a rule says otherwise. Would staying in the fight be better? | **Partly.** It weighs the costs, but not the protection in M7 |
+| M20 | Falling back costs you shooting, charging and actions (09.07), unless a rule says otherwise. Would staying in the fight be better? | **Partly.** It weighs the costs and the protection in M7, but not what the rest of the army could then shoot |
 | M21 | Units leave a transport before it moves if they still want to move and charge; after it has moved they can't charge (18.04) | **Yes** |
 | M22 | Reserves: bring them where they score or threaten at once | **Yes** |
 | M23 | Move in the right order: whoever is in the way first, whoever depends on others last | **Partly.** The best-looking move goes first |
@@ -120,7 +120,7 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 | F2 | Pile in 3" so more models can strike | **Yes** |
 | F3 | Share attacks between enemies when one is nearly dead | **Partly.** One main enemy; only models that can't reach it strike others |
 | F4 | Consolidate onto an objective, or into the next enemy (12.08) | **Yes** |
-| F5 | End out of sight of the rest of the army, or still engaged, before the enemy's turn | **Partly.** Not the protection in M7 |
+| F5 | End out of sight of the rest of the army, or still engaged, before the enemy's turn | **Yes**, with today's danger guess |
 | F6 | Counter-offensive costs 2 CP (15.12): is the unit it saves worth that? | **Yes** |
 
 ## The enemy's turn
@@ -144,8 +144,6 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 
 Found by comparing this list with the code. Nothing is decided; each needs its own go-ahead or belongs to a later phase's model.
 
-- **M7:** units that are engaged are still counted as if they could be shot at.
-- **M3:** light terrain should count for Hidden too.
 - **H9:** Explosives is never used.
 - **M6, M12, S6:** Fire Overwatch, HEAVY weapons and gaps for reserves are not considered.
 - **S1:** setup looks at where the enemy starts, not where it can get to.
@@ -169,3 +167,4 @@ A low count is a hint, not a verdict: a good player breaks every one of these ti
 | Date | Added |
 |---|---|
 | 2026-12-30 | First version. ★ tips from the user: staying hidden after the enemy's move (S1, M1, M3), just behind terrain (M2), seeing what you want to shoot (M8), best targets for strong shooters (M9), and the agreed "hidden now, clear shot next turn" (M10) |
+| 2026-12-30 | Two gaps closed: the AI knows a unit in a fight is hard to shoot (M7), and light terrain counts for Hidden (M3), in the web game's own rules as well |
