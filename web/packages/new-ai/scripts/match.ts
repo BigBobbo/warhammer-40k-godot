@@ -10,6 +10,7 @@
 //   +lean:<leanings.json>   what the experts learned by playing
 //   +inside:<judge>         plays inside the imagined turn (default hand, the fastest)
 //                           (the preferences of +lean count there too)
+//   +danger                 reads the danger after the enemy's move from the danger map (facts/danger.ts) instead of guessing it
 //   +boost:<expert>:<times>:<steps>x<dice>[:<turns>]   only this expert gets many times its ideas and a long look at the best
 //                           (design section 8, finding the weak section; the others play as without it)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
@@ -38,10 +39,10 @@ export const looks = { taken: 0, changed: 0, steps: 0 };
 /** What a version is made of. */
 export function version(text: string, data: unknown, seed: number): Partial<BrainOptions> {
   const [name = 'hand', ...more] = text.split('+');
-  const opt = new Map(more.map((m) => { const i = m.indexOf(':'); return [m.slice(0, i), m.slice(i + 1)] as const; }));
+  const opt = new Map(more.map((m) => { const i = m.indexOf(':') < 0 ? m.length : m.indexOf(':'); return [m.slice(0, i), m.slice(i + 1)] as const; }));
   const judge = judgeOf(name);
   const think = opt.get('think')?.split('x').map(Number);
-  const lean = opt.has('lean') ? { lean: createLeaning(JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as never) } : {};
+  const lean = { ...(opt.has('lean') ? { lean: createLeaning(JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as never) } : {}), ...(opt.has('danger') ? { danger: true } : {}) };
   if (opt.has('boost')) {
     const [expert = '', times = '3', size = '8x6', turns = '1'] = opt.get('boost')!.split(':');
     const [steps = 8, dice = 6] = size.split('x').map(Number);

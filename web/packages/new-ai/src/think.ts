@@ -73,7 +73,7 @@ export function createThinker(o: ThinkOptions): Thinker {
     function judgeOf(s: typeof state): number {
       if (s.meta.game_ended) { const p = s.players as Dict; const [a, b] = [Number(p[String(seat)].vp), Number(p[String(3 - seat)].vp)]; return a > b ? 1 : a < b ? 0 : 0.5; }
       const seen = redact(s, seat);
-      return judge.winChance(readWorld(new Rules(o.data, seen).ctx, seen, tableOf(seen.board as Dict)), seat);
+      return judge.winChance(readWorld(new Rules(o.data, seen).ctx, seen, tableOf(seen.board as Dict), undefined, o.inside?.danger ?? false), seat);
     }
   };
 }
