@@ -12,6 +12,7 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { str } from '../../compat/format.ts';
+import { officialAreas } from '../areas.ts';
 import { objectiveById, stateObjectives } from '../objectives.ts';
 import { arrOf, dictOf, gdIntOf, get, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
@@ -34,6 +35,8 @@ import {
   killsThisTurn,
   mmView,
   relicEligibleFeatures11e,
+  terrainAreaLabel11e,
+  terrainFeatures,
   unitsOf,
 } from './helpers.ts';
 import type { MmRead } from './helpers.ts';
@@ -212,7 +215,7 @@ function publishedCardAction(v: MmRead, player: number, cardId: string, st: Dict
       description: 'Your unit completes its Sensor Sweep at the end of this turn: choose the operation marker it removes. The last marker left pays whoever stands alone in its terrain area.',
       default_selected: [order[0]],
       skip_label: 'Let the game choose',
-      targets: order.map((id) => ({ id, label: `Marker on ${id}` })),
+      targets: order.map((id) => ({ id, label: `Marker ${areaLetter(v.state, id)}: ${areaLabel(v.state, id, player)}` })),
     } as unknown as PendingCardAction;
   }
   return {};
@@ -464,7 +467,7 @@ function pendingRelicSetup(v: MmRead, player: number, w: MmWork | null): Pending
     action_name: 'Mark Terrain Areas',
     description: `As the Disruption player, choose the ${required} terrain areas outside your deployment zone that carry the operation markers.`,
     required_picks: required,
-    eligible: eligibleIds.map((fid) => ({ id: fid, label: fid })),
+    eligible: eligibleIds.map((fid) => ({ id: fid, label: publishedMissions(v.state) ? `Area ${areaLetter(v.state, fid)}: ${areaLabel(v.state, fid, player)}` : fid })),
     current: structuredClone(arrOf(v.d.relic_markers_11e)),
   };
 }
@@ -530,10 +533,30 @@ export function getObjectiveBadges11e(state: State, objId: string): string[] {
   return badges;
 }
 
+/** The letter a terrain area goes by all battle long (new games: the board shows it on the marked areas). */
+export function areaLetter(state: State, featureId: string): string {
+  const ids = officialAreas(state)?.map((a) => a.id) ?? terrainFeatures(state).map((x) => str(get(x, 'id', '')));
+  const i = ids.indexOf(featureId);
+  return i < 0 ? '?' : i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+}
+
+/** "Large area \u2014 left, No Man's Land", without the Booby Trap points. */
+function areaLabel(state: State, featureId: string, player: number): string {
+  const feature = terrainFeatures(state).find((x) => str(get(x, 'id', '')) === featureId);
+  return feature === undefined ? featureId : terrainAreaLabel11e(state, feature, player).replace(/ \(\d+ VP\)$/, '');
+}
+
 /** MissionManager.get_terrain_badges_11e(feature_id). */
 export function getTerrainBadges11e(state: State, featureId: string): string[] {
   const v = mmView(state);
   const lines: string[] = [];
+  // while the Disruption player is choosing the five areas every one that may be chosen shows its letter
+  if (publishedMissions(state)) {
+    for (const pk of ['1', '2']) if (inArr(get(pstOf(v, pk), 'trapped', []), featureId)) lines.push(`TRAPPED (P${pk})`);
+    if (inArr(v.d.relic_markers_11e, featureId)) lines.push(`MARKER ${areaLetter(state, featureId)}`);
+    else if (truthy(v.d.relic_setup_prompt_pending) && relicEligibleFeatures11e(state, get<unknown>(v.d.player_dispositions, '1', '') === 'disruption' ? 1 : 2).includes(featureId)) lines.push(`AREA ${areaLetter(state, featureId)}`);
+    return lines;
+  }
   for (const pk of ['1', '2']) if (inArr(get(pstOf(v, pk), 'trapped', []), featureId)) lines.push(`BOOBY TRAP (P${pk})`);
   if (inArr(v.d.relic_markers_11e, featureId)) lines.push('OP MARKER');
   return lines;
@@ -551,7 +574,7 @@ export function getCardActionSummary11e(state: State, player: number): string[] 
     ['Consecrated', get(st, 'consecrated', [])],
     ['Decoys', get(st, 'decoyed', [])],
     ['Intel tokens', get(st, 'intel_tokens', [])],
-    ['Booby traps', get(st, 'trapped', [])],
+    ['Booby traps', publishedMissions(state) ? arrOf(get(st, 'trapped', [])).map((id) => areaLabel(state, str(id), player)) : get(st, 'trapped', [])],
   ];
   for (const [name, vals] of parts) {
     const a = arrOf(vals);
@@ -567,7 +590,7 @@ export function getCardActionSummary11e(state: State, player: number): string[] 
   const cardId = str(get(dictOf(get(v.d.player_primary_missions, pk, {})), 'id', ''));
   const markers = arrOf(v.d.relic_markers_11e);
   if ((cardId === 'extract_relic' || cardId === 'locate_and_deny') && markers.length > 0) {
-    out.push(`Relic markers left: ${markers.map((m) => str(m)).join(', ')}`);
+    out.push(`Relic markers left: ${markers.map((m) => (publishedMissions(state) ? areaLetter(state, str(m)) : str(m))).join(', ')}`);
   }
   return out;
 }

@@ -17,7 +17,7 @@ export { DEFAULT_COLORS, LAYER_SLOTS, n, paintAttrs, renderMapSvg } from './svg-
 export type { BoardLayer, BoardLayerSlot, BoardTheme, MapSvgOptions, ThemePaint, ZoneLook } from './svg-map.ts';
 export { esc } from './markup.ts';
 import { esc } from './markup.ts';
-import { objectiveLabelsSvg } from './objective-markers.ts';
+import { areaBadgesSvg, objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
 import type { SilhouetteCategory } from './silhouettes.ts';
@@ -381,6 +381,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
       frame: grass ? boardFrameSvg : undefined,
       scatter: opts.scatter ? (t: BoardView['terrain'][number]) => terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }) : undefined,
       objectiveLabels: (opts.objectiveLabels ?? opts.labels) !== false ? objectiveLabelsSvg : undefined,
+      areaBadges: (opts.objectiveLabels ?? opts.labels) !== false ? areaBadgesSvg : undefined,
     }),
   );
   slot('under-units');

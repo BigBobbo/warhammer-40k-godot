@@ -116,6 +116,8 @@ export interface MapHooks {
   frame?: (w: number, h: number) => string;
   scatter?: (t: TerrainView) => string;
   objectiveLabels?: (o: ObjectiveView) => string;
+  /** The mission markers on the terrain areas (objective-markers.ts areaBadgesSvg). */
+  areaBadges?: (v: BoardView) => string;
 }
 
 /** A slot's host layers, each in `<g class="layer" data-layer="id">`. */
@@ -204,6 +206,7 @@ export function mapSvgParts(v: BoardView, opts: MapSvgOptions, slot: (where: Boa
   }
   // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
   if (hooks.objectiveLabels) for (const o of v.objectives) out.push(hooks.objectiveLabels(o));
+  if (hooks.areaBadges) out.push(hooks.areaBadges(v));
   out.push('</g>');
   if (th.mapGroupId !== undefined || faded) out.push('</g>');
   return out;

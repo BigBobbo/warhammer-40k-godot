@@ -19,7 +19,7 @@
 
 import { makeShape, mmToPx } from '@w40k/engine/geometry';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
-import { getObjectiveBadges11e } from '@w40k/engine/missions/primary';
+import { getObjectiveBadges11e, getTerrainBadges11e, publishedMissions } from '@w40k/engine/missions/primary';
 import { modelTypeRingColor, namePlate } from './token-markers.ts';
 import type { NamePlate } from './token-markers.ts';
 import { UnitStatus } from '@w40k/engine/state';
@@ -216,6 +216,8 @@ export interface BoardView {
   objectives: ObjectiveView[];
   units: UnitView[];
   /** Units with no drawable model (reserves, embarked, destroyed, not deployed). */
+  /** What the mission cards put on a terrain area (MARKER C, TRAPPED (P1)), at its middle; new games only. */
+  areaBadges?: Array<{ id: string; x: number; y: number; text: string }>;
   offBoard: Array<{ id: string; name: string; owner: number; why: string }>;
   /** gameOver: GameState.is_game_complete (meta.game_ended or past the 5th round) */
   meta: { round: number; activePlayer: number; phase: number; gameOver?: boolean };
@@ -327,6 +329,16 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     });
   }
 
+  const areaBadges: NonNullable<BoardView['areaBadges']> = [];
+  for (const t of publishedMissions(state) ? terrain : []) {
+    const text = getTerrainBadges11e(state as never, t.id).join(' \u00b7 ');
+    if (text === '') continue;
+    // an objective's own labels are in the middle of its area: the badge goes under them
+    const host = objectives.find((o) => o.hosts?.includes(t.id));
+    const mid = { x: t.points.reduce((s, p) => s + p.x, 0) / t.points.length, y: t.points.reduce((s, p) => s + p.y, 0) / t.points.length };
+    areaBadges.push({ id: t.id, x: host?.x ?? mid.x, y: host !== undefined ? host.y + host.controlR + 60 : mid.y, text });
+  }
+
   const units: UnitView[] = [];
   const unitColors = unitColorMap(state);
   const offBoard: BoardView['offBoard'] = [];
@@ -384,5 +396,5 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
   }
 
   const m = isDict(state.meta) ? state.meta : {};
-  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1), gameOver: m.game_ended === true || num(m.battle_round, 0) > 5 } };
+  return { widthPx, heightPx, zones, terrain, objectives, units, ...(areaBadges.length > 0 ? { areaBadges } : {}), offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1), gameOver: m.game_ended === true || num(m.battle_round, 0) > 5 } };
 }

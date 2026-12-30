@@ -75,6 +75,11 @@ export function objectiveLabelsSvg(o: ObjectiveView): string {
   return `<g class="objective-labels" data-objective="${esc(o.id)}" data-control-text="${esc(ctl.text)}"${data} transform="translate(${n(o.x)} ${n(o.y)})" pointer-events="none">${out.join('')}</g>`;
 }
 
+/** The mission markers on the terrain areas (Sensor Sweep's operation markers, Booby Trap). */
+export function areaBadgesSvg(v: { areaBadges?: ReadonlyArray<{ id: string; x: number; y: number; text: string }> }): string {
+  return (v.areaBadges ?? []).map((b) => `<g class="area-badge" data-terrain="${esc(b.id)}" pointer-events="none">${label(b.x, b.y, b.text, { size: 24, fill: CARD_COLOR, outline: 4, outlineAlpha: 0.95, anchor: 'middle', cls: 'area-badge-text' })}</g>`).join('');
+}
+
 // ------------------------------------------------------------------ control-change flash (T7-39)
 
 /** FLASH_DURATION / FLASH_PULSE_COUNT / FLASH_RING_EXPAND and the 0.2 s fade (:313-318, :382). */
