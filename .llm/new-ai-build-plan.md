@@ -88,6 +88,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 |---|---|---|---|---|
 | **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 672 | **58.5%** (55.3 to 61.7) | +5.9 |
 | The same, another match | hand-written judge | 312 | 60.4% (55.3 to 65.5) | +7.0 |
+| judge-3: the same trained on 7,338 games | judge-2 | 176 | 48.3% (42.6 to 54.0): level | 0.0 |
 
 ## Decisions to review
 
@@ -127,6 +128,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D32 | A draw counts as half a win | Simplest reading |
 | D34 | Inside an imagined turn both sides play with the quick hand-written judge. The learned one scores only the end | About 0.35 s a turn instead of 1.2 s |
 | D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 to 6 dice outcomes each, dropping the worse half half way. Measured since: only moving and charging are worth it, the best few options when shooting or fighting come to the same | The design's 290 imagined turns per decision would take over a minute each |
+| D36 | One version beats another when the 95% range of its wins is above 50%, or when the range of its points a game is above 0 and it wins at least half | Fixed on 2026-12-30 before the step 6 matches were read. Between two learned judges the Orks win about 80% of games, so most pairs split 1-1 whatever the skill; points still show who plays better |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
 ### Simple for now
