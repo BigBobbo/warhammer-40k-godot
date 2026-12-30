@@ -360,7 +360,9 @@ export class Referee {
     this.ok('10.02 one shooting a phase', !r.shot, a, () => 'already shot');
     r.shot = 1;
     this.ok('09.07 no shooting after falling back', !r.fellBack || r.spears === true, a, () => 'fell back');
+    // measuring slack: what forbids counts only when surely engaged, what allows also when engaged by a hair
     const held = this.engagedWith(q, was, -E);
+    const reached = this.engagedWith(q, was, E);
     const used = new Set<string>();
     const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
     for (const x of (a.payload?.assignments ?? []) as Dict[]) {
@@ -384,10 +386,10 @@ export class Referee {
       }
       const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || this.junkies(q);
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
-      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && held.includes(t.id), a, () => String(x.weapon_id));
+      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && reached.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);
       if (/blast/.test(rules)) this.ok('24.04 no [BLAST] into a melee', !busy, a, () => `${x.weapon_id} into ${t.id}`);
-      if (busy && !held.includes(t.id)) this.ok('17.03 only MONSTER / VEHICLE units can be shot while engaged', this.big(t.words), a, () => t.id);
+      if (busy && !reached.includes(t.id)) this.ok('17.03 only MONSTER / VEHICLE units can be shot while engaged', this.big(t.words), a, () => t.id);
     }
   }
 
