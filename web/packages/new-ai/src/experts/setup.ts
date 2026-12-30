@@ -72,7 +72,8 @@ function formations(look: Look): Option[] {
         if (size > room || look.rules.refusal({ ...clean(a), unit_ids: [b.id], player: seat }) !== null) continue;
         say(`ride ${b.name}`, { ...a, unit_ids: [b.id] }, 3 + b.stats.points / 200 + vary());
       }
-    } else if (a.type === 'CONFIRM_FORMATIONS' || a.type === 'END_FORMATIONS') say('ready', a, 0);
+    // 23.01: AIRCRAFT start in reserve, there is no other choice
+    } else if ((a.type === 'CONFIRM_FORMATIONS' || a.type === 'END_FORMATIONS') && !offers.some((x) => { const b = x.type === 'DECLARE_RESERVES' ? body(String(x.unit_id)) : undefined; return b !== undefined && isAircraft(b); })) say('ready', a, 0);
   }
   return out;
 }
