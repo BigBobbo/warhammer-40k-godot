@@ -7644,6 +7644,24 @@
   ]
  },
  {
+  "id": "boyz_nob_40mm_base",
+  "file": "boyz_nob_40mm_base.json",
+  "fixture": null,
+  "totalSteps": 25,
+  "options": {
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": null,
+  "status": "out_of_scope",
+  "keptSteps": 0,
+  "asserts": 0,
+  "dropped": [],
+  "steps": [],
+  "reason": "no fixture (Main.initialize_default_state game set-up)"
+ },
+ {
   "id": "bully_boyz_da_boss_is_watchin",
   "file": "bully_boyz_da_boss_is_watchin.json",
   "fixture": "co_pretrigger",
