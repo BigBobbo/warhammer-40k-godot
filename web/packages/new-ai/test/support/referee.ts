@@ -19,7 +19,7 @@ interface Man { readonly unit: string; readonly id: string; readonly model: Dict
 /** A unit as the rules see it: an Attached unit (19.01) is one unit. */
 interface Squad { readonly id: string; readonly parts: Dict[]; readonly owner: Seat; readonly men: Man[]; readonly words: ReadonlySet<string> }
 
-interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number; spears?: boolean }
+interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number; spears?: boolean; onslaught?: boolean }
 interface Leg extends P { readonly rot?: number }
 interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number; calistus?: boolean }
 
@@ -236,6 +236,9 @@ export class Referee {
         // At Spear's Length (Solar Watch, 1CP): "when a friendly ADEPTUS CUSTODES unit is selected to make a fall-back move:
         // that fall-back move does not prevent your unit from being eligible to shoot"
         if (/at_spears_length$/.test(String(a.stratagem_id)) && u && g?.type === 'fall_back' && u.words.has('ADEPTUS CUSTODES') && this.detachments[u.owner].includes('Solar Watch')) this.log(to).spears = true;
+        // Unceasing Onslaught (Might of the Moritoi, 1CP): "when a friendly Adeptus Custodes Dreadnought unit ends an advance move:
+        // its ranged attacks have [Assault] until the end of the turn; that move does not prevent it from declaring a charge"
+        if (/unceasing_onslaught$/.test(String(a.stratagem_id)) && u && this.phase === 7 && this.log(to).advanced && u.words.has('ADEPTUS CUSTODES') && u.words.has('DREADNOUGHT') && this.detachments[u.owner].includes('Might of the Moritoi')) this.log(to).onslaught = true;
         if (!/katah_calistus$/.test(String(a.stratagem_id)) || !u) break;
         const able = u.words.has('ADEPTUS CUSTODES') && u.parts.every((x) => ((x.meta.abilities ?? []) as Dict[]).some((y) => y.name === "Martial Ka'tah"));
         this.ok("Martial Ka'tah: CALISTUS", able && g !== undefined && !g.calistus && this.phase === 7 && u.owner === Number(state.meta.active_player), a, () => `${to}: not a unit that can use it now`);
@@ -251,6 +254,17 @@ export class Referee {
       case 'RESET_UNIT_MOVE': {
         const g = this.going.get(id);
         if (g) for (const [k, v] of g.from) g.from.set(k, [v[0]]);
+        break;
+      }
+      // a fall back that is called off before any model has moved: the unit stays where it is and has not fallen back
+      case 'REMAIN_STATIONARY': {
+        const g = this.going.get(id);
+        const r = this.log(id);
+        if (g?.type === 'fall_back' && r.moved === 'fall_back' && after && after.men.every((m) => { const v = g.from.get(`${m.unit}:${m.id}`); return v?.length === 1 && Math.hypot(v[0].x - m.s.c.x, v[0].y - m.s.c.y) < 0.01; })) {
+          this.going.delete(id);
+          r.moved = undefined;
+          r.fellBack = false;
+        }
         break;
       }
       case 'CONFIRM_UNIT_MOVE': {
@@ -318,7 +332,7 @@ export class Referee {
         this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
         const rush = before.parts.some((u) => u.flags?.effect_advance_and_charge);
         const junkies = this.junkies(before);
-        this.ok('11.02 no charge after advancing', !r.advanced || rush || junkies, a, () => 'advanced');
+        this.ok('11.02 no charge after advancing', !r.advanced || rush || junkies || r.onslaught === true, a, () => 'advanced');
         // the Solar Watch detachment's Talon Sortie lets ADEPTUS CUSTODES charge after falling back
         const talon = this.detachments[before.owner].includes('Solar Watch') && before.words.has('ADEPTUS CUSTODES');
         this.ok('11.02 no charge after falling back', !r.fellBack || talon || junkies, a, () => 'fell back');
@@ -384,7 +398,7 @@ export class Referee {
         this.ok('04.01 a weapon shoots once, with one of its profiles', !used.has(k), a, () => `${k} ${x.weapon_id}`);
         used.add(k);
       }
-      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || this.junkies(q);
+      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || this.junkies(q) || r.onslaught === true;
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
       if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && reached.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);

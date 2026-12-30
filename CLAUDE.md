@@ -81,6 +81,13 @@ The userdata dir is platform-specific:
 
 Never hardcode either path — resolve it at runtime with `ProjectSettings.globalize_path("user://logs/")`, or just call the MCP `get_log_path` / `read_debug_log` commands, which return the absolute path for the current machine. As the godot stdout is not always reachable, ensure all logging is also saved to this file.
 
+## New AI for the web game: read the agreement first
+
+Before any work on the new AI (`web/packages/new-ai`), read `.llm/new-ai-phase-models.md`. It says what
+counts as a trained phase model, where to stop and ask, and how to report. Do not swap the agreed method
+for another one, even if the other one wins more games: report the failure and wait. "Keep going" or
+"I'm away" does not lift these rules.
+
 ## Authoring AI plans for a new army — read the playbook first
 
 `.llm/plan-authoring-playbook.md` holds everything learned authoring the first

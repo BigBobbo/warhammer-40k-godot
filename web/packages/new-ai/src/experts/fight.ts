@@ -88,13 +88,23 @@ function closer(look: Look, b: Body, type: 'PILE_IN' | 'CONSOLIDATE'): Option[] 
   if (targets.length === 0) return [stay];
   const out: Option[] = [stay];
   // an Engaging consolidation starts a fight: only when it is ours to win
-  const at = look.place.closeIn(b, targets, 3);
-  if (at) {
+  for (const set of look.wide > 1 && now.length === 0 && targets.length > 1 ? [targets, ...targets.map((t) => [t])] : [targets]) out.push(...closing(look, b, type, set, now.length === 0));
+  return out;
+}
+
+function closing(look: Look, b: Body, type: 'PILE_IN' | 'CONSOLIDATE', targets: readonly Body[], free: boolean): Option[] {
+  const out: Option[] = [];
+  const seen = new Set<string>();
+  // asked for more ideas: also round to either side, forwards and back
+  for (let k = 0; k <= (look.wide > 1 ? 4 : 0); k++) {
+    const at = look.place.closeIn(b, targets, 3, k === 0 ? undefined : { x: [1, -1, 0, 0][k - 1], y: [0, 0, 1, -1][k - 1] });
+    if (!at || seen.has(JSON.stringify(at.spots))) continue;
+    seen.add(JSON.stringify(at.spots));
     const there = placed(b, at.spots);
-    if (!targets.every((t) => bodyGap(there, t) <= ENGAGED)) return out;
+    if (!targets.every((t) => bodyGap(there, t) <= ENGAGED)) continue;
     const reach = (x: Body): number => targets.reduce((s, t) => s + x.models.filter((m) => t.models.some((e) => gap(m.base, e.base) <= ENGAGED)).length, 0);
     let gain = type === 'PILE_IN' ? 0.0005 + 0.002 * (reach(there) - reach(b)) : 0;
-    if (type === 'CONSOLIDATE' && now.length === 0) {
+    if (type === 'CONSOLIDATE' && free) {
       const prices = new Prices(look);
       gain = Math.max(...targets.map((t) => prices.hit(t, brawl(b, t)) + prices.hit(b, brawl(t, b)) * 1.2));
     }
@@ -113,12 +123,12 @@ function toObjective(look: Look, b: Body): Option[] {
     if (far > 3 * PX) continue;
     const c = centre(b);
     const len = Math.hypot(o.at.x - c.x, o.at.y - c.y) || 1;
-    for (const go of [2.8, 2]) {
+    for (const go of look.wide > 1 ? [2.8, 2, 1.4, 0.8] : [2.8, 2]) {
       const to = { x: c.x + ((o.at.x - c.x) / len) * Math.min(len, go * PX), y: c.y + ((o.at.y - c.y) / len) * Math.min(len, go * PX) };
       const at = look.place.shuffle(b, to, 3, (m, s) => table.toObjective({ ...m.base, x: s.x, y: s.y, rot: s.rot }, o) <= 0 || Math.hypot(s.x - o.at.x, s.y - o.at.y) < Math.hypot(m.base.x - o.at.x, m.base.y - o.at.y) - 1);
       if (!at) continue;
       out.push(step(look, NAME, `${b.name} consolidates to ${o.id}`, [{ type: 'CONSOLIDATE', unit_id: b.id, ...moved(b, at), chosen_mode: 'objective', chosen_objective: o.id, player: look.seat }], withBodies(look.world, [[b.id, placed(b, at.spots)]])));
-      break;
+      if (look.wide === 1) break;
     }
   }
   return out;
@@ -143,17 +153,19 @@ function strike(look: Look, b: Body): Option[] {
   // the unit part as a whole must be engaged with its target; the engine sorts out who can reach
   const partFaces = (part: string, e: Body): boolean => b.models.some((m) => m.unit === part && e.models.some((x) => gap(m.base, x.base) <= ENGAGED));
   const out: Option[] = [];
-  for (const main of foes) {
+  const plans = new Set<string>();
+  // asked for more ideas: also with each model's second-best weapon, and with half the models on somebody else
+  for (const main of foes) for (const style of look.wide > 1 ? ['best', 'other weapon', 'shared'] : ['best']) {
     const blows = new Map<string, Blow>();
     const dealt = new Map<Body, Damage>();
-    for (const a of able) {
+    for (const [nth, a] of able.entries()) {
       const reach = foes.filter((e) => partFaces(a.unit, e));
       const mineNow = reach.filter((e) => e.models.some((x) => gap(a.model!.base, x.base) <= ENGAGED));
-      const target = reach.includes(main) && (mineNow.length === 0 || mineNow.includes(main)) ? main : mineNow[0];
+      const target = reach.includes(main) && (mineNow.length === 0 || mineNow.includes(main)) ? (style === 'shared' && nth % 2 === 1 ? mineNow.find((e) => e !== main) ?? main : main) : mineNow[0];
       if (!target) continue;
       const armed = b.stats.melee.filter((c) => c.unit === a.unit && c.models.includes(a.id));
       const per = (w: Weapon): Damage => damageOf(w, 1, asTarget(target), { charged: Boolean(b.flags.charged_this_turn) });
-      const mainHand = armed.filter((c) => !c.weapon.extra).sort((x, y) => per(y.weapon).mean - per(x.weapon).mean)[0];
+      const mainHand = armed.filter((c) => !c.weapon.extra).sort((x, y) => per(y.weapon).mean - per(x.weapon).mean).at(style === 'other weapon' ? 1 : 0) ?? armed.find((c) => !c.weapon.extra);
       for (const c of [...(mainHand ? [mainHand] : []), ...armed.filter((x) => x.weapon.extra)]) {
         const key = `${a.unit}|${c.weapon.id}|${target.id}`;
         const old = blows.get(key);
@@ -162,7 +174,9 @@ function strike(look: Look, b: Body): Option[] {
         dealt.set(target, addDamage(dealt.get(target) ?? NO_DAMAGE, per(c.weapon)));
       }
     }
-    if (blows.size === 0) continue;
+    const plan = [...blows].map(([k, x]) => `${k}${x.models.join()}`).sort().join();
+    if (blows.size === 0 || plans.has(plan)) continue;
+    plans.add(plan);
     let outcomes = [{ p: 1, world: look.world, bonus: 0 }];
     for (const [e, dmg] of dealt) {
       outcomes = outcomes.flatMap((o) => outcomesOf(o.world, e, dmg).map((x) => ({ p: o.p * x.p, world: x.world, bonus: 0 })));
