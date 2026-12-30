@@ -130,7 +130,7 @@ function flight(b: Body): MoveOptions[] {
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, opts: readonly MoveOptions[] = flight(b), keep = KEEP): Option[] {
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, opts: readonly MoveOptions[] = flight(b), keep = KEEP * look.wide): Option[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
   const stay = look.judge.winChance(look.world, look.seat) + now;
@@ -215,7 +215,7 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;
   if (staged) out.push(step(look, NAME, 'start the move again', [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }], look.world, 0.5));
-  else out.push(...moves(look, prices, foes, b, kind, cap, null, [{ flying: Boolean(m.took_to_skies) }], KEEP * 3));
+  else out.push(...moves(look, prices, foes, b, kind, cap, null, [{ flying: Boolean(m.took_to_skies) }], KEEP * 3 * look.wide));
   // the move was announced, but a stratagem since then has changed how far it goes and no place fits: it is called off
   if (kind === 'FALL_BACK' && !staged) out.push(step(look, NAME, `${b.name} stays after all`, [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }, { type: 'REMAIN_STATIONARY', actor_unit_id: id, player: look.seat }], look.world, -0.02));
   // 09.05: having advanced, the unit may still stay where it is
@@ -269,7 +269,7 @@ function arrive(look: Look, prices: Prices, foes: readonly Body[], b: Body, type
   for (const way of arrivals(look, b)) {
     const spots = look.place.setupSpots(b, way.rules, 2.5);
     const at = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { arrived: true });
-    for (const p of best(spots, (s) => worth(look, prices, foes, b, at(s), can), KEEP)) {
+    for (const p of best(spots, (s) => worth(look, prices, foes, b, at(s), can), KEEP * look.wide)) {
       const make = (to: Body, actions: readonly Dict[]): Option => step(look, NAME, `${b.name} arrives (${way.type})`, actions, with1(look, b, to), followUp(look, prices, to, can, foes));
       out.push({ ...make(at(p), []), finish: () => {
         const fit = look.place.setup(b, p, way.rules);
@@ -332,7 +332,7 @@ function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body): 
     return top;
   };
   const values = new Map(spots.map((s) => [s, later(s)]));
-  return best(spots, (s) => values.get(s)!, KEEP).map((p) => {
+  return best(spots, (s) => values.get(s)!, KEEP * look.wide).map((p) => {
     const make = (to: Body, actions: readonly Dict[]): Option => {
       const world = with1(look, b, to);
       return step(look, NAME, `${b.name} gets out`, actions, world, values.get(p)! - look.judge.winChance(world, look.seat));
