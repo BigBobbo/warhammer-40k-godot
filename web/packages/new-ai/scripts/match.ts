@@ -9,6 +9,7 @@
 //   +reply:1                plays the enemy's next turn too
 //   +lean:<leanings.json>   what the experts learned by playing
 //   +inside:<judge>         plays inside the imagined turn (default hand, the fastest)
+//                           (the preferences of +lean count there too)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
 import { createJudge, createLeaning, createThinker, worthALook } from '../src/index.ts';
@@ -38,7 +39,7 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   const lean = opt.has('lean') ? { lean: createLeaning(JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as never) } : {};
   if (!think) return { judge, ...lean, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
-  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand') } });
+  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...lean } });
   return { judge, ...lean, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 
