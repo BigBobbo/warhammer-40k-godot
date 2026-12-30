@@ -86,8 +86,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 
 | Version | Against | Games | Wins | Points a game |
 |---|---|---|---|---|
-| **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 318 | **60.1%** (55.2 to 65.1) | +6.0 |
-| The same, an earlier match | hand-written judge | 154 | 62.0% (54.5 to 69.8) | +8.2 |
+| **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 672 | **58.5%** (55.3 to 61.7) | +5.9 |
+| The same, another match | hand-written judge | 312 | 60.4% (55.3 to 65.5) | +7.0 |
 
 ## Decisions to review
 
