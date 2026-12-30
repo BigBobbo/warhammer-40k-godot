@@ -19,6 +19,8 @@ export interface JudgeWeights {
   readonly scale: readonly number[];
   /** `straight`: one weight per number that goes past the layers, straight to the answer. */
   readonly members: readonly { readonly straight?: readonly number[]; readonly layers: readonly Layer[] }[];
+  /** Another set for when it plays the Orks (the trap finder learns each army separately, as its opponent is always the same). */
+  readonly orks?: JudgeWeights;
 }
 
 /** One row of weights times the input, four at a time (this runs thousands of times a second). */
@@ -56,13 +58,14 @@ export function readNet(k: JudgeWeights): (x: Float32Array) => number {
 
 export function createLearnedJudge(k: JudgeWeights): Judge {
   const net = readNet(k);
+  const asOrks = k.orks ? readNet(k.orks) : net;
   const old = createJudge();
   return {
     name: `learned from ${k.games} games`,
     winChance(w: World, seat: Seat, extra = 0): number {
       const x = features(w);
       if (x === null) return old.winChance(w, seat, extra);
-      const odds = net(x) * (custodesSeat(w) === seat ? 1 : -1);
+      const odds = custodesSeat(w) === seat ? net(x) : -asOrks(x);
       // points the picture does not show: worth more the closer the end
       return 1 / (1 + Math.exp(-(odds + extra / (5 + 2.4 * Math.sqrt((5.5 - w.round) * 4)))));
     },

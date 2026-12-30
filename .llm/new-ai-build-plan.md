@@ -86,8 +86,8 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 
 | Version | Against | Games | Wins | Points a game |
 |---|---|---|---|---|
-| **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 318 | **60.1%** (55.2 to 65.1) | +6.0 |
-| The same, an earlier match | hand-written judge | 154 | 62.0% (54.5 to 69.8) | +8.2 |
+| **Learned judge** (judge-2), one step at a time | hand-written judge (step 2) | 672 | **58.5%** (55.3 to 61.7) | +5.9 |
+| The same, another match | hand-written judge | 312 | 60.4% (55.3 to 65.5) | +7.0 |
 
 ## Decisions to review
 
@@ -126,7 +126,7 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D31 | Training games: 40% by the book, 60% with small random changes of mind, sometimes for one side only | Otherwise the judge only ever sees one style of play |
 | D32 | A draw counts as half a win | Simplest reading |
 | D34 | Inside an imagined turn both sides play with the quick hand-written judge. The learned one scores only the end | About 0.35 s a turn instead of 1.2 s |
-| D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 dice outcomes each, dropping the worse half half way | The design's 290 imagined turns per decision would take over a minute each |
+| D35 | A longer look is only taken in the Movement, Shooting, Charge and Fight phases, for the best 4 options, 4 to 6 dice outcomes each, dropping the worse half half way. Measured since: only moving and charging are worth it, the best few options when shooting or fighting come to the same | The design's 290 imagined turns per decision would take over a minute each |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 
 ### Simple for now
