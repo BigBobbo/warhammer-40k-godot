@@ -1,4 +1,8 @@
 {"seed":3400000,"board":"B","first":"orks","asCustodes":[41,57],"asOrks":[69,29],"ended":true,"seconds":[468,392],"looks":{"taken":72,"changed":32,"steps":569}}
+{"seed":3400001,"board":"C","first":"orks","asCustodes":[52,68],"asOrks":[74,68],"ended":true,"seconds":[720,434],"looks":{"taken":91,"changed":34,"steps":697}}
 {"seed":3402000,"board":"A","first":"custodes","asCustodes":[57,75],"asOrks":[81,43],"ended":true,"seconds":[541,422],"looks":{"taken":92,"changed":34,"steps":703}}
+{"seed":3402001,"board":"B","first":"custodes","asCustodes":[47,63],"asOrks":[70,48],"ended":true,"seconds":[436,373],"looks":{"taken":87,"changed":30,"steps":668}}
 {"seed":3404000,"board":"C","first":"custodes","asCustodes":[52,54],"asOrks":[44,54],"ended":true,"seconds":[557,415],"looks":{"taken":83,"changed":32,"steps":635}}
+{"seed":3404001,"board":"A","first":"orks","asCustodes":[67,74],"asOrks":[74,53],"ended":true,"seconds":[707,567],"looks":{"taken":90,"changed":36,"steps":708}}
 {"seed":3406000,"board":"B","first":"orks","asCustodes":[53,68],"asOrks":[76,32],"ended":true,"seconds":[407,385],"looks":{"taken":76,"changed":29,"steps":579}}
+{"seed":3406001,"board":"C","first":"orks","asCustodes":[67,65],"asOrks":[80,69],"ended":true,"seconds":[567,305],"looks":{"taken":76,"changed":27,"steps":600}}
