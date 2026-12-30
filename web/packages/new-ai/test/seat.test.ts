@@ -54,6 +54,19 @@ test('a stratagem window that opens in the middle of the saves is answered first
   assert.deepEqual(seen, ['stratagem_window']);
 });
 
+test('while the other player has a stratagem to answer, it waits with its own question', () => {
+  const t = table();
+  const saves = { id: 'd1', kind: 'saves', player: 1, responses: ['x'], data: {} };
+  let pending: Dict = { player: 2, window_id: 'unit_destroyed' };
+  const answered: unknown[] = [];
+  const host = { ...t.host, state: () => ({ meta: {}, units: {}, phase_state: { base: { _window_pending: pending } } }) as never, questions: () => [saves] as never, answer: (_q: unknown, a: unknown) => { answered.push(a); return { ok: true }; } };
+  assert.equal(t.seat.act(host), false);
+  assert.equal(answered.length, 0);
+  pending = {};
+  assert.equal(t.seat.act(host), true);
+  assert.equal(answered.length, 1);
+});
+
 test('a crowded deployment zone still takes the whole army', () => {
   const r = playGame({ board: 'B', first: 'custodes', seed: 4242 }, { limit: 80, brain: (seat) => ({ seed: seat === 1 ? 12162 : 4243 }) });
   assert.ok(r.actions >= 80, `stopped after ${r.actions} actions in round ${r.round}`);
