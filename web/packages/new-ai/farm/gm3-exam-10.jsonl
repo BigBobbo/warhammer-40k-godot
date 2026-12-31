@@ -1,5 +1,15 @@
 {"seed":9640000,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[81,47],"asOrks":[19,70],"ended":true,"seconds":[245,253]}
+{"seed":9640001,"board":"purge_the_foe_vs_purge_the_foe_c","first":"orks","factions":["wolves","wolves"],"asCustodes":[62,56],"asOrks":[53,49],"ended":true,"seconds":[541,359]}
+{"seed":9640002,"board":"A","first":"orks","factions":["wolves","orks"],"asCustodes":[46,77],"asOrks":[77,43],"ended":true,"seconds":[315,373]}
 {"seed":9642000,"board":"A","first":"orks","factions":["marines","wolves"],"asCustodes":[79,32],"asOrks":[60,54],"ended":true,"seconds":[499,504]}
+{"seed":9642001,"board":"B","first":"custodes","factions":["wolves","wolves"],"asCustodes":[52,62],"asOrks":[34,52],"ended":true,"seconds":[191,119]}
+{"seed":9642002,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[61,56],"asOrks":[53,42],"ended":true,"seconds":[116,75]}
+{"seed":9642003,"board":"A","first":"custodes","factions":["wolves","marines"],"asCustodes":[58,50],"asOrks":[46,63],"ended":true,"seconds":[369,480]}
 {"seed":9644000,"board":"priority_assets_vs_reconnaissance_c","first":"custodes","factions":["orks","wolves"],"asCustodes":[52,62],"asOrks":[46,59],"ended":true,"seconds":[190,241]}
 {"seed":9644001,"board":"take_and_hold_vs_take_and_hold_a","first":"orks","factions":["wolves","wolves"],"asCustodes":[42,39],"asOrks":[37,33],"ended":true,"seconds":[71,61]}
+{"seed":9644002,"board":"B","first":"custodes","factions":["marines","wolves"],"asCustodes":[59,68],"asOrks":[75,54],"ended":true,"seconds":[369,293]}
+{"seed":9644003,"board":"C","first":"custodes","factions":["custodes","wolves"],"asCustodes":[46,62],"asOrks":[58,60],"ended":true,"seconds":[214,230]}
+{"seed":9644004,"board":"A","first":"orks","factions":["custodes","marines"],"asCustodes":[53,63],"asOrks":[50,51],"ended":true,"seconds":[89,72]}
 {"seed":9646000,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[52,60],"asOrks":[66,55],"ended":true,"seconds":[396,406]}
+{"seed":9646001,"board":"C","first":"orks","factions":["orks","wolves"],"asCustodes":[76,47],"asOrks":[59,79],"ended":true,"seconds":[322,405]}
+{"seed":9646002,"board":"purge_the_foe_vs_priority_assets_a","first":"orks","factions":["wolves","custodes"],"asCustodes":[55,49],"asOrks":[53,44],"ended":true,"seconds":[262,323]}
