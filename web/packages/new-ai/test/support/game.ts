@@ -45,9 +45,9 @@ function boardOf(id: BoardId | OtherBoard): { terrain: string; deployment: strin
   if (id in BOARDS) return BOARDS[id as BoardId];
   const terrain = `ec14_${id}`;
   const dispositions = id.slice(0, -2).split('_vs_') as [string, string];
-  const board = (tables() as unknown as { terrainLayouts: TerrainLayouts }).terrainLayouts.getBoardsForMatchup(...dispositions).find((b) => b.id === terrain);
+  const board = (tables() as unknown as { terrainLayouts: TerrainLayouts }).terrainLayouts.getBoardsForMatchup(...dispositions).find((b) => b.id === terrain || (String(b.id).slice(-2) === id.slice(-2) && b.id === `ec14_${dispositions[1]}_vs_${dispositions[0]}${id.slice(-2)}`));
   if (board === undefined) throw new Error(`no official board ${terrain}`);
-  return { terrain, deployment: String((board.recommended_deployments as unknown[])[0]), dispositions };
+  return { terrain: String(board.id), deployment: String((board.recommended_deployments as unknown[])[0]), dispositions };
 }
 
 export interface GameSetup {
