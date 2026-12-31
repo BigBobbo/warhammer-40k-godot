@@ -5,6 +5,7 @@
 #   scripts/farm.sh <job name> <minutes> looks <first seed> [looks options]
 #   scripts/farm.sh <job name> <minutes> moves <first seed> [moves options]
 #   scripts/farm.sh <job name> <minutes> lists <first seed>                         (legal games between random lists)
+#   scripts/farm.sh <job name> <minutes> practice <first seed> [--exam]             (practice games between random lists)
 #   scripts/farm.sh <job name> <minutes> tune <first seed> [tune options]
 #   scripts/farm.sh <job name> <minutes> match <first seed> <version> <version>     (see scripts/match.ts)
 # One process per core; process p uses seeds from <first seed> + p * 2000.
@@ -20,6 +21,7 @@ run() {
     elif [ $kind = looks ]; then node --no-warnings scripts/looks.ts "$work" $s 10 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 10))
     elif [ $kind = tune ]; then node --no-warnings scripts/tune.ts "$work/tune-$p.jsonl" $s 40 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 40))
     elif [ $kind = moves ]; then node --no-warnings scripts/moves.ts "$work" $s 5 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 5))
+    elif [ $kind = practice ]; then node --no-warnings scripts/practice.ts "$work" $s 10 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 10))
     elif [ $kind = lists ]; then node --no-warnings scripts/lists.ts any any $s 2 >> "$work/lists-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2))
     else node --no-warnings scripts/match.ts "$1" "$2" $s 2 >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2)); fi
   done
@@ -29,6 +31,10 @@ hand_in() {
   elif [ $kind = looks ] || [ $kind = moves ]; then
     touch "$work/handed.txt"; (cd "$work"; ls | grep -E '(look|moves)[.]gz$' | grep -vxFf handed.txt > new.txt)
     [ -s "$work/new.txt" ] && tar -C "$work" -cf "farm/$job-$(date +%H%M%S).tar" -T "$work/new.txt" && cat "$work/new.txt" >> "$work/handed.txt"
+  elif [ $kind = practice ]; then
+    # one game a line, packed together: three times smaller than one by one
+    touch "$work/handed.txt"; (cd "$work"; ls | grep -E '^p[0-9]+[.]json[.]gz$' | grep -vxFf handed.txt > new.txt)
+    [ -s "$work/new.txt" ] && (cd "$work"; while read -r f; do zcat "$f"; echo; done < new.txt | xz -9 -T1) > "farm/$job-$(date +%H%M%S).jsonl.xz" && cat "$work/new.txt" >> "$work/handed.txt"
   elif [ $kind = tune ]; then cat "$work"/tune-*.jsonl > "farm/$job.jsonl"
   elif [ $kind = lists ]; then cat "$work"/lists-*.jsonl > "farm/$job.jsonl"
   else cat "$work"/match-*.jsonl > "farm/$job.jsonl"; fi
