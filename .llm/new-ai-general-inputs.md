@@ -150,3 +150,46 @@ Matches (both seats of every game played, 2026-12-31; `mix:0.5` = half general j
 - The player version stays the better one on the two default lists. Most of that is the nudges, made for exactly those two: with them the general judge is about level.
 - Leaving out one group of cards at a time hardly changes the exam (0.414 to 0.419 against 0.415 with everything): the groups overlap, so no single one is decisive. More games do help (1,200 games: 0.449; 2,586: 0.423, one net).
 - These matches were played before the fix for leaders left on their own; both sides had the same blind spot.
+
+**Second version of the general judge** (`weights/general-judge-2.json`): 3,845 games, exam on 554 of them: surprise 0.379 against 0.566 for the points, names the winner 82% (points: 67%). Used below.
+
+### Step 3: the general movement model (`weights/general-movement-1.json`)
+
+**Status: failed for now.** Checks 1, 3 and 4 are passed, check 2 is not on mixed lists. More lessons are being made (same model, same inputs, same method).
+
+- **"What's missing" check first:** 627 decisions, each move played out 2 to 4 times. The best random legal move comes to 1.2% *less* win chance than the best listed one (−1.8 to −0.5). The list of moves did not need fixing.
+- **Trained on** 6,040 decisions (about 48,000 moves, random lists), another 1,168 to know when to stop. Every move played out to the end of the enemy's next turn.
+- **How noisy that is:** only 17 to 27% of the differences in one play-out are real, the rest is dice. What a move is worth at the end of the own turn agrees with what it is worth after the enemy's turn only by half (correlation 0.55): the enemy's reply matters.
+
+| Check | Result | |
+|---|---|---|
+| 1. Real model | Same move, other position: other score (`test/general-movement.test.ts`) | Passed |
+| 2. Has learned | See the table below | **Not passed** on mixed lists |
+| 3. Plays better | See the table below | Passed |
+| 4. Legal | 42 of 42 full games between random lists clean under the referee; web tests, types, lint and build pass | Passed |
+
+Check 2, how often it picks what the harder thinking picks, on games it never saw (four play-outs a move):
+
+| Lists | Decisions | Model | Today's expert | Difference (95% range) | Picking blindly |
+|---|---|---|---|---|---|
+| Mixed | 154 | 29.2% | 29.2% | 0.0 (−5.4 to +5.4) | 19.6% |
+| Mixed, one play-out a move, ten trainings that each leave a tenth of the games out | 7,598 | 32.6% | 33.0% | −0.4 (−1.4 to +0.6) | 25.9% |
+| The two default lists (never in training) | 739 | 33.4% | 31.4% | +2.0 (−1.1 to +5.2) | 24.3% |
+| Unseen units and Space Wolves | 219 | 32.0% | 28.3% | +3.7 (−0.6 to +7.9) | 19.9% |
+
+So with no hand-written opinion among its inputs it is about level with today's expert, on armies it has seen and on those it has not. Settings (size, speed, damping) hardly matter.
+
+Check 3, matches where the movement expert is the only difference, both seats of every game played, movement nudges off in the new version:
+
+| Lists | Judge on both sides | Against | Games | Wins (95% range) | Points per game | |
+|---|---|---|---|---|---|---|
+| Mixed | the player version's | the version players have now | 242 | **56.8%** (52.5 to 61.2) | +4.2 (+2.3 to +6.1) | Better |
+| Mixed | half general, half hand-written | the same without the model | 174 | **56.9%** (51.4 to 62.6) | +2.5 (+0.4 to +4.6) | Better |
+| The two default lists | the player version's | the version players have now, with all its nudges | 284 | 48.8% (45.1 to 52.3) | +3.0 (+1.2 to +4.8) | Not clearly worse |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 84 | 50.6% (41.7 to 59.5) | +2.8 (−0.4 to +6.0) | Can't tell |
+
+- On the default lists the general model replaces the movement nudges that were learned for exactly those lists, and does not lose by it.
+- "Today's expert" in check 2 is today's list and first impression, then the half general, half hand-written judge. On the default lists that is without the nudges, so there it is not quite the player version.
+- Lessons and exam games were played by the engine from before COHERENCY-LEADER-MOVE, except the last exam games.
+- Not switched on for players.
+- Time per movement choice on the same positions (busy machine): player version 0.18 s, with the model 0.40 s; with the general judge 1.71 s without and 0.45 s with the model.
