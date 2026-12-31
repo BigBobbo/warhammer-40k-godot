@@ -786,7 +786,7 @@ function revivePosition(env: HookEnv, group: readonly string[], uid: string, idx
   const rot = has(model, 'rotation') ? gf(model.rotation) : 0;
   for (const cand of candidates) {
     const test: Dict = { ...cloneValue(model), position: { x: cand.x, y: cand.y }, alive: true };
-    if (modelOutsideBoard(cand, test)) continue;
+    if (modelOutsideBoard(cand, test, env.state)) continue;
     if (overlapsAny(geomModel(test), othersG)) continue;
     if (modelOverlapsAnyWall(env.ctx, env.state as never, test, cand, rot, kws)) continue;
     let nearAnchor = false;

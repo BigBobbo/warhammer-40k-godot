@@ -1,5 +1,6 @@
 // The movement expert: which unit moves next, how and where to; arrivals from reserve, getting out of
 // transports, and Rapid Ingress. Units move one after another and the plan is made afresh each time.
+import { ownMoveDifference } from '@w40k/engine/rules/movement';
 import type { Decision } from '@w40k/net';
 import { dist, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
@@ -60,7 +61,11 @@ export function createMovementExpert(o: MovementOptions = {}): Expert {
     const h = how(look);
     const prices = new Prices(look);
     const foes = enemies(look);
-    const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => !m.completed && !flag(look.world.bodies.get(id) ?? ({ flags: { moved: true } } as unknown as Body), 'moved'));
+    const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => {
+      const b = look.world.bodies.get(id);
+      // a move in the other player's turn (is_reactive_move): the unit may well have moved in its own turn
+      return !m.completed && b !== undefined && b.owner === look.seat && (Boolean(m.is_reactive_move) || !flag(b, 'moved'));
+    });
     if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h);
     const out: Option[] = [];
     const seen = new Set<string>();
@@ -149,6 +154,7 @@ function lateReserves(look: Look): World {
 export function doing(look: Look, b: Body, kind: Kind | 'STAY' | 'ARRIVE'): Doing {
   const lets = (k: string): boolean => flag(b, k);
   const can = !flag(b, 'cannot_charge');
+  if (look.world.turn !== b.owner) return { guns: 'none', charge: false }; // a move in the enemy's turn: nothing follows it now
   switch (kind) {
     case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') };
     case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') };
@@ -265,7 +271,10 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   const b = look.world.bodies.get(id);
   if (!b) return [];
   const kind = String(m.mode) as Kind;
-  const cap = Number(m.move_cap_inches ?? 0);
+  // the game keeps the distance of the unit's own models; a slower leader goes less far (03.01.01)
+  const units = look.rules.state.units as Dict;
+  const slower = m.is_reactive_move ? 0 : Math.max(0, ...b.parts.slice(1).map((p) => -ownMoveDifference({ ctx: look.rules.ctx, state: look.rules.state } as never, units[id], units[p])));
+  const cap = Math.max(0, Number(m.move_cap_inches ?? 0) - slower);
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;
   if (staged) out.push(step(look, NAME, 'start the move again', [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }], look.world, 0.5));
