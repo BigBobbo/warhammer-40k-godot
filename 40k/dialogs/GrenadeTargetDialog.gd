@@ -35,6 +35,9 @@ func setup(active_player: int, units: Array) -> void:
 	title = "GRENADE Stratagem (1 CP)"
 	min_size = DialogConstants.MEDIUM
 	get_ok_button().visible = false
+	# Escape / window-X / pad B = Cancel, so the closed window is freed too.
+	close_requested.connect(_on_cancel_pressed)
+	canceled.connect(_on_cancel_pressed)
 
 	_build_ui()
 
@@ -233,6 +236,8 @@ func _on_back_pressed() -> void:
 	target_list_container.visible = false
 
 func _on_cancel_pressed() -> void:
+	if is_queued_for_deletion():
+		return  # canceled and close_requested can both fire for one dismissal
 	print("GrenadeTargetDialog: Cancelled")
 	emit_signal("grenade_cancelled")
 	hide()

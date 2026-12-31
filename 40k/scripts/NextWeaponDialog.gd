@@ -37,6 +37,10 @@ func _ready() -> void:
 	# Connect the OK button to our handler
 	if not get_ok_button().pressed.is_connected(_on_continue_pressed):
 		get_ok_button().pressed.connect(_on_continue_pressed)
+	# Continuing is the only answer, so Escape / window-X / pad B give it too.
+	# Hiding alone would leave the shooting sequence paused with no way to resume.
+	canceled.connect(_on_continue_pressed)
+	close_requested.connect(_on_continue_pressed)
 
 	_create_ui()
 
@@ -282,6 +286,8 @@ func _on_toggle_dice_details() -> void:
 		dice_details_button.text = "▼ Show Detailed Dice Rolls"
 
 func _on_continue_pressed() -> void:
+	if is_queued_for_deletion():
+		return  # already answered: one dismissal can fire several signals
 	print("╔═══════════════════════════════════════════════════════════════")
 	print("║ NEXT WEAPON DIALOG: CONTINUE PRESSED")
 	print("║ remaining_weapons.size(): ", remaining_weapons.size())

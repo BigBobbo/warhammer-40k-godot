@@ -1,0 +1,163 @@
+{
+  "id": "popup_escape_grenade_11e",
+  "description": "Escape / pad B on the GRENADE picker cancels without spending CP and it can be reopened; Escape on the result popup counts as OK.",
+  "covers": [
+    "dialogs.GrenadeTargetDialog.dismissed",
+    "dialogs.GrenadeResultDialog.dismissed"
+  ],
+  "fixture": "grenade_dupes",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_phase",
+      "equals": 8
+    },
+    {
+      "act": "execute_script",
+      "script": "StratagemManager.get_grenade_eligible_units(1).size()",
+      "equals": 4
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/GrenadeTargetDialog"
+    },
+    {
+      "act": "screenshot",
+      "label": "01_picker_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = tree.root.get_node_or_null(\"GrenadeTargetDialog\")\nreturn d == null",
+      "equals": true
+    },
+    {
+      "act": "expect_cp",
+      "player": 1,
+      "delta_from_start": 0
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton",
+      "comment": "nothing spent, the offer is still there"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/GrenadeTargetDialog"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = tree.root.get_node_or_null(\"GrenadeTargetDialog\")\nreturn d == null",
+      "equals": true
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "click_node",
+      "node": "/root/GrenadeTargetDialog/Content/Scroll/Lists/UnitListContainer/Pick_U_WARBIKERS_A",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.3
+    },
+    {
+      "act": "click_node",
+      "node": "/root/GrenadeTargetDialog/Content/Scroll/Lists/TargetListContainer/Target_U_WITCHSEEKERS_C",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 1.0
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"GrenadeResultDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": true
+    },
+    {
+      "act": "expect_cp",
+      "player": 1,
+      "delta_from_start": -1
+    },
+    {
+      "act": "screenshot",
+      "label": "02_result_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"GrenadeResultDialog.gd\"):\n\t\treturn true\nreturn false",
+      "equals": false,
+      "comment": "the result window is gone, not just hidden, so its OK clean-up ran"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.root.get_node(\"/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/GrenadeButton\").visible",
+      "equals": false,
+      "comment": "Grenade is once per phase: the button is refreshed away"
+    },
+    {
+      "act": "screenshot",
+      "label": "03_after_result"
+    }
+  ]
+}

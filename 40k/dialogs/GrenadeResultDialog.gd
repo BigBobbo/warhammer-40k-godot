@@ -6,12 +6,18 @@ class_name GrenadeResultDialog
 
 signal result_acknowledged()
 
+var _acknowledged: bool = false
+
 func setup(result: Dictionary) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
 	title = "GRENADE Result"
 	min_size = DialogConstants.SMALL
 	get_ok_button().text = "OK"
 	get_ok_button().pressed.connect(_on_ok)
+	# Escape / window-X / pad B = OK, so the unit list and the Grenade button
+	# are refreshed however the result is dismissed.
+	close_requested.connect(_on_ok)
+	canceled.connect(_on_ok)
 
 	var dice_rolls = result.get("dice_rolls", [])
 	var mortal_wounds = result.get("mortal_wounds", 0)
@@ -98,6 +104,9 @@ func setup(result: Dictionary) -> void:
 	add_child(main)
 
 func _on_ok() -> void:
+	if _acknowledged:
+		return
+	_acknowledged = true
 	emit_signal("result_acknowledged")
 	hide()
 	queue_free()

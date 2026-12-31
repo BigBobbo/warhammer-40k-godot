@@ -15,6 +15,9 @@ signal scatter_declined(player: int)
 var player: int = 0
 var eligible_units: Array = []  # Array of { unit_id: String, unit_name: String }
 var trigger_unit_id: String = ""
+# True once answered. `canceled`, `close_requested` and the button can all fire
+# for one dismissal, so only the first answer counts.
+var _resolved: bool = false
 
 func setup(p_player: int, p_eligible_units: Array, p_trigger_unit_id: String) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
@@ -26,6 +29,11 @@ func setup(p_player: int, p_eligible_units: Array, p_trigger_unit_id: String) ->
 
 	# Disable default OK button - we use custom buttons
 	get_ok_button().visible = false
+
+	# Escape / window-X / pad B = Decline. AcceptDialog would otherwise only hide
+	# itself: the phase keeps waiting for an answer that can no longer be given.
+	close_requested.connect(_on_decline_pressed)
+	canceled.connect(_on_decline_pressed)
 
 	_build_ui()
 
@@ -117,6 +125,9 @@ func _build_ui() -> void:
 	add_child(main_container)
 
 func _on_use_pressed(unit_id: String) -> void:
+	if _resolved:
+		return
+	_resolved = true
 	var unit_name = ""
 	for unit_info in eligible_units:
 		if unit_info.unit_id == unit_id:
@@ -128,6 +139,9 @@ func _on_use_pressed(unit_id: String) -> void:
 	queue_free()
 
 func _on_decline_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	print("ScatterDialog: Player %d declines SCATTER!" % player)
 	emit_signal("scatter_declined", player)
 	hide()

@@ -1,0 +1,103 @@
+{
+  "id": "popup_escape_weapon_sequence_11e",
+  "description": "The online-only weapon order and next weapon popups never strand the shooting sequence on Escape.",
+  "covers": [
+    "scripts.WeaponOrderDialog.dismissed",
+    "scripts.NextWeaponDialog.dismissed"
+  ],
+  "fixture": "shooting_phase",
+  "rng_seed": 42,
+  "edition": 11,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = load(\"res://scripts/WeaponOrderDialog.gd\").new()\ntree.root.add_child(d)\n\nd.popup_centered()\nreturn true",
+      "equals": true,
+      "comment": "setup privilege: these two windows only open in online games (single-player uses the docked panel), so they are opened directly"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/WeaponOrderDialog"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/WeaponOrderDialog",
+      "comment": "the order is still to be chosen: the window comes back"
+    },
+    {
+      "act": "screenshot",
+      "label": "01_weapon_order_still_open"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = tree.root.get_node(\"WeaponOrderDialog\")\nd.is_resolving = true\nd.close_button.visible = true\nreturn true",
+      "equals": true
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.root.get_node_or_null(\"WeaponOrderDialog\") == null",
+      "equals": true,
+      "comment": "once Close is offered, Escape closes"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = load(\"res://scripts/NextWeaponDialog.gd\").new()\ntree.root.add_child(d)\nd.name = \"NextWeaponDialog\"\ntree.root.set_meta(\"nw_answers\", 0)\nd.shooting_complete_confirmed.connect(func(): tree.root.set_meta(\"nw_answers\", int(tree.root.get_meta(\"nw_answers\")) + 1))\nd.popup_centered()\nreturn true",
+      "equals": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return int(tree.root.get_meta(\"nw_answers\"))",
+      "equals": 1,
+      "comment": "Escape = Continue, sent exactly once"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.root.get_node_or_null(\"NextWeaponDialog\") == null",
+      "equals": true
+    }
+  ]
+}

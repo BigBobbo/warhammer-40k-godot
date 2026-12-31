@@ -23,6 +23,7 @@ func setup(opponent: int, objectives: Array) -> void:
 	title = "A Tempting Target — Player %d Selects Objective" % opponent
 	min_size = DialogConstants.MEDIUM
 	get_ok_button().visible = false
+	_keep_open_until_chosen()
 
 	_build_ui()
 
@@ -123,3 +124,12 @@ func _on_objective_selected(objective_id: String) -> void:
 	emit_signal("tempting_target_resolved", objective_id)
 	hide()
 	queue_free()
+
+# This choice is mandatory, so there is nothing for Escape / pad B / the window's
+# X to mean. AcceptDialog would hide itself and leave the mission without a target
+# and no way to give it one, so ignore Escape / B and put the window back after X.
+func _keep_open_until_chosen() -> void:
+	dialog_close_on_escape = false
+	canceled.connect(func():
+		print("TemptingTargetDialog: closed without a choice — reopening (the choice is mandatory)")
+		show.call_deferred())

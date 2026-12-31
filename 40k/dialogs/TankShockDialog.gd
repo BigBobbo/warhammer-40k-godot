@@ -19,9 +19,14 @@ signal tank_shock_declined(player: int)
 var player: int = 0
 var vehicle_unit_id: String = ""
 var eligible_targets: Array = []  # Array of { unit_id, unit_name, model_count }
+# True once answered. `canceled`, `close_requested` and the button can all fire
+# for one dismissal, so only the first answer counts.
+var _resolved: bool = false
 
 func setup(p_player: int, p_vehicle_unit_id: String, p_eligible_targets: Array) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
+	# Stable node name so windowed scenarios can address the dialog + its buttons.
+	name = "TankShockDialog"
 	player = p_player
 	vehicle_unit_id = p_vehicle_unit_id
 	eligible_targets = p_eligible_targets
@@ -30,6 +35,11 @@ func setup(p_player: int, p_vehicle_unit_id: String, p_eligible_targets: Array) 
 
 	# Disable default OK button - we use custom buttons
 	get_ok_button().visible = false
+
+	# Escape / window-X / pad B = Decline. AcceptDialog would otherwise only hide
+	# itself: the phase keeps waiting for an answer that can no longer be given.
+	close_requested.connect(_on_decline_pressed)
+	canceled.connect(_on_decline_pressed)
 
 	_build_ui()
 
@@ -138,6 +148,9 @@ func _build_ui() -> void:
 	add_child(main_container)
 
 func _on_use_pressed(target_unit_id: String) -> void:
+	if _resolved:
+		return
+	_resolved = true
 	var target_name = ""
 	for target_data in eligible_targets:
 		if target_data.unit_id == target_unit_id:
@@ -149,6 +162,9 @@ func _on_use_pressed(target_unit_id: String) -> void:
 	queue_free()
 
 func _on_decline_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	print("TankShockDialog: Player %d declines TANK SHOCK" % player)
 	emit_signal("tank_shock_declined", player)
 	hide()

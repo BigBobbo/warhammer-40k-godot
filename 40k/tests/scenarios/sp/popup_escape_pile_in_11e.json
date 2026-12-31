@@ -1,0 +1,172 @@
+{
+  "id": "popup_escape_pile_in_11e",
+  "description": "Escape on the Pile In popup backs out: preview undone, move not spent, the unit can be picked again.",
+  "covers": [
+    "dialogs.PileInDialog.dismissed",
+    "scripts.FightController.dismissed"
+  ],
+  "fixture": "audit_370_bgnt_shoot",
+  "rng_seed": 42,
+  "edition": 11,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 10
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel",
+      "timeout_s": 5.0
+    },
+    {
+      "act": "expect_phase_property",
+      "property": "pile_in_step_11e",
+      "equals": 1
+    },
+    {
+      "act": "expect_phase_property",
+      "property": "piling_in_player_11e",
+      "equals": 1
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\""
+    },
+    {
+      "act": "execute_script",
+      "script": "main._sync_all_token_positions()"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "execute_script",
+      "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_dread_engaged_with_a_gap_before_pile_in"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/PileInDialog",
+      "timeout_s": 5.0
+    },
+    {
+      "act": "execute_script",
+      "script": "main.fight_controller.pile_in_active",
+      "equals": true
+    },
+    {
+      "act": "click_node",
+      "node": "/root/PileInDialog/Content/Buttons/AutoButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "screenshot",
+      "label": "01_preview_move_made"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = tree.root.get_node_or_null(\"PileInDialog\")\nreturn d != null and d.visible",
+      "equals": false,
+      "comment": "Escape closed the popup"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.current_scene.fight_controller.pile_in_active",
+      "equals": false,
+      "comment": "board drags no longer move the unit"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var m = GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position\nreturn \"%d,%d\" % [int(m.x), int(m.y)]",
+      "equals": "400,400",
+      "comment": "nothing was submitted"
+    },
+    {
+      "act": "screenshot",
+      "label": "02_back_to_the_unit_list"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/PileInDialog",
+      "timeout_s": 3.0,
+      "comment": "the unit's move was not used up: its row opens the popup again"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.current_scene.fight_controller.pile_in_active",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "03_reopened"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 1.0
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return PhaseManager.get_current_phase_instance().units_that_piled_in.get(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", false)",
+      "equals": true,
+      "comment": "pad B is still Skip, as the popup's button row says"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.current_scene.fight_controller.pile_in_active",
+      "equals": false
+    }
+  ]
+}

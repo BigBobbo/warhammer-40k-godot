@@ -1,0 +1,111 @@
+{
+  "id": "popup_escape_reactive_moves_11e",
+  "description": "Escape / pad B on the KRUMP AND RUN and SCATTER! popups declines them.",
+  "covers": [
+    "dialogs.KrumpAndRunDialog.dismissed",
+    "dialogs.ScatterDialog.dismissed"
+  ],
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 42,
+  "edition": 11,
+  "transition_to_phase": 7,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_phase",
+      "equals": 7
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var u = \"\"\nfor id in GameState.state.units:\n\tif int(GameState.state.units[id].owner) != GameState.get_active_player():\n\t\tu = id\n\t\tbreak\nvar pl = 3 - GameState.get_active_player()\nvar p = PhaseManager.get_current_phase_instance()\nvar e = [{\"unit_id\": u, \"unit_name\": GameState.get_unit_display_name(u)}]\np._awaiting_krump_and_run = true\np._krump_and_run_player = pl\np._krump_and_run_eligible_units = e\np.krump_and_run_opportunity.emit(pl, e, u)\nreturn true",
+      "equals": true,
+      "comment": "setup privilege: raise the offer the way the phase does (sets its waiting flag, emits its signal)"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"KrumpAndRunDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_krump_and_run_offer"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"KrumpAndRunDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return PhaseManager.get_current_phase_instance()._awaiting_krump_and_run",
+      "equals": false,
+      "comment": "answered as Decline — it used to stay true, which also holds back the opponent's later reactions"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var u = \"\"\nfor id in GameState.state.units:\n\tif int(GameState.state.units[id].owner) != GameState.get_active_player():\n\t\tu = id\n\t\tbreak\nvar pl = 3 - GameState.get_active_player()\nvar p = PhaseManager.get_current_phase_instance()\nvar e = [{\"unit_id\": u, \"unit_name\": GameState.get_unit_display_name(u)}]\np._awaiting_scatter = true\np._scatter_player = pl\np._scatter_eligible_units = e\np.scatter_opportunity.emit(pl, e, u)\nreturn true",
+      "equals": true,
+      "comment": "setup privilege: raise the offer the way the phase does (sets its waiting flag, emits its signal)"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"ScatterDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_scatter_offer"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"ScatterDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return PhaseManager.get_current_phase_instance()._awaiting_scatter",
+      "equals": false,
+      "comment": "answered as Decline — it used to stay true, which also holds back the opponent's later reactions"
+    },
+    {
+      "act": "screenshot",
+      "label": "03_movement_goes_on"
+    }
+  ]
+}

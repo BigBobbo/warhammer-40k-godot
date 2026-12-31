@@ -1,0 +1,117 @@
+{
+  "id": "popup_escape_marked_for_death_11e",
+  "description": "MARKED FOR DEATH is a mandatory choice: Escape / pad B must not lose the popup.",
+  "covers": [
+    "dialogs.MarkedForDeathDialog.dismissed"
+  ],
+  "fixture": "audit_374_kunnin",
+  "rng_seed": 42,
+  "edition": 11,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 7
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager.initialize_for_game()"
+    },
+    {
+      "act": "execute_script",
+      "script": "PhaseManager.transition_to_phase(6)"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 6
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/SecondaryMissionReviewDialog",
+      "timeout_s": 5.0
+    },
+    {
+      "act": "click_node",
+      "node": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.3
+    },
+    {
+      "act": "execute_script",
+      "script": "SceneRefs.main().get_node(\"CommandController\")._show_marked_for_death_dialog(1, 2, {\"alpha_targets\": 2})"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/MarkedForDeathDialog",
+      "timeout_s": 3.0
+    },
+    {
+      "act": "screenshot",
+      "label": "01_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/MarkedForDeathDialog",
+      "timeout_s": 2.0
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/MarkedForDeathDialog",
+      "timeout_s": 2.0
+    },
+    {
+      "act": "screenshot",
+      "label": "02_still_open_after_escape"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "comment": "a real mouse click on the popup's title-bar X",
+      "script": "var d = null\nfor n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"MarkedForDeathDialog.gd\") and n is Window and n.visible:\n\t\td = n\nvar at = Vector2(d.position.x + d.size.x - d.get_theme_constant(\"close_h_offset\", \"Window\") + 8, d.position.y - d.get_theme_constant(\"close_v_offset\", \"Window\") + 8)\nfor pressed in [true, false]:\n\tvar e = InputEventMouseButton.new()\n\te.button_index = MOUSE_BUTTON_LEFT\n\te.pressed = pressed\n\te.position = at\n\te.global_position = at\n\ttree.root.push_input(e)\nreturn true",
+      "equals": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/MarkedForDeathDialog",
+      "timeout_s": 2.0,
+      "comment": "closed by the X, back again"
+    }
+  ]
+}
