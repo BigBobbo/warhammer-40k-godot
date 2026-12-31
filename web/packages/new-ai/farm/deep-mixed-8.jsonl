@@ -2,3 +2,5 @@
 {"seed":9622000,"board":"purge_the_foe_vs_purge_the_foe_b","first":"custodes","factions":["custodes","marines"],"asCustodes":[83,36],"asOrks":[45,88],"ended":true,"seconds":[1155,1121]}
 {"seed":9622001,"board":"C","first":"orks","factions":["custodes","custodes"],"asCustodes":[38,70],"asOrks":[71,62],"ended":true,"seconds":[187,156]}
 {"seed":9624000,"board":"A","first":"custodes","factions":["orks","orks"],"asCustodes":[66,71],"asOrks":[58,75],"ended":true,"seconds":[1044,882]}
+{"seed":9624001,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[74,71],"asOrks":[82,54],"ended":true,"seconds":[852,904]}
+{"seed":9624002,"board":"take_and_hold_vs_purge_the_foe_c","first":"orks","factions":["marines","marines"],"asCustodes":[72,33],"asOrks":[42,76],"ended":true,"seconds":[311,280]}
