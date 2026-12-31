@@ -536,6 +536,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   or ask at the end of the turn, one has no action at all, the others misread a scoring line; "destroyed this turn" is the round. Faithful profile = Godot's; fixed profile (new games) plays the cards.
 - **BOARD-EDGE-TURNED** (switch: `godotDefectOn(state,'BOARD-EDGE-TURNED')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's board-edge check forgets which way an oval or rectangular base is turned. Faithful profile = Godot's; fixed profile (new games) measures it as it stands.
+- **COHERENCY-LEADER-MOVE** (switch: `godotDefect(ctx,'COHERENCY-LEADER-MOVE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot checks a move's coherency (03.03) without the unit's leader, mixes up models with the same id and measures the bases unturned. Faithful profile = Godot's; fixed profile (new games) checks the whole Attached unit (19.01).
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
@@ -675,6 +677,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
+| COHERENCY-LEADER-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/coherency-leader-move.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
 | MIXED-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movement.ts`; `engine/phases/movement/moves.ts`; `engine/preview/movement.ts`; `engine/codex/space_wolves/detachments.ts` | `engine/test/mixed-move.test.ts` |
 | EMERGENCY-IN-WALL | fixed (FIXED_DEFECT_IDS) | `engine/damage/transport-destruction.ts` | `engine/test/emergency-in-wall.test.ts` |

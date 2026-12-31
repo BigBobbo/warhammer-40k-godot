@@ -1828,6 +1828,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `modelOutsideBoard(pos, model, state, rotation)` (`engine/phases/setup/placement.ts`) measures the turned base behind `!godotDefectOn(state,'BOARD-EDGE-TURNED')`; every caller passes the state (deployment, reserves, leaders taken along, reactive moves, charge drops). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/board-edge-turned.test.ts` (both profiles). Found by the new AI deploying an Ork bike list. **Risk**: L.
 
+#### COHERENCY-LEADER-MOVE — a move is checked for coherency without the leader, and with the bases unturned
+- **Rule**: 11e 03.03: a move ends with the unit in coherency; 19.01: an Attached unit is one unit.
+- **Class**: `rules bug`. Godot `MovementPhase._validate_unit_coherency_after_move` reads the bodyguard's models only, so a unit may leave its leader behind; it also finds a staged model by its id alone, so the leader's "m1" counts as the unit's own "m1", and it measures the bases as they were turned before the move. A legal move could be refused, with no other way to end it.
+- **Fix (web)**: `wholeUnitCoherency` (`engine/phases/movement/moves.ts`), behind `!godotDefect(ctx,'COHERENCY-LEADER-MOVE')`: every living model of the Attached unit where it will stand, as it was turned; whoever was not placed goes along as before. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/coherency-leader-move.test.ts` (both profiles). Found by a new AI match that could not end (Warbikers with a Deffkilla Wartrike). **Risk**: M.
+
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `AttackSequence.check_unit_coherency` only asks that each model has one mate within 2" and every other within 9", so two pairs 5" apart pass, and `attached_coherency_offenders` clears a leader left out of reach of its unit because a lone model is coherent on its own. Neither lost models at the End of Turn step.
