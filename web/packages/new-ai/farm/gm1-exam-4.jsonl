@@ -1,0 +1,7 @@
+{"seed":8340000,"board":"A","first":"orks","factions":["custodes","wolves"],"asCustodes":[51,87],"asOrks":[68,39],"ended":true,"seconds":[327,177]}
+{"seed":8340001,"board":"B","first":"custodes","factions":["orks","wolves"],"asCustodes":[80,37],"asOrks":[41,73],"ended":true,"seconds":[126,164]}
+{"seed":8340002,"board":"purge_the_foe_vs_reconnaissance_c","first":"orks","factions":["custodes","orks"],"asCustodes":[30,73],"asOrks":[49,49],"ended":true,"seconds":[166,113]}
+{"seed":8340003,"board":"disruption_vs_priority_assets_a","first":"orks","factions":["wolves","marines"],"asCustodes":[16,25],"asOrks":[19,28],"ended":true,"seconds":[63,47]}
+{"seed":8342000,"board":"C","first":"custodes","factions":["wolves","wolves"],"asCustodes":[59,58],"asOrks":[70,55],"ended":true,"seconds":[305,229]}
+{"seed":8344000,"board":"disruption_vs_reconnaissance_b","first":"orks","factions":["wolves","wolves"],"asCustodes":[60,32],"asOrks":[35,63],"ended":true,"seconds":[257,336]}
+{"seed":8344001,"board":"C","first":"custodes","factions":["orks","wolves"],"asCustodes":[55,48],"asOrks":[60,55],"ended":true,"seconds":[258,174]}
