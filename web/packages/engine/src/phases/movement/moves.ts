@@ -369,6 +369,8 @@ export function validateResetUnitMove(m: MCtx, action: Action): Dict {
 function validateUnitCoherencyAfterMove(m: MCtx, unitId: string, moveData: Dict): Dict {
   const unit = getUnit(m.state, unitId);
   if (isEmpty(unit)) return invalid('Unit not found');
+  // GODOT DEFECT COHERENCY-LEADER-MOVE: Godot leaves the leader out, takes its "m1" for the unit's own, and forgets that a base was turned
+  if (!godotDefect(m.ctx, 'COHERENCY-LEADER-MOVE')) return wholeUnitCoherency(m, unitId, unit, moveData);
   const aliveModels = ((unit.models ?? []) as Dict[]).filter(alive);
   if (aliveModels.length <= 1) return valid();
   const staged: Dict = {};
@@ -380,6 +382,31 @@ function validateUnitCoherencyAfterMove(m: MCtx, unitId: string, moveData: Dict)
     return fm;
   });
   return checkModelsCoherency(m.ctx, finals);
+}
+
+/** 03.03, 19.01: where the whole Attached unit will stand once the move is confirmed, as it was turned. */
+function wholeUnitCoherency(m: MCtx, unitId: string, unit: Dict, moveData: Dict): Dict {
+  const staged = (moveData.staged_moves ?? []) as Dict[];
+  const ids = [unitId, ...((unit.attachment_data?.attached_characters ?? []) as unknown[]).map(gdStr)];
+  const last = (owner: string, id: string): Dict | undefined => staged.filter((sm) => gdStr(sm.model_id) === id && gdStr(sm.model_source_unit_id ?? unitId) === owner).at(-1);
+  // whoever nobody placed goes along with the others (moveAttachedCharacters, processConfirmUnitMove)
+  const own = staged.find((sm) => gdStr(sm.model_source_unit_id ?? unitId) === unitId);
+  const lead = own ?? staged[0];
+  const shift = lead?.from && lead.dest ? sub(toV(lead.dest), toV(lead.from)) : vec(0, 0);
+  const placed: Dict[] = [];
+  const riders: Dict[] = [];
+  for (const id of ids) {
+    for (const mo of ((getUnit(m.state, id).models ?? []) as Dict[]).filter(alive)) {
+      if (mo.position === null || mo.position === undefined) continue;
+      const sm = last(id, gdStr(mo.id ?? ''));
+      if (sm) placed.push({ ...mo, position: posDict(toV(sm.dest)), rotation: Number.isFinite(Number(sm.rotation)) ? Number(sm.rotation) : mo.rotation });
+      else if (staged.length > 0 && (id !== unitId || !own)) riders.push({ ...mo, position: posDict(vec(toV(mo.position).x + shift.x, toV(mo.position).y + shift.y)) });
+      else placed.push(mo);
+    }
+  }
+  const all = checkModelsCoherency(m.ctx, [...placed, ...riders]);
+  // one that goes along looks for a place in reach of its unit, so the ones that were placed may also do on their own
+  return all.valid || riders.length === 0 || !own ? all : checkModelsCoherency(m.ctx, placed);
 }
 
 /** MovementPhase._validate_confirm_unit_move. */

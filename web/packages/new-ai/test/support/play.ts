@@ -43,7 +43,7 @@ export interface PlayOptions {
   readonly limit?: number;
   /** Replace both players with new ones, who know only what is on the table, after every so many actions. */
   readonly swapEvery?: number;
-  readonly brain?: (seat: Seat) => Partial<BrainOptions>;
+  readonly brain?: (seat: Seat, data: unknown) => Partial<BrainOptions>;
   readonly onStep?: (seat: Seat, step: Step, room: Room) => void;
   readonly onSend?: (seat: Seat, action: Dict, before: Dict, room: Room, ok: boolean, reason: string) => void;
 }
@@ -54,7 +54,7 @@ export function playGame(setup: GameSetup, o: PlayOptions = {}): Report {
   room.start();
   const turnedDown: string[] = [];
   const make = (seat: Seat): { ai: NewAiSeat; host: Host } => ({
-    ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: setup.seed * 10 + seat, onRefused: (x, why) => turnedDown.push(`${x.by} ${x.label} – ${why}`), ...o.brain?.(seat) }), (s) => o.onStep?.(seat, s, room)),
+    ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: setup.seed * 10 + seat, onRefused: (x, why) => turnedDown.push(`${x.by} ${x.label} – ${why}`), ...o.brain?.(seat, room.ctx.data) }), (s) => o.onStep?.(seat, s, room)),
     host: roomHost(room, seat, o.onSend && ((a, b, ok, why) => o.onSend!(seat, a, b, room, ok, why))),
   });
   let seats = { 1: make(1), 2: make(2) };

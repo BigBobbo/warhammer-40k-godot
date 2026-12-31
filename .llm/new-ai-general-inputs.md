@@ -123,6 +123,7 @@ Start from the general model and train a little longer on that list only. Its ow
 | A Gorkanaut ended a move 1.92" from another (1) | Not traced: the same seed no longer does it since the AI allows for the error in oval bases | Clean on replay |
 | Charge after an advance, Deep Strike, +3" range | Referee did not know Sally Forth, Tellyporta Boss, Super Runts | Referee knows them |
 
+- Found later, in the judge's matches: a game that never ended. The game checked a move's coherency without the unit's leader and with the bases unturned, so it refused legal moves (and would have let a unit leave its leader behind). Fixed for new games (COHERENCY-LEADER-MOVE).
 - Every seed that had a remark, other than the Heroic Intervention ones, was played again with today's code: clean.
 
 ### Step 2: the general judge (`weights/general-judge-1.json`)
@@ -140,11 +141,12 @@ Matches (both seats of every game played, 2026-12-31; `mix:0.5` = half general j
 
 | Lists | Version | Against | Games | Wins (95% range) | Points |
 |---|---|---|---|---|---|
-| Random, trained armies | half and half | hand-written judge | 164 | **59.5%** (54.0 to 64.6) | +8.5 |
-| Random, trained armies | general alone | hand-written judge | 146 | 59.6% (53.1 to 66.4) | +5.3 |
-| Unseen units and Space Wolves | half and half | hand-written judge | 90 | **61.1%** (53.9 to 68.3) | +7.7 |
+| Random, trained armies | half and half | hand-written judge | 186 | **61.6%** (56.5 to 66.7) | +8.7 |
+| Random, trained armies | general alone | hand-written judge | 160 | 58.8% (52.5 to 64.7) | +5.2 |
+| Unseen units and Space Wolves | half and half | hand-written judge | 110 | **61.4%** (55.0 to 67.7) | +8.3 |
 | The two default lists | half and half, no nudges | the player version, with nudges | 296 | **22.3%** (18.2 to 26.4) | −15.7 |
+| The two default lists | half and half, with the player version's nudges | the player version | 80 | 44.4% (37.5 to 51.2) | −0.9 |
 
-- The player version stays the better one on the two default lists: its judge and nudges were made for exactly those two.
+- The player version stays the better one on the two default lists. Most of that is the nudges, made for exactly those two: with them the general judge is about level.
 - Leaving out one group of cards at a time hardly changes the exam (0.414 to 0.419 against 0.415 with everything): the groups overlap, so no single one is decisive. More games do help (1,200 games: 0.449; 2,586: 0.423, one net).
 - These matches were played before the fix for leaders left on their own; both sides had the same blind spot.
