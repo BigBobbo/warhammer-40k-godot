@@ -26,7 +26,7 @@ import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
-import { windowCtx } from '../../engine/windows/state.ts';
+import { getPendingStratagemWindowDecider, windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { windowEventsFlush } from '../../engine/windows/events.ts';
 import { executeGenericWindowFollowup } from '../../engine/windows/followups.ts';
@@ -411,8 +411,31 @@ const inner: PhaseHandler = {
  */
 const windowed = withStratagemWindows(inner, SPEC);
 
-export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor; afkPlayer: typeof fightAfkPlayer; timeoutAction: typeof fightTimeoutAction } = {
+/**
+ * FightPhase.get_pending_stratagem_window_decider (FightPhase.gd:69): BasePhase's (the pending window's owner), else
+ * the player of a WIND-SWIFT EVASION move in progress (sm11e_fight_move): the seat the game waits on. The same
+ * duck-typed hooks as the Shooting phase's; without them the room waited on the other player and nobody could go on.
+ */
+export function fightPendingWindowDecider(_ctx: EngineContext, state: State): number {
+  const decider = getPendingStratagemWindowDecider(state);
+  if (decider > 0) return decider;
+  const move = (state.phase_state?.[SECTION] as Dict | undefined)?.sm11e_fight_move as Dict | undefined;
+  return Math.trunc(Number(move?.player ?? 0)) || 0;
+}
+
+/** BasePhase.allows_cross_turn_action (:498) with the Fight phase's decider: that player may send its moves out of turn. */
+export function fightAllowsCrossTurnAction(ctx: EngineContext, state: State, action: Action): boolean {
+  const claimed = Math.trunc(Number((action as { player?: unknown }).player ?? -1));
+  return claimed > 0 && fightPendingWindowDecider(ctx, state) === claimed;
+}
+
+export const fightPhase: PhaseHandler & {
+  availableActions: typeof fightAvailableActionsFor; afkPlayer: typeof fightAfkPlayer; timeoutAction: typeof fightTimeoutAction;
+  pendingStratagemWindowDecider: typeof fightPendingWindowDecider; allowsCrossTurnAction: typeof fightAllowsCrossTurnAction;
+} = {
   ...windowed,
+  pendingStratagemWindowDecider: fightPendingWindowDecider,
+  allowsCrossTurnAction: fightAllowsCrossTurnAction,
   /**
    * FightPhase.execute_action runs its kill scan on EVERY successful result (FightPhase.gd:377-381),
    * window answers included: a USE / DECLINE_WINDOW_STRATAGEM whose resumed attack destroys a unit gets
