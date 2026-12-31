@@ -71,7 +71,7 @@ function aims(look: Look, b: Body): Aim[] {
       const weapon = byId.get(wid);
       if (!weapon || (running && !weapon.assault) || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
       // 10.06, 24.05: no [BLAST] at a unit any of ours is locked with, this one included
-      if (weapon.blast > 0 && [...look.world.bodies.values()].some((f) => f.owner === b.owner && onTable(f) && bodyGap(f, d) <= ENGAGED)) continue;
+      if (weapon.blast > 0 && [...look.world.bodies.values()].some((f) => f.owner === b.owner && onTable(f) && bodyGap(f, d) <= ENGAGED + (f.models[0].base.round && d.models[0].base.round ? 0 : 0.15 * PX))) continue; // ovals read up to 0.14" too far apart
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String);
       if (models.length === 0) continue;
       const damage = damageOf(weapon, models.length, asTarget(d), { cover, half: bodyGap(b, d) / PX <= weapon.range / 2, stationary: !b.flags.moved });
