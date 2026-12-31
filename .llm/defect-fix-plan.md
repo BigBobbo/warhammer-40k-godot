@@ -1843,7 +1843,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
-- **Fix (web)**: `freeLeaders` in `engine/phases/scoring/turn-end.ts`, behind `!godotDefect(ctx,'LEADER-LEFT-BEHIND')`, called by both removals. In `FIXED_DEFECT_IDS`.
+- **Fix (web)**: `freeLeaders` in `engine/rules/free-leaders.ts`, behind `!godotDefect(ctx,'LEADER-LEFT-BEHIND')`, called by both removals and whenever a phase ends (`engine/context.ts` `onPhaseExit`), for bodyguards killed by mortal wounds outside attacks (a bomb run in the Movement phase, hazard rolls). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/leader-left-behind.test.ts` (both profiles). Found by a new AI match that could not end. **Risk**: L.
 
 #### MIXED-MOVE — every model of an attached unit moves its bodyguard's distance

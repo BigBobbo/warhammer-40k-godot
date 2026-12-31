@@ -211,7 +211,7 @@ export class Referee {
     // Encircling Jaws (Saga of the Great Wolf): with the assault doctrine, not MONSTER/VEHICLE: "+1 to advance rolls and charge rolls"
     if (this.detachments[q.owner].includes('Saga of the Great Wolf') && !this.big(q.words) && this.doctrine(q, 'assault')) add({ advance: 1, charge: 1 });
     // Dakka! Dakka! Dakka! (Shoota Boyz), ORKS INFANTRY: "While this unit is riled up, +3" R."
-    if (this.fits(q, { in: 'Shoota Boyz', who: ['INFANTRY'] }) && q.parts.some((u) => u.flags?.waaagh_active || this.bears(u, /^mekwaaagh! mastermind$/i))) add({ range: 3 });
+    if (this.fits(q, { in: 'Shoota Boyz', who: ['INFANTRY'] }) && q.parts.some((u) => u.flags?.waaagh_active || this.bears(u, /^mekwaaagh! mastermind$/i) || /"super runts"/i.test(JSON.stringify(u.meta.abilities ?? [])))) /* Zodgrod Wortsnagga, Super Runts: "This unit is riled up." */ add({ range: 3 });
     // Salvus (Aquilan Shield), readied units: "Your unit's ranged attacks have +6" R."
     if (this.detachments[q.owner].includes('Aquilan Shield') && q.words.has('ADEPTUS CUSTODES') && q.parts.some((u) => u.flags?.cus11e_katah_last === 'salvus')) add({ range: 6 });
     return out;
@@ -361,7 +361,7 @@ export class Referee {
         this.ok('20.03 from the second round', round >= 2 || after.parts.some((u) => this.bears(u, EARLY)) || this.sheet(after).some((g) => g.early)
           // High King of Fenris (Logan Grimnar): one Space Wolves unit's ingress move a turn "treat the current battle round number as being one higher"
           || (after.words.has('SPACE WOLVES') && (Object.values(state.units) as Dict[]).some((u) => u.owner === after.owner && ((u.meta.abilities ?? []) as Dict[]).some((x) => /^high king of fenris$/i.test(String(x?.name))))), a, () => `arrived in round ${round}`);
-        if (deep) this.ok('24.09 every model has Deep Strike', has(/Deep Strike/), a, () => 'no Deep Strike');
+        if (deep) this.ok('24.09 every model has Deep Strike', has(/Deep Strike/) || (!after.words.has('VEHICLE') && after.parts.some((u) => this.bears(u, /^tellyporta boss$/i))) /* Bully Boyz: "This unit (excluding VEHICLE units) has Deep Strike." */, a, () => 'no Deep Strike');
         else {
           this.ok('20.04 within 6" of an edge', this.byEdge(after), a, () => 'not by one edge');
           if (round < 3) this.ok('20.04 not in the enemy zone before round 3', after.men.every((m) => !m.s.pts.some((x) => this.inZone(x, after.owner === 1 ? 2 : 1, -E))), a, () => 'in the enemy zone');

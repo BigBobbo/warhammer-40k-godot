@@ -125,10 +125,11 @@ export function groupOf(state: State, id: string): string[] {
   return [id, ...((u.attachment_data?.attached_characters ?? []) as unknown[]).map(String).filter((c) => (state.units as Dict)[c] !== undefined)];
 }
 
-function whereIs(u: Dict): Where {
+/** `parts`: the unit and its leaders. A leader whose unit is dead still stands where it stood. */
+function whereIs(u: Dict, parts: readonly Dict[]): Where {
   if (u.embarked_in) return 'embarked';
   if (n(u.status) === UnitStatus.IN_RESERVES) return 'reserves';
-  return ((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position) ? 'table' : 'undeployed';
+  return parts.some((p) => ((p.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position)) ? 'table' : 'undeployed';
 }
 
 /** Has the unit given itself away for the opponent's next shooting? (13.09) */
@@ -183,7 +184,7 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
     name: String(head.meta?.display_name ?? head.meta?.name ?? id),
     owner: n(head.owner) as Seat,
     parts,
-    where: whereIs(head),
+    where: whereIs(head, parts.map((p) => units[p] as Dict)),
     inside: head.embarked_in ? String(head.embarked_in) : null,
     models,
     core: models,
