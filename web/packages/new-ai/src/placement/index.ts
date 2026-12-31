@@ -374,5 +374,8 @@ export function coherent(all: readonly Base[]): boolean {
   return true;
 }
 
+/** Certainly out of engagement range (03.04) of every enemy: the engine reads up to 0.14" too much for every oval base in a pair. */
+export const unengaged = (b: Body, w: World): boolean => ![...w.bodies.values()].some((o) => o.owner !== b.owner && o.where === 'table'
+  && b.models.some((m) => o.models.some((x) => gap(m.base, x.base) <= ENGAGED + 1 + ((m.base.round ? 0 : 0.15) + (x.base.round ? 0 : 0.15)) * PX)));
 export const engagedWith = (b: Body, w: World): Body[] => [...w.bodies.values()].filter((o) => o.owner !== b.owner && o.where === 'table' && b.where === 'table' && bodyGap(b, o) <= ENGAGED);
 export const flies = (b: Body): boolean => has(b, 'FLY');

@@ -16,6 +16,7 @@ type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 
 const [one, two, from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const dig = process.argv.find((a) => a.startsWith('--dig='))?.slice(6);
+const follow = process.argv.find((a) => a.startsWith('--follow='))?.slice(9); // prints everything done with this unit
 if (!one || !two) throw new Error('two lists, please');
 const listFor = (what: string, seed: number): ListOf => {
   if (what === 'any') { const r = dice(seed * 31 + 7); const f = Object.keys(FACTIONS)[Math.floor(r() * 4)] as Faction; return randomRoster(f, seed, { points: seed % 500000 % 6 === 5 ? 1000 : 2000 }); }
@@ -39,6 +40,10 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
       brain: () => bestParts(),
       onSend: (seat, action, before, room, ok, reason) => {
         referee ??= new Referee(before);
+        if (follow && JSON.stringify(action).includes(follow)) {
+          const m = ((room.state as Dict).units[follow]?.models ?? []) as Dict[];
+          console.log(`${(room.state as Dict).meta.battle_round}:${(room.state as Dict).meta.active_player} ${ok ? '' : 'REFUSED '}${JSON.stringify(action).slice(0, 400)} -> ${m.filter((x) => x.alive && x.position).map((x) => `${(x.position.x / 40).toFixed(2)},${(x.position.y / 40).toFixed(2)}`).join(' ')}`);
+        }
         const old = referee.breaches.length;
         if (ok) referee.saw(action, room.state);
         // --dig=<folder>: the state before and after each breach

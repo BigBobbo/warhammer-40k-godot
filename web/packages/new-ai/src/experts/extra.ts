@@ -6,6 +6,7 @@ import { PX } from '../facts/geometry.ts';
 import { centre, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
+import { unengaged } from '../placement/index.ts';
 import { best, step } from './shared.ts';
 import type { Look, Option } from './types.ts';
 
@@ -24,7 +25,9 @@ export function extraMove(look: Look, by: string): Option[] | null {
   const auto = [act('AUTO'), act('CONFIRM')];
   let there: World | null = null;
   const run = look.rules.rehearse(auto, (state) => { there = withBodies(look.world, [[b.id, standing(state as Dict, b)]]); });
-  if (run.ok && there) out.push(step(look, by, `extra move: ${b.name}`, auto, there));
+  // only a surge may end engaged (21.02, 09.05)
+  const free = (w: World): boolean => m.kind === 'surge' || unengaged(w.bodies.get(b.id)!, w);
+  if (run.ok && there && free(there)) out.push(step(look, by, `extra move: ${b.name}`, auto, there));
   if (m.kind === 'surge') {
     // a re-roll is worth it when the roll does not bring the unit into the fight
     if (m.reroll_allowed && !m.rerolled && Number(m.roll) <= 3) out.push(step(look, by, 're-roll the surge', [act('REROLL')], look.world, 0.001));
@@ -37,8 +40,9 @@ export function extraMove(look: Look, by: string): Option[] | null {
     if (Math.hypot(translation.x, translation.y) < 0.25 * PX) continue;
     const go = [act('STAGE', { payload: { translation } }), act('CONFIRM')];
     // the unit moves as one: a model of it may end in a wall or on somebody
-    if (!look.rules.rehearse(go).ok) continue;
-    out.push(step(look, by, `extra move: ${b.name}`, go, withBodies(look.world, [[b.id, shifted(b, s.at)]])));
+    const after = withBodies(look.world, [[b.id, shifted(b, s.at)]]);
+    if (!free(after) || !look.rules.rehearse(go).ok) continue;
+    out.push(step(look, by, `extra move: ${b.name}`, go, after));
   }
   return out;
 }
