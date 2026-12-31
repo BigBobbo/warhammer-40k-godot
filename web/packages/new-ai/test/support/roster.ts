@@ -68,7 +68,7 @@ function make(faction: Faction, seed: number, o: RosterOptions): Roster {
   const random = dice(seed * 7919 + Object.keys(FACTIONS).indexOf(faction) * 104729);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)];
   const limit = o.points ?? 2000;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
     const id = pick(FACTIONS[faction]);
     start(id, limit);
     const roster = (): Dict => B.state.roster as Dict;
@@ -100,7 +100,8 @@ function make(faction: Faction, seed: number, o: RosterOptions): Roster {
     };
     const leaders = all.filter((u) => u.role === 'character' || u.role === 'epic-hero');
     const troops = all.filter((u) => !leaders.includes(u));
-    for (const n of o.need ?? []) { const u = all.find((x) => x.name === n); if (u) add(u); }
+    // one of them may never find a unit to join (Apothecary Biologis, a Support character): after 40 lists that were not legal, each is left out in turn
+    for (const n of (o.need ?? []).filter((_, i, l) => attempt < 40 || i !== attempt % l.length)) { const u = all.find((x) => x.name === n); if (u) add(u); }
     add(pick(leaders));
     for (let i = 0; i < 160 && B.totalPoints() < limit - 40; i++) {
       // a player's list is mostly fighting units, with a few leaders and often two or three of the same kind

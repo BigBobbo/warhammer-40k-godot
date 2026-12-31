@@ -116,6 +116,9 @@ export class Brain {
     this.random = dice(o.seed ?? 1);
   }
 
+  /** Default answers given since an expert last had one. */
+  private readonly defaults = new Set<string>();
+
   /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it; `avoid`: actions (as JSON) the game has just refused. */
   next(live: State, decision: Decision | null = null, avoid: ReadonlySet<string> = new Set()): Step | null {
     const state = this.o.inHead ? live : redact(live, this.seat);
@@ -133,7 +136,7 @@ export class Brain {
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, wide: this.wide, random: this.random };
     const options = asks ? this.team[asked].answer?.(look, decision!) ?? [] : this.team[asked].suggest(look);
     const step = this.pick(options, avoid, decision);
-    if (step) return step;
+    if (step) { this.defaults.clear(); return step; }
     if (this.o.inHead) this.rules.state = redact(live, this.seat); // the default answers are tried out
     return this.fallback(decision, offers);
   }
@@ -195,7 +198,9 @@ export class Brain {
     }
     const tidy = (a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? this.seat }; };
     const rank = (a: Dict): number => (/^(DECLINE|SKIP)/.test(a.type) ? 0 : /^END_/.test(a.type) ? 1 : /^BEGIN_/.test(a.type) ? 3 : 2);
-    for (const a of [...offers].sort((x, y) => rank(x) - rank(y)).map(tidy)) if (this.rules!.rehearse([a]).ok) return wrap(a);
+    // one given before with nothing better since then comes last: some change nothing (DISEMBARK_UNIT only opens a window), and the game would never go on
+    const again = (a: Dict): number => (this.defaults.has(JSON.stringify(tidy(a))) ? 10 : 0);
+    for (const a of [...offers].sort((x, y) => rank(x) + again(x) - rank(y) - again(y)).map(tidy)) if (this.rules!.rehearse([a]).ok) { this.defaults.add(JSON.stringify(a)); return wrap(a); }
     return null;
   }
 }
