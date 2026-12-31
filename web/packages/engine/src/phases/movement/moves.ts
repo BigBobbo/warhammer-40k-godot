@@ -296,7 +296,7 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const op = (moveData.original_positions ?? {})[key];
   const original = op !== undefined ? toV(op) : current;
   let gate = checkDenseTerrainGate(m.ctx, m.state, unitId, moveData, current, destV, model);
-  // 03: a move is straight lines and rotations in any order. The way is clear when it is so turned at the start or turned at
+  // GODOT DEFECT Y3-STAGE-ROT, the other half. 03: a move is straight lines and rotations in any order. The way is clear when it is so turned at the start or turned at
   // the end; a base that the turn itself would put in a wall has to go first (that check lets a base out of the piece it is in).
   if (model !== stored && !godotDefect(m.ctx, 'Y3-STAGE-ROT')) {
     const facing = stagedRotation(moveData, unitId, modelId, owner) ?? Number(stored.rotation ?? 0);
