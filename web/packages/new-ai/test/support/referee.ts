@@ -361,8 +361,13 @@ export class Referee {
         const from = was.get(ship);
         if (!from) break;
         const t = this.log(ship);
-        const mode = t.moved || t.arrived ? 'rapid' : 'tactical';
-        this.ok('18.04 not after an advance or fall back', !t.advanced && !t.fellBack, a, () => `${ship} ${t.moved}`);
+        // 18.06, 18.07: out of a transport that has moved (assault: may still charge) or advanced (shock: may not)
+        const says = from.parts.flatMap((u) => ((u.meta.abilities ?? []) as Dict[]).map((x) => String(x?.description ?? ''))).join(' ');
+        const brawlers = this.fits(from, { in: 'Blitz Brigade', who: ['WAGON'] });
+        const assault = t.moved === 'normal' && (brawlers || /assault disembark move/i.test(says));
+        const shock = t.advanced === true && /shock disembark move/i.test(says);
+        const mode = assault ? 'assault' : t.moved || t.arrived ? 'rapid' : 'tactical';
+        this.ok('18.04 not after an advance or fall back', (!t.advanced || shock) && !t.fellBack, a, () => `${ship} ${t.moved}`);
         const combat = after.parts.some((u) => u.flags?.battle_shocked) && mode === 'tactical';
         const reach = combat ? 6 : 3;
         for (const m of after.men) {
@@ -373,7 +378,7 @@ export class Referee {
         if (!combat) aloof('03.02 set up unengaged', after, ENGAGED);
         const r = this.log(id);
         r.out = combat ? 'combat' : mode;
-        if (r.out !== 'tactical') r.noCharge = true;
+        if (r.out !== 'tactical' && r.out !== 'assault') r.noCharge = true;
         break;
       }
       case 'SHOOT': this.shoot(a, id, was, before); break;
@@ -402,8 +407,15 @@ export class Referee {
 
   /** Combat Doctrines (Space Marines army rule): "At the start of your Command phase, you can select one"; each once per battle. */
   private doctrine(q: Squad, which: 'assault' | 'devastator' | 'tactical'): boolean {
-    return (this.doctrines[q.owner].key === which || (which === 'tactical' && q.parts.some((u) => this.bears(u, ALWAYS_TACTICAL)))) && q.parts.some((u) => ((u.meta.abilities ?? []) as unknown[]).some((x) => /combat doctrines/i.test(typeof x === 'string' ? x : String((x as Dict)?.name))));
+    const texts = (u: Dict): string[] => ((u.meta.abilities ?? []) as Dict[]).filter((x) => x && typeof x === 'object' && !/^combat doctrines$/i.test(String(x.name))).map((x) => String(x.description ?? ''));
+    if (!q.parts.some((u) => ((u.meta.abilities ?? []) as unknown[]).some((x) => /combat doctrines/i.test(typeof x === 'string' ? x : String((x as Dict)?.name))))) return false;
+    if (this.doctrines[q.owner].key === which || (which === 'tactical' && q.parts.some((u) => this.bears(u, ALWAYS_TACTICAL)))) return true;
+    // Strategic Acumen (Captains): "select one combat doctrine to be active for this unit"; Codex Adept and the like: all of them
+    if (q.parts.some((u) => texts(u).some((t) => /doctrines?\b[^.]*\b(?:active|for this unit)/i.test(t)))) return true;
+    // Master Tactician, Author of the Codex, Damocles-class Uplink: another unit gives this one a doctrine
+    return (Object.values(this.units) as Dict[]).some((u) => u.owner === q.owner && DEPLOYED(u) && (this.bears(u, /^damocles-class uplink$/i) || texts(u).some((t) => /friendly[^•]*doctrine/i.test(t))));
   }
+
 
   private inZone(p: P, seat: Seat, slack = E): boolean {
     const z = this.zones[seat];

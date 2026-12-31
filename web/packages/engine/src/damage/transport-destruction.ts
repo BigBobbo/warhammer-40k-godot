@@ -19,6 +19,7 @@
 // engine's port (phases/setup/placement.ts modelOverlapsAnyWall) on the live
 // state's terrain, as Godot's TerrainManager.
 
+import { godotDefect } from '../engine/defects.ts';
 import { arrOf, dictOf, gdIntOf, get, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import type { Change } from '../core/diff.ts';
@@ -269,6 +270,9 @@ export function resolveTransportDestruction(env: HookEnv, transportUnitId: strin
     // Measurement.model_overlaps_any_wall(test_model, unit_keywords) on TerrainManager's (the live state's) terrain.
     opts = { ...opts, terrainBlocks: (m, kws) => { const p = dictOf(m.position); return modelOverlapsAnyWall(env.ctx, env.state as never, m, vec(Number(p.x), Number(p.y)), Number(get(m, 'rotation', 0.0)), kws); } };
   }
+  // GODOT DEFECT EMERGENCY-IN-WALL (copied): INFANTRY may move through dense terrain, so they are also set up standing in a wall.
+  // Fixed (13.06.01): nobody is; without keywords every wall counts.
+  if (!godotDefect(env.ctx, 'EMERGENCY-IN-WALL')) { const blocks = opts.terrainBlocks!; opts = { ...opts, terrainBlocks: (m) => blocks(m, []) }; }
   const allDiffs: Change[] = [];
   const perUnit: Dict[] = [];
   let totalMw = 0;
