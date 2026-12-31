@@ -13,6 +13,7 @@ import type { Dict, Seat } from './position.ts';
 import { NewAiSeat } from './seat.ts';
 import { SameDice } from './same-dice.ts';
 import type { Host } from './seat.ts';
+import { answerTo, questionsOf, waitingFor } from './one-device.ts';
 
 export interface ImagineOptions {
   readonly data: EngineData;
@@ -51,10 +52,10 @@ export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const seats = ([1, 2] as const).map((seat) => {
     const host: Host = {
       state: () => room.state,
-      waitingOn: () => room.waitingOn(),
-      questions: () => room.openDecisions().filter((d) => d.player === seat),
+      waitingOn: () => waitingFor(room),
+      questions: () => questionsOf(room, seat),
       send: (a) => { dice.about(turn(), a); return room.submit(seat, a); },
-      answer: (q, a) => { dice.about(turn(), a); return room.decide(seat, q.id, a); },
+      answer: (q, a) => { dice.about(turn(), a); return answerTo(room, seat, q, a); },
     };
     const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, inHead: true, ...o.brain?.(seat) });
     let given = o.first?.seat === seat ? o.first.step : null;
