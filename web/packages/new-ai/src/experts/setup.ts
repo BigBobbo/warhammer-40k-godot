@@ -11,22 +11,38 @@ import type { Body, World } from '../facts/world.ts';
 import type { Layout, MoveSpot } from '../placement/index.ts';
 import { other } from '../position.ts';
 import type { Dict } from '../position.ts';
+import type { MoveModel } from '../models/movement.ts';
+import { setupGuides } from './setup-guides.ts';
 import { best, groupPositions, marching, mine, step } from './shared.ts';
+import type { Doing } from './shared.ts';
 import type { Expert, Look, Option } from './types.ts';
 
 const NAME = 'setup';
 
-export const setupExpert: Expert = {
-  name: NAME,
-  suggest(look) {
-    switch (look.world.phase) {
-      case Phase.FORMATIONS: return formations(look);
-      case Phase.DEPLOYMENT: return deployment(look);
-      case Phase.SCOUT: return scouts(look);
-      default: return simple(look);
-    }
-  },
-};
+export interface SetupOptions {
+  /** The trained model: it scores every unit at every place of its list and the best few go on (.llm/new-ai-phase-models.md). Without it the hand-written layouts do. */
+  readonly model?: MoveModel;
+  /** Also lists places that are often worth a look (setup-guides.ts). They are scored like all the others. */
+  readonly guides?: boolean;
+  /** How many of the best go to the judge. */
+  readonly keep?: number;
+}
+
+export function createSetupExpert(o: SetupOptions = {}): Expert {
+  return {
+    name: o.model ? `${NAME} (${o.model.name})` : NAME,
+    suggest(look) {
+      switch (look.world.phase) {
+        case Phase.FORMATIONS: return formations(look);
+        case Phase.DEPLOYMENT: return o.model ? scored(look, o.model, o) : deployment(look);
+        case Phase.SCOUT: return scouts(look);
+        default: return simple(look);
+      }
+    },
+  };
+}
+
+export const setupExpert: Expert = createSetupExpert();
 
 /** Roll-offs and phases with nothing to weigh up. */
 function simple(look: Look): Option[] {
@@ -101,10 +117,13 @@ function clean(a: Dict): Dict {
 
 type Job = 'home' | 'front' | 'cover' | 'watch';
 
-function deployment(look: Look): Option[] {
+/** The units still to go down, the order they go in, and where each could stand. */
+interface Waiting { readonly units: Body[]; readonly zone: readonly Pt[]; readonly spots: Map<string, Pt[]>; readonly telling: Body[] }
+
+function waiting(look: Look): Waiting | null {
   const { offers, seat } = look;
   const units = offers.filter((a) => a.type === 'DEPLOY_UNIT').map((a) => look.world.bodies.get(String(a.unit_id))).filter((b): b is Body => b !== undefined);
-  if (units.length === 0) return simple(look);
+  if (units.length === 0) return null;
   const zone = look.world.table.zones[seat];
   const spots = new Map<string, Pt[]>();
   for (const b of units) spots.set(b.id, look.place.setupSpots(b, { zone }, 2));
@@ -116,6 +135,14 @@ function deployment(look: Look): Option[] {
   // the ground its bases cover: two big ones are harder to fit than one that is a little bigger
   const room = (b: Body): number => b.models.length * b.models[0].base.r ** 2;
   const telling = [...units].sort((a, b) => Number(wide(b)) - Number(wide(a)) || (wide(a) ? room(b) - room(a) : a.stats.points - b.stats.points));
+  return { units, zone, spots, telling };
+}
+
+function deployment(look: Look): Option[] {
+  const { seat } = look;
+  const wait = waiting(look);
+  if (!wait) return simple(look);
+  const { units, zone, spots, telling } = wait;
   const plans = layouts(look, telling, spots);
   // … unless the zone is getting full: then the biggest go down while there is room
   if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => b.models[0].base.r - a.models[0].base.r || size(b) - size(a)), spots));
@@ -130,6 +157,84 @@ function deployment(look: Look): Option[] {
     },
   })), ...anywhere];
 }
+
+// ── deployment with a trained model: one unit at one place, one score ───
+
+/** One unit at one place, with the unit as it would stand (roughly: the exact places come with `option`). */
+export interface DeployIdea {
+  readonly unit: Body;
+  readonly at: Body;
+  readonly guide?: string;
+  /** What today's hand-written layouts make of it: the rest of the army is filled in round it. */
+  worth(): { value: number; world: World };
+  /** Works out where the models really stand and what is sent; null when it does not fit after all. */
+  option(): Option | null;
+}
+
+/** Round a unit's middle the way it packs together: the lead model there, the others in rings round it. */
+function cluster(b: Body, at: Pt): Body {
+  const wide = 2 * Math.max(...b.models.map((m) => m.base.r)) + 0.1 * PX;
+  const spots = b.models.map((m, i) => {
+    if (i === 0) return { x: at.x, y: at.y, rot: m.base.rot };
+    let ring = 1;
+    let k = i - 1;
+    while (k >= 6 * ring) { k -= 6 * ring; ring++; }
+    const a = (k / (6 * ring)) * Math.PI * 2;
+    return { x: at.x + Math.cos(a) * ring * wide, y: at.y + Math.sin(a) * ring * wide, rot: m.base.rot };
+  });
+  return placed(b, spots);
+}
+
+/** Every unit still to go down at every place of the grid, the guides when asked for, and whatever `more` adds. */
+export function deployIdeas(look: Look, withGuides: boolean, more: (b: Body, zone: readonly Pt[]) => { at: Pt; guide: string }[] = () => []): DeployIdea[] {
+  const wait = waiting(look);
+  if (!wait) return [];
+  const { zone, spots, telling } = wait;
+  const seat = look.seat;
+  const help = withGuides ? setupGuides(look, zone) : null;
+  return telling.flatMap((b) => [...spots.get(b.id)!.map((at): { at: Pt; guide?: string } => ({ at })), ...(help ? help(b, spots.get(b.id)!) : []), ...more(b, zone)].map(({ at, guide }): DeployIdea => {
+    const rough = cluster(b, at);
+    const rest = telling.filter((x) => x !== b);
+    const worth = (): { value: number; world: World } => {
+      let top = { value: -Infinity, world: withBodies(look.world, [[b.id, rough]]) };
+      for (let k = 0; k < FILLS; k++) {
+        const plan = layout(look, [b, ...rest], spots, k, at);
+        if (!plan) continue;
+        const value = look.judge.winChance(plan.world, seat) + plan.sense - plan.left * 0.05;
+        if (value > top.value) top = { value, world: plan.world };
+      }
+      return top;
+    };
+    return { unit: b, at: rough, ...(guide ? { guide } : {}), worth, option: () => {
+      const put = look.place.setup(b, at, { zone });
+      return put && step(look, NAME, `deploy ${b.name}`, [putDown(look, b, put)], withBodies(look.world, [[b.id, placed(b, put.spots)]]));
+    } };
+  }));
+}
+/** How many ways the rest of the army is filled in round an idea. */
+const FILLS = 4;
+
+/** The model scores the whole list; the best few that are not nearly the same go to the judge, with the rest of the army filled in. */
+function scored(look: Look, model: MoveModel, o: SetupOptions): Option[] {
+  const score = model.scorer(look.world);
+  if (!score) return deployment(look);
+  const ideas = deployIdeas(look, o.guides ?? false);
+  if (ideas.length === 0) return simple(look);
+  const list = ideas.map((i) => ({ i, v: score(i.unit, i.at, 'ARRIVE', false, STANDS) })).sort((a, b) => b.v - a.v);
+  const top: DeployIdea[] = [];
+  for (const { i } of list) {
+    if (top.length >= (o.keep ?? 6) * look.wide) break;
+    if (top.every((x) => x.unit !== i.unit || dist(centre(x.at), centre(i.at)) > 3 * PX)) top.push(i);
+  }
+  const { units, zone } = waiting(look)!;
+  return [...top.map((i): Option => {
+    const { value, world } = i.worth();
+    const outcomes = [{ p: 1, world, bonus: value - look.judge.winChance(world, look.seat) }];
+    return { by: NAME, label: `deploy ${i.unit.name}`, actions: [], outcomes, finish: () => { const x = i.option(); return x && { ...x, outcomes }; } };
+  }), ...squeeze(look, units, zone)];
+}
+/** What a unit that has just been set up may still do: everything, its turn is yet to come. */
+export const STANDS: Doing = { guns: 'all', charge: true };
 
 function putDown(look: Look, b: Body, at: Layout): Dict {
   const pos = groupPositions(look, b, at);
@@ -167,7 +272,7 @@ function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, 
   return out;
 }
 
-function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number): { world: World; first: Body; at: Pt; sense: number; left: number } | null {
+function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number, given?: Pt): { world: World; first: Body; at: Pt; sense: number; left: number } | null {
   const { world, seat, random } = look;
   const { table } = world;
   const foeZone = table.zones[other(seat)];
@@ -184,12 +289,13 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     let top: Pt | null = null;
     let high = -Infinity;
     const r = size(b);
-    for (const at of spots.get(b.id) ?? []) {
+    const open: readonly Pt[] = given && !first ? [given] : spots.get(b.id) ?? [];
+    for (const at of open) {
       if (taken.some((t) => dist(t.at, at) < t.r + r)) continue;
       const s = suits(look, b, at, job, watchers, foeZone) + random() * jitter;
       if (s > high) { high = s; top = at; }
     }
-    if (!top) continue;
+    if (!top) { if (given && !first) return null; continue; }
     if (job === 'home') home = true;
     sense += high;
     taken.push({ at: top, r });
