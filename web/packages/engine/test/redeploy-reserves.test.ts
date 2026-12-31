@@ -50,3 +50,30 @@ test('REDEPLOY-RESERVES fixed (new games): they wait in strategic reserves and t
   }
   assert.notEqual(st.meta.phase, Phase.REDEPLOYMENT);
 });
+
+/** Seat 1 alone may redeploy, and seat 2 was the last to deploy. */
+function firstTurn(fixed: boolean) {
+  const st = JSON.parse(readFileSync(SAVE, 'utf8')) as State;
+  delete (st as { _serialization?: unknown })._serialization;
+  const mine = Object.values(st.units as Record<string, any>).find((u) => Number(u.owner) === 1 && Number(u.status) === 2 && !u.attached_to && !u.embarked_in);
+  mine.meta.abilities = [...(mine.meta.abilities ?? []), { name: 'Phantasm' }];
+  st.meta.phase = Phase.REDEPLOYMENT;
+  st.meta.active_player = 2;
+  const ctx = createEngineContext(data, { initialState: st, rng: { testModeSeed: 1, counter: 0 } } as never, { settings: { ...DEFAULT_SETTINGS, godotDefects: fixed ? godotDefectsWithout('REDEPLOY-TURN') : GODOT_FAITHFUL } });
+  startPhase(ctx, st as never);
+  return { ctx, st, unit: String(mine.id) };
+}
+
+test('GODOT DEFECT REDEPLOY-TURN (faithful): the turn stays with the seat that has nothing to redeploy', () => {
+  const { ctx, st } = firstTurn(false);
+  assert.equal(Number(st.meta.active_player), 2);
+  assert.deepEqual(redeploymentAvailableActions(ctx, st), []);
+});
+test('REDEPLOY-TURN fixed (new games): the seat that may redeploy has the turn, and the game goes on', () => {
+  const { ctx, st, unit } = firstTurn(true);
+  assert.equal(Number(st.meta.active_player), 1);
+  const skip = redeploymentAvailableActions(ctx, st).find((a) => a.type === 'SKIP_REDEPLOY' && a.unit_id === unit);
+  assert.ok(skip);
+  assert.equal(dispatch(ctx, st as never, { ...skip, player: 1 } as never).success, true);
+  assert.notEqual(st.meta.phase, Phase.REDEPLOYMENT);
+});

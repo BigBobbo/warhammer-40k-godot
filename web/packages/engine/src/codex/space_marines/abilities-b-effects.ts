@@ -9,6 +9,8 @@ import { add, divS, mulS, normalized, sub, vec, ZERO } from '../../compat/f32.ts
 import type { V } from '../../compat/f32.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
+import { modelOverlapsAnyWall, modelsOverlapPx } from '../../phases/setup/placement.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import type { HookEnv } from '../hooks.ts';
 import { gint, isAlive, unit } from '../common.ts';
 import type { Dict } from '../common.ts';
@@ -122,13 +124,17 @@ export function autoFallBackDiffs(env: HookEnv, unitId: string, maxIn: number): 
           if (checkUnitsInEngagementRange(board.units[gid], eu, board)) ok = false;
         }
         // no overlap with any other model
+        // GODOT DEFECT RULE-MOVE-END (copied): the distance between two models is never below zero, so this never says no, and nobody asks
+        // about walls. Fixed: a move may not end on a model (03.01) or in a wall (13.06.01).
+        const fixed = !godotDefect(env.ctx, 'RULE-MOVE-END');
+        if (fixed) for (const m of board.units[gid].models ?? []) if ((m.alive ?? true) && m.position && modelOverlapsAnyWall(env.ctx, s as never, m, m.position, Number(m.rotation ?? 0), [])) ok = false;
         if (ok) {
           for (const m of board.units[gid].models ?? []) {
             if (!(m.alive ?? true) || m.position === null || m.position === undefined) continue;
             for (const oid of Object.keys(board.units)) {
               if (ids.includes(oid)) continue;
               for (const om of board.units[oid].models ?? []) {
-                if ((om.alive ?? true) && om.position !== null && om.position !== undefined && modelDistancePxState(m, om) / PX_PER_INCH < 0.0) ok = false;
+                if ((om.alive ?? true) && om.position !== null && om.position !== undefined && (fixed ? modelsOverlapPx(m, om) : modelDistancePxState(m, om) / PX_PER_INCH < 0.0)) ok = false;
               }
             }
           }

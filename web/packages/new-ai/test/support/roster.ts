@@ -116,7 +116,7 @@ function make(faction: Faction, seed: number, o: RosterOptions): Roster {
       const choices = (B.enhancementChoices(i) as Dict[]).filter((c) => c.eligible && c.takenBy === null && B.totalPoints() + c.cost <= limit);
       if (choices.length > 0) B.setEnhancement(i, pick(choices).id);
     }
-    const chiefs = (roster().units as Dict[]).map((u, i) => ({ u, i })).filter(({ u }) => leaders.some((l) => l.id === u.ref.id && !((l.keywords ?? []) as string[]).some((k) => /anathema psykana/i.test(k)))); // who may not be the Warlord
+    const chiefs = (roster().units as Dict[]).map((u, i) => ({ u, i })).filter(({ u }) => leaders.some((l) => l.id === u.ref.id));
     if (chiefs.length === 0) continue;
     B.setWarlord(pick(chiefs).i);
     const dispositions = B.allowedDispositionIds() as string[];
@@ -125,6 +125,12 @@ function make(faction: Faction, seed: number, o: RosterOptions): Roster {
     if (said.units.some((u) => u.violations.length > 0) || said.army.some((x) => x.severity === 'error')) continue;
     const made = B.toGameJson() as { army: Dict | null };
     if (!made.army) continue;
+    // some CHARACTERS "cannot be your WARLORD": Anathema Psykana (Custodes), Murderfang (Space Wolves). A list needs one who can
+    const barred = (u: Dict): boolean => /ANATHEMA PSYKANA/i.test(String(u.meta.keywords)) || /cannot be your warlord|untamed destruction/i.test(JSON.stringify(u.meta.abilities ?? []));
+    const heads = (Object.values(made.army.units) as Dict[]).filter((u) => (u.meta.keywords as string[]).includes('CHARACTER'));
+    const free = heads.filter((u) => !barred(u));
+    if (free.length === 0) continue;
+    if (heads.some((u) => u.meta.is_warlord && barred(u))) { for (const u of heads) u.meta.is_warlord = false; pick(free).meta.is_warlord = true; }
     return {
       name: `${faction}-${seed}`, text: JSON.stringify(made.army), faction, points: B.totalPoints() as number,
       units: (roster().units as Dict[]).map((u) => `${String(u.ref.raw_name)}${u.model_count > 1 ? ` x${String(u.model_count)}` : ''}`),

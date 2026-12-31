@@ -1383,6 +1383,9 @@ function cus11eBeginSelflessService(r: Run, player: number, followup: Dict): boo
   }
   r.l._cus11e_selfless_pending = true;
   r.tx.emit({ type: 'phase_signal', name: 'charge_path_tools_enabled', data: { unit_id: unitId, rolled_distance: total } });
+  // The move is this player's to make, often in the opponent's turn: the room waits on the seat of an open decision, and on
+  // the active player when there is none (who can do nothing here, so the game stood still).
+  if (!r.ctx.seats.isAi(player)) r.tx.emit({ type: 'decision_required', kind: 'heroic_intervention', player, data: { eligible_units: [], charging_unit_id: '', move_only: true } });
   return true;
 }
 

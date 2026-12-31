@@ -84,6 +84,14 @@ export function halfSpan(b: Base): Pt {
   return b.geo.base_type === 'rectangular' ? { x: l * c + w * s, y: l * s + w * c } : { x: Math.hypot(l * c, w * s), y: Math.hypot(l * s, w * c) };
 }
 
+/** 03.03: more than 9" (less a hair) apart, measured from the oval itself even at that distance. */
+export function beyondNine(a: Base, b: Base, hair: number): boolean {
+  const d = gap(a, b);
+  if (d > 9 * PX - hair) return true;
+  if ((a.round && b.round) || d <= 6 * PX) return false;
+  return modelDistancePxState(dictOf(a), dictOf(b)) > 9 * PX - hair;
+}
+
 /** Edge-to-edge distance in px (0 when the bases touch or overlap). */
 export function gap(a: Base, b: Base): number {
   const c = Math.hypot(a.x - b.x, a.y - b.y);

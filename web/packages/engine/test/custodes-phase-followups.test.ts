@@ -81,6 +81,9 @@ test('Custodes phase follow-ups match Godot (NO ESCAPE, RAPID REACTIONS, SELFLES
       const pend = cloneValue(local.heroic_intervention_pending_charge ?? {});
       delete pend.declared_at;
       same({ unit_id: local.heroic_intervention_unit_id, player: local.heroic_intervention_player, pending: pend, selfless_pending: local._cus11e_selfless_pending }, c.hi, `${label}: pending charge`);
+      // the room waits on the seat of an open decision: a human's charge move has to be one, in whoever's turn it is
+      const asked = (tx.events as unknown as Obj[]).filter((e) => e.type === 'decision_required' && e.kind === 'heroic_intervention');
+      assert.deepEqual(asked.map((e) => e.player), c.paused ? [2] : [], `${label}: the move is asked of its player`);
     }
     tally[c.kind] += 1;
     if (c.kind === 'no_escape' && c.sync_diffs.length > 0) tally.moved += 1;

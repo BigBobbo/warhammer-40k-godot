@@ -8,6 +8,7 @@
 // computes them on a working copy and returns every change in `diffs`
 // (the caller applies them), with the re-offer check made on that copy.
 
+import { heal } from '../heal.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import type { Change } from '../../core/diff.ts';
@@ -873,7 +874,7 @@ function applyAbility(env: HookEnv, slug: string, player: number, uid: string, h
     }
     case 'helix_gauntlet': {
       const d3 = rollDice(env, 1, 3)[0];
-      const h = healDiffs(state, uid, d3);
+      const h = heal(env, state, uid, d3, () => healDiffs(state, uid, d3));
       const diffs2 = h.diffs;
       diffs2.push(phaseUseDiff(state, holder, slug));
       return { diffs: diffs2, battleUse, log: `Helix Gauntlet: ${name} heals D3 = ${d3} wound(s) (${h.healed} restored, ${h.revived} model(s) returned)` };
@@ -923,7 +924,7 @@ function applyAbility(env: HookEnv, slug: string, player: number, uid: string, h
     case 'master_of_the_forge':
     case 'blessings_of_the_omnissiah': {
       const amount = slug === 'master_of_the_forge' ? 3 : rollDice(env, 1, 3)[0];
-      const h2 = healDiffs(state, secondary, amount);
+      const h2 = heal(env, state, secondary, amount, () => healDiffs(state, secondary, amount));
       const diffs10 = h2.diffs;
       diffs10.push(phaseUseDiff(state, holder, slug));
       diffs10.push(...setFlagDiffs([secondary], F_BLESS_PHASE, pk));

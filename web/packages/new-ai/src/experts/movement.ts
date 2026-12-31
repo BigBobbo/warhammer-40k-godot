@@ -7,8 +7,7 @@ import type { Pt } from '../facts/geometry.ts';
 import { bodyGap, engaged, ENGAGED } from '../facts/threat.ts';
 import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
-import { readerFor } from '../models/movement.ts';
-import type { MoveKind, MoveModel, MoveReader, MoveScorer } from '../models/movement.ts';
+import type { MoveKind, MoveModel, MoveScorer } from '../models/movement.ts';
 import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
 import { guides } from './guides.ts';
@@ -39,22 +38,11 @@ export interface Idea { readonly kind: MoveKind; readonly at: Body; readonly fly
 interface How {
   readonly keep: number;
   readonly guides: boolean;
-  readonly score: ((b: Body, at: Body, kind: MoveKind, flying: boolean, can: Doing) => number) | null;
-}
-
-function scorerOf(look: Look, model: MoveModel): How['score'] {
-  const score: MoveScorer | null = model.position(look.world);
-  if (score === null) return null;
-  const readers = new Map<string, MoveReader>();
-  return (b, at, kind, flying, can) => {
-    let q = readers.get(b.id);
-    if (!q) readers.set(b.id, (q = readerFor(look.world, b)!));
-    return score(q.read(at, kind, flying, can));
-  };
+  readonly score: MoveScorer | null;
 }
 
 export function createMovementExpert(o: MovementOptions = {}): Expert {
-  const how = (look: Look): How => ({ keep: (o.keep ?? KEEP) * look.wide, guides: o.guides ?? false, score: o.model ? scorerOf(look, o.model) : null });
+  const how = (look: Look): How => ({ keep: (o.keep ?? KEEP) * look.wide, guides: o.guides ?? false, score: o.model ? o.model.scorer(look.world) : null });
   return {
   name: o.model ? `${NAME} (${o.model.name})` : NAME,
   suggest(look) {
@@ -204,12 +192,14 @@ export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: 
         const acts: Dict[] = first ? [o.flying ? { ...first, payload: { ...first.payload, take_to_skies: true } } : first] : [];
         const order = marching(b, at.spots);
         if (!order) return null;
+        const still = (i: number): boolean => dist(b.models[i].base, at.spots[i]) < 1 && Math.abs(at.spots[i].rot - b.models[i].base.rot) < 1e-6;
+        const alone = b.models.every((m, i) => m.unit !== b.id || still(i));
         for (const i of order) {
           const m = b.models[i];
           const p = at.spots[i];
-          const stays = dist(m.base, p) < 1 && Math.abs(p.rot - m.base.rot) < 1e-6;
-          // the engine moves a leader along with its unit unless it is told where to stand
-          if (stays && m.unit !== b.id) acts.push(...stage(look, b, m.unit, m.id, [m.base], m.base.rot));
+          const stays = still(i);
+          // the engine moves a leader along with its unit, or a unit along with its leader, unless it is told where to stand
+          if (stays && (m.unit !== b.id || alone)) acts.push(...stage(look, b, m.unit, m.id, [m.base], m.base.rot));
           else if (!stays) acts.push(...stage(look, b, m.unit, m.id, at.paths[i].slice(1), p.rot));
         }
         return make(placed(b, at.spots, flags), [...acts, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: b.id, player: look.seat }]);

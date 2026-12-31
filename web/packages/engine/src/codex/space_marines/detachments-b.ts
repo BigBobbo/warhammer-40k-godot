@@ -17,6 +17,7 @@
 //   - Common.roll_dice (Narthecis Gauntlet D3) uses RulesEngine.make_rng() =
 //     ctx.stratagemRules.make_rng() (the shared test-seed counter).
 
+import { heal } from '../heal.ts';
 import { gameLog } from '../../core/game-log.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
@@ -599,7 +600,7 @@ function useNarthecis(env: HookEnv, player: number, bearerId: string): Dict {
   const r = stratagemRules(env.ctx).make_rng();
   const d3 = rollDiceCodex({ rollD6: (n: number) => r.roll_d6(n) } as unknown as DiceRng, 1, 3)[0];
   const amount = d3 + 1;
-  const h = healDiffs(state, bearerId, amount);
+  const h = heal(env, state, bearerId, amount, () => healDiffs(state, bearerId, amount));
   const diffs: Change[] = [...h.diffs, { op: 'set', path: `units.${bearerId}.flags.${F_NARTHECIS_TURN}`, value: turnStamp(state) } as Change];
   const line = `NARTHECIS GAUNTLET — ${groupLabel(state, bearerId)} heals D3+1 = ${d3}+1 = ${amount} wound(s) (${h.healed} wound(s) restored, ${h.revived} model(s) returned)`;
   log(env, line);

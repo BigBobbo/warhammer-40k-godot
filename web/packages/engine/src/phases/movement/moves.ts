@@ -1010,13 +1010,33 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
     const first = md.model_moves[0] as Dict;
     if (first.from !== null && first.from !== undefined && first.dest !== null && first.dest !== undefined) {
       const delta = sub(toV(first.dest), toV(first.from));
-      for (const b of bgModels) {
+      // GODOT DEFECT ATTACHED-RIDE: Godot does not look at all where the models of the unit land
+      const ride = !godotDefect(m.ctx, 'ATTACHED-RIDE');
+      const occ = ride ? buildFinalOccupancy(m.state, changes) : new Map<string, Dict>();
+      // the ones in front go first, so that nobody is in the way of its own unit
+      const ahead = (x: Dict): number => (alive(x) && x.position ? toV(x.position).x * delta.x + toV(x.position).y * delta.y : -Infinity);
+      for (const b of ride ? [...bgModels].sort((x, y) => ahead(y) - ahead(x)) : bgModels) {
         if (!alive(b)) continue;
         const bmid = gdStr(b.id ?? '');
         if (Object.prototype.hasOwnProperty.call(explicitly, `${unitId}:${bmid}`)) continue;
         if (b.position === null || b.position === undefined) continue;
         const p = toV(b.position);
-        const np = vec(p.x + delta.x, p.y + delta.y);
+        let np = vec(p.x + delta.x, p.y + delta.y);
+        if (ride) {
+          const key = `${unitId}:${bmid}`;
+          const rest = [...occ].filter(([k]) => k !== key);
+          const mine = new Set([unitId, ...attachedForLookup.map(gdStr)]);
+          const ownerOf = (k: string): string => k.slice(0, k.lastIndexOf(':'));
+          np = rideAlong(m.ctx, m.state, {
+            model: b, ideal: np, keywords: keywordsOf(confirmUnit).map(gdStr),
+            mates: rest.filter(([k]) => mine.has(ownerOf(k)) && Object.prototype.hasOwnProperty.call(explicitly, k)).map(([, v]) => v),
+            others: rest.map(([, v]) => v),
+            avoid: rest.filter(([k]) => getUnit(m.state, ownerOf(k)).owner !== confirmUnit.owner).map(([, v]) => v),
+            inches: capFor(m, unitId, md, unitId),
+          });
+          explicitly[key] = true;
+          occ.set(key, { ...cloneStructured(b), position: posDict(np) });
+        }
         const bi = getModelIndex(m.state, unitId, bmid);
         if (bi >= 0) changes.push({ op: 'set', path: `units.${unitId}.models.${bi}.position`, value: owned(posDict(np)) });
       }

@@ -167,6 +167,9 @@ Each pair is one board and one seed, played twice with the armies swapped, so ne
 | D39 | The champion's judge is half learned, half hand-written | Together they play better than either alone. Likely the hand-written one fills in what the learned one has not seen enough of |
 | D41 | Enemy replies stay off in the game, and the match was stopped early | No proven gain for three times the wait. Settling it takes several hundred games, about three hours on ten machines |
 | D42 | A leader left behind is freed for new games only | Same rule as the other fixes: saved games keep what they were created with |
+| D43 | A player's own infantry can still be set down inside a wall with an ordinary move; the engine does not refuse it. Only moves the game makes itself, and the AI's, were fixed | 13.06 forbids it, but refusing it changes how players drag models. Your call |
+| D44 | The engine measures oval bases up to 0.14" too far apart. The new AI keeps that much spare; the engine is unchanged | A change would touch every game and recording with ovals |
+| D45 | The new AI's test games now include random lists of Custodes, Orks, Space Marines and Space Wolves (`test/lists-*.test.ts`) | Asked for: any army, any list |
 | D38 | The AI never uses a combat disembark (6", hazard rolls, battle-shock) | Only allowed when 3" is impossible (18.04), rarely worth it, and hard to prove impossible |
 | D33 | Practice games and matches run in helper sessions. Each hands in its results on a branch of its own (`claude/new-ai-games-1` to `-5`), about 4 KB a game. These can be deleted when training is done | You asked for parallel sessions. The work branch stays free of game data |
 

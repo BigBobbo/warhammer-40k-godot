@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.247.2",
+      "date": "2026-12-31",
+      "summary": "Web game: rule fixes for games with any army list",
+      "changes": [
+        "The new AI now plays complete, legal games with any Custodes, Ork or Space Marine list, not only the two default ones",
+        "Attached characters use their own Move, and a unit dragged along by its character no longer ends in a wall or on another model",
+        "Models that come back to a unit are set up clear of enemies, walls and other models",
+        "Moves made by a rule (reactive moves, falling back by an ability) can no longer end in a wall or on top of a model",
+        "Units leaving a transport are no longer set up inside walls",
+        "A unit put into reserve before the battle no longer stops the game at the redeployment step",
+        "Selfless Service asks the player whether to charge, instead of deciding for them"
+      ]
+    },
+    {
       "version": "1.247.1",
       "date": "2026-12-30",
       "summary": "Web game: light terrain hides infantry, as the rules say",
