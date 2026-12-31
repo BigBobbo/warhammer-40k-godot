@@ -3,7 +3,7 @@
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
 // would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
-//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--stop=<file>]
 // `--judge`: as in scripts/match.ts; it plays the game and says what the end of a play-out is worth. `--exam`: units and an army nobody
 // practises with; `--default`: the two default lists. `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -183,7 +183,8 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   };
 
   const seats = ([1, 2] as const).map((seat: Seat) => {
-    const plain = movementExpert;
+    // the game between the lessons: one unit's moves at a time instead of everyone's before every move, several times faster
+    const plain = process.argv.includes('--quick') ? quickMovement() : movementExpert;
     const h = roomHost(room, seat);
     const teacher: ExpertTeam['movement'] = { ...plain, suggest: (look) => { if (random() < share) consider(look, seat); return plain.suggest(look); } };
     return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
