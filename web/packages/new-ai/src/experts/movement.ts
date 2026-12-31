@@ -50,7 +50,7 @@ export function createMovementExpert(o: MovementOptions = {}): Expert {
     const prices = new Prices(look);
     const foes = enemies(look);
     const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => {
-      const b = look.world.bodies.get(id);
+      const b = bodyWith(look, id);
       // a move in the other player's turn (is_reactive_move): the unit may well have moved in its own turn
       return !m.completed && b !== undefined && b.owner === look.seat && (Boolean(m.is_reactive_move) || !flag(b, 'moved'));
     });
@@ -62,7 +62,7 @@ export function createMovementExpert(o: MovementOptions = {}): Expert {
       return [step(look, NAME, 'stays aboard', [{ type: 'SKIP_ASSAULT_DISEMBARK', actor_unit_id: id, player: look.seat, payload: { unit_id: id } }], look.world, 0),
         ...(b ? disembark(look, prices, foes, b, h, true) : [])].map((o) => ({ ...o, unit: id }));
     }
-    if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h);
+    if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h).map((o) => sentAs(o, bodyWith(look, started[0])!.id, started[0]));
     const out: Option[] = [];
     const seen = new Set<string>();
     for (const a of look.offers) {
@@ -165,14 +165,15 @@ export function worth(look: Look, prices: Prices, foes: readonly Body[], b: Body
   return look.judge.winChance(with1(look, b, moved), look.seat) + followUp(look, prices, moved, can, foes);
 }
 
-function flight(b: Body): MoveOptions[] {
-  // 21.03: FLY units may take to the skies: 2" less, over everything
-  return has(b, 'FLY') ? [{}, { flying: true }] : [{}];
+function flight(look: Look, b: Body): MoveOptions[] {
+  // 21.03: FLY units may take to the skies: 2" less, over everything, unless something keeps them on the ground (Madcap Artillery)
+  const { ctx, state } = look.rules;
+  return has(b, 'FLY') && !ctx.codex.any('cannot_take_to_skies', { ctx, state }, b.id) ? [{}, { flying: true }] : [{}];
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
 /** Every place on the list for one kind of move: the whole grid, and the guides when asked for. */
-export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
+export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(look, b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
   const flags = kind === 'ADVANCE' ? { advanced: true, moved: true } : kind === 'FALL_BACK' ? { fell_back: true, moved: true } : { moved: true };
@@ -209,7 +210,7 @@ export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: 
   return out;
 }
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(b), keep = how.keep): Option[] {
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(look, b), keep = how.keep): Option[] {
   const out: Option[] = [];
   const can = doing(look, b, 'STAY');
   const stay = how.score ? how.score(b, b, 'STAY', false, can) : look.judge.winChance(look.world, look.seat) + followUp(look, prices, b, can, foes);
@@ -264,14 +265,24 @@ function advance(look: Look, prices: Prices, foes: readonly Body[], b: Body, how
   return [{ by: NAME, label: `advance ${b.name}`, actions: [begin(look, 'BEGIN_ADVANCE', b.id)], outcomes }];
 }
 
+/** The unit this one is part of: a leader whose unit has just died still belongs to it for a moment. */
+const bodyWith = (look: Look, id: string): Body | undefined => look.world.bodies.get(id) ?? [...look.world.bodies.values()].find((b) => b.parts.includes(id));
+
+/** The same option with the actions in the name the game gave to the move. */
+function sentAs(o: Option, from: string, to: string): Option {
+  if (from === to) return o;
+  const finish = o.finish;
+  return { ...o, actions: o.actions.map((a) => (a.actor_unit_id === from ? { ...a, actor_unit_id: to } : a)), ...(finish ? { finish: () => { const f = finish(); return f && sentAs(f, from, to); } } : {}) };
+}
+
 /** A move already announced (an advance after its roll, or one a stratagem window interrupted). */
 function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: string, m: Dict, how: How): Option[] {
-  const b = look.world.bodies.get(id);
+  const b = bodyWith(look, id);
   if (!b) return [];
   const kind = String(m.mode) as Kind;
   // the game keeps the distance of the unit's own models; a slower leader goes less far (03.01.01)
   const units = look.rules.state.units as Dict;
-  const slower = m.is_reactive_move ? 0 : Math.max(0, ...b.parts.slice(1).map((p) => -ownMoveDifference({ ctx: look.rules.ctx, state: look.rules.state } as never, units[id], units[p])));
+  const slower = m.is_reactive_move ? 0 : Math.max(0, ...b.parts.slice(1).filter((p) => p !== id).map((p) => -ownMoveDifference({ ctx: look.rules.ctx, state: look.rules.state } as never, units[id], units[p])));
   const cap = Math.max(0, Number(m.move_cap_inches ?? 0) - slower);
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;

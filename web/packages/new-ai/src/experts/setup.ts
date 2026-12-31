@@ -113,12 +113,14 @@ function deployment(look: Look): Option[] {
   const least = Math.min(...units.map((b) => spots.get(b.id)!.length));
   const tight = units.reduce((n, b) => n + size(b) ** 2, 0) * Math.PI > 0.3 * area(zone) || least < 40;
   const wide = (b: Body): boolean => tight && (b.models[0].base.r > 1.4 * PX || spots.get(b.id)!.length < 40);
-  const telling = [...units].sort((a, b) => Number(wide(b)) - Number(wide(a)) || (wide(a) ? b.models[0].base.r - a.models[0].base.r : a.stats.points - b.stats.points));
+  // the ground its bases cover: two big ones are harder to fit than one that is a little bigger
+  const room = (b: Body): number => b.models.length * b.models[0].base.r ** 2;
+  const telling = [...units].sort((a, b) => Number(wide(b)) - Number(wide(a)) || (wide(a) ? room(b) - room(a) : a.stats.points - b.stats.points));
   const plans = layouts(look, telling, spots);
   // … unless the zone is getting full: then the biggest go down while there is room
   if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => b.models[0].base.r - a.models[0].base.r || size(b) - size(a)), spots));
   plans.sort((a, b) => b.value - a.value);
-  const room = squeeze(look, units, zone);
+  const anywhere = squeeze(look, units, zone);
   return [...plans.slice(0, 6 * look.wide).map((p): Option => ({
     by: NAME, label: `deploy ${p.first.name}`, actions: [], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }],
     finish: () => {
@@ -126,7 +128,7 @@ function deployment(look: Look): Option[] {
       if (!at) return null;
       return { by: NAME, label: `deploy ${p.first.name}`, actions: [putDown(look, p.first, at)], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }] };
     },
-  })), ...room];
+  })), ...anywhere];
 }
 
 function putDown(look: Look, b: Body, at: Layout): Dict {
