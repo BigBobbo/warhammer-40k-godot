@@ -1,6 +1,7 @@
 // The general movement model (.llm/new-ai-general-inputs.md): one network for any army and list. It is shown the position (the
 // cards of every unit, objective and terrain area) and one possible move: all the cards of the moving unit as it stands now and as
 // it would stand, and a card of the move itself. The answer is one number: how promising that move is in this position.
+// Newer weights are also shown the trained general judge's win estimate for the move (approved by the user on 2026-12-31).
 import { PX } from '../facts/geometry.ts';
 import { centre, onTable, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
@@ -9,6 +10,7 @@ import type { Dealer, SideCards, Ties, UnitCard } from '../cards/build.ts';
 import { add, createEncoder, readRaw, relu, scaledReader, through } from '../cards/net.ts';
 import type { CardNets, CardScales, PackedLayer } from '../cards/net.ts';
 import { other } from '../position.ts';
+import type { Judge } from '../judge/index.ts';
 import type { After, MoveKind, MoveModel } from './movement.ts';
 
 const KINDS: readonly MoveKind[] = ['STAY', 'NORMAL', 'ADVANCE', 'FALL_BACK', 'ARRIVE', 'DISEMBARK'];
@@ -81,16 +83,24 @@ export class GeneralReader {
   }
 }
 
+/** The judge's win estimate for a move: how much better or worse than the position as it stands. */
+export const estimate = (judge: Judge, w: World, now: number, b: Body, at: Body): number => (at === b ? 0 : judge.winChance(withBodies(w, [[b.id, at]]), b.owner) - now);
+
 export interface GeneralMoveWeights extends CardScales {
   readonly kind: 'general movement';
   /** Decisions it learned from. */
   readonly decisions: number;
   readonly moveNames: readonly string[];
   readonly moveScale: readonly [string, string, string];
-  readonly members: readonly (CardNets & { readonly position: readonly PackedLayer[]; readonly head: readonly PackedLayer[] })[];
+  /** The general judge whose estimate comes after the numbers of the move: its file in weights/ and its name. */
+  readonly judge?: { readonly file: string; readonly name: string };
+  readonly members: readonly (CardNets & { readonly position: readonly PackedLayer[]; readonly head: readonly PackedLayer[];
+    /** What the judge's estimate is worth to the answer, past the network. */ readonly trust?: number })[];
 }
 
-export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
+/** `judge`: the general judge the weights name, if they name one. */
+export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | null = null): MoveModel {
+  if (k.judge && judge?.name !== k.judge.name) throw new Error(`the network was trained with another judge: ${k.judge.name}, not ${judge?.name ?? 'none'}`);
   const nets = k.members.map((m) => {
     const cards = createEncoder(k, m);
     // the whole table in one net, once per position; the unit before and after, what changes about it, and the move in another
@@ -105,6 +115,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
     scorer(w) {
       const now = dealer(w);
       const sides = new Map<number, readonly SideCards[]>();
+      const odds = new Map<number, number>();
       const readers = new Map<string, { reader: GeneralReader; starts: Float32Array[]; before: Float32Array[] }>();
       return (b, at, kind, flying, can) => {
         let r = readers.get(b.id);
@@ -130,6 +141,14 @@ export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
         }
         const c = r.reader.read(at, kind, flying, can);
         if (!known) { if (MOVE_NAMES.join() !== k.moveNames.join()) throw new Error('the network was trained on other cards of moves'); known = true; }
+        let say = 0;
+        let x = c.move;
+        if (k.judge) {
+          let q = odds.get(b.owner);
+          if (q === undefined) odds.set(b.owner, (q = judge!.winChance(w, b.owner)));
+          say = estimate(judge!, w, q, b, at);
+          x = Float32Array.from([...c.move, say]);
+        }
         let total = 0;
         nets.forEach((n, i) => {
           const [h, ...rest] = n.head.layers;
@@ -137,8 +156,8 @@ export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
           const after = n.cards.unit(c.unit);
           const from = n.head.from - 2 * n.cards.units;
           after.forEach((x, q) => { if (x !== 0) add(first, h, from + q, x); const d = x - r.before[i][q]; if (d !== 0) add(first, h, from + n.cards.units + q, d); });
-          readRaw(first, n.head, c.move);
-          total += through(rest, relu(first), false)[0];
+          readRaw(first, n.head, x);
+          total += through(rest, relu(first), false)[0] + (k.members[i].trust ?? 0) * say;
         });
         return total / nets.length;
       };

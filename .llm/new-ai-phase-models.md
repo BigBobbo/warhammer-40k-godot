@@ -51,6 +51,11 @@ A phase is "done" only when all four pass. Otherwise its status is "not built" o
 4. **"What's missing" check, before each phase's model is trained:** play out many random legal moves and count how often one beats the best
    listed move. If that happens often, the list is fixed first.
 
+## Addition approved by the user on 2026-12-31
+
+5. **The movement model may see the trained judge's win estimate for each move** (the user's words: "Yes, add the trained judge's win estimate as an input").
+   Only the trained general judge's; nothing of the hand-written one. Still one model for movement, one move in, one score out, and the same four checks.
+
 ## If something does not work
 
 - Report it as failed, with the numbers. **Do not replace it with another method**, even one that wins more games. Offer that as an option and wait.

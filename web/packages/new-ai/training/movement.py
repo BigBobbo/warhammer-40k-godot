@@ -6,7 +6,8 @@ It is shown a position (every card of it) and one move (all the cards of the uni
 of the move) and answers with one number. It learns the differences between the moves of one decision: which of them did better
 when they were played out. `--start`: the nets that read cards begin as the general judge's, which has seen many more positions.
 `--exam`: games of their own, only for the final measurement, each move played out more often. One in ten of the other games
-is only used to know when to stop. `--check`: only the "what's missing" check, how often a random legal move beats the best listed one.
+is only used to know when to stop. `--judge`: it is also shown the trained general judge's win estimate for the move (approved by the user
+on 2026-12-31). `--check`: only the "what's missing" check, how often a random legal move beats the best listed one.
 """
 import argparse, base64, json, os, time
 import numpy as np
@@ -16,7 +17,7 @@ from cards import Cards, Deck, KINDS, Average, layers, pack, packed_scales
 
 ap = argparse.ArgumentParser()
 ap.add_argument('files', nargs='+'); ap.add_argument('--exam', nargs='*', default=[]); ap.add_argument('--start'); ap.add_argument('--out'); ap.add_argument('--answers'); ap.add_argument('--check', action='store_true')
-ap.add_argument('--fold', type=int, default=2, help='which tenth of the games says when to stop'); ap.add_argument('--hold', type=int, default=-1, help='also keep this tenth of the games apart for the exam: ten runs together examine every game, each by nets that never saw it'); ap.add_argument('--use', help='no training: examine these weights'); ap.add_argument('--pool', help='add what every exam decision came to to this file, to put such runs together'); ap.add_argument('--wide', type=float, default=1.0, help='the size of the nets that read the cards (with --start: as the judge)'); ap.add_argument('--members', type=int, default=1); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--lr', type=float, default=1e-3); ap.add_argument('--slower', type=float, default=0.2, help='how fast the nets of --start go on learning')
+ap.add_argument('--fold', type=int, default=2, help='which tenth of the games says when to stop'); ap.add_argument('--hold', type=int, default=-1, help='also keep this tenth of the games apart for the exam: ten runs together examine every game, each by nets that never saw it'); ap.add_argument('--judge', nargs='?', const='general-judge-2.json', help='show it the estimate of this judge, which the files were dealt with'); ap.add_argument('--trust', type=float, default=0.5, help='what the estimate is worth to the answer before any lesson'); ap.add_argument('--use', help='no training: examine these weights'); ap.add_argument('--pool', help='add what every exam decision came to to this file, to put such runs together'); ap.add_argument('--wide', type=float, default=1.0, help='the size of the nets that read the cards (with --start: as the judge)'); ap.add_argument('--members', type=int, default=1); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--lr', type=float, default=1e-3); ap.add_argument('--slower', type=float, default=0.2, help='how fast the nets of --start go on learning')
 ap.add_argument('--decay', type=float, default=0.05); ap.add_argument('--drop', type=float, default=0.2); ap.add_argument('--own', type=float, default=0.3, help='how much the value at the end of the own turn counts beside the value after the enemy\'s')
 ap.add_argument('--batch', type=int, default=64); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--patience', type=int, default=5)
 a = ap.parse_args()
@@ -67,6 +68,13 @@ if a.start:
 else: scale, keep = deck.scales(KINDS, a.without)
 move_scale, move_keep = deck.scales(['move'], a.without)
 if a.use: move_scale = {'move': tuple(un(x) for x in begin['moveScale'][:2])}; move_keep = {'move': un(begin['moveScale'][2])}
+if a.use and 'judge' in begin: a.judge = begin['judge']['file']
+if a.judge:
+    # the estimate of the move as listed and as it really ends, less that of the position as it stands: one more number after those of the move
+    said = deck.values[:, 4:6].astype(np.float32); sd = max(float(said[~np.repeat(te, n_dec)].std()), 1e-4)
+    m, s, k = move_scale['move'][0], move_scale['move'][1], move_keep['move']
+    if not a.use: move_scale = {'move': (np.r_[m, np.float32(0)], np.r_[s, np.float32(sd)])}; move_keep = {'move': np.r_[k, np.float32(1)]}
+    deck.move = np.c_[deck.move.astype(np.float32), said.reshape(-1)[:len(deck.move)]]
 MS = [torch.tensor(x) for x in (*move_scale['move'], move_keep['move'])]
 
 
@@ -80,6 +88,7 @@ class Movement(Cards):
                     for l, x in zip([l for l in getattr(self, k) if isinstance(l, nn.Linear)], b[k]): l.weight.copy_(torch.tensor(un(x['w'])).reshape(x['n'], -1)); l.bias.copy_(torch.tensor(un(x['b'])))
         self.position = nn.Sequential(nn.Dropout(a.drop), nn.Linear(4 * self.n + self.places + len(keep['battle']), 64), nn.ReLU(), nn.Linear(64, s), nn.ReLU())
         self.head = nn.Sequential(nn.Dropout(a.drop), nn.Linear(s + 3 * self.n + len(move_keep['move']), 64), nn.ReLU(), nn.Dropout(a.drop), nn.Linear(64, 2))
+        self.trust = nn.Parameter(torch.tensor(b['trust'] / 10 if a.use and a.judge else a.trust if a.judge else 0.), requires_grad=bool(a.judge))
 
         if a.use:
             with torch.no_grad():
@@ -92,7 +101,9 @@ class Movement(Cards):
         r = np.concatenate([np.arange(start[d], start[d + 1]) for d in ds]); g = np.repeat(np.arange(len(ds)), n_dec[ds]); T = torch.from_numpy
         row = np.searchsorted(b['row'], deck.decisionOf[ds, 2]); before = u[T(row)][T(g)]; after = self.units(deck.thoughts(deck.moveOf[r, 1 + which]))
         move = ((torch.from_numpy(deck.move[r * 2 + which].astype(np.float32)) - MS[0]) / MS[1]).clamp(-5, 5) * MS[2]
-        return self.head(torch.cat([p[T(at * 2 + deck.decisionOf[ds, 1] - 1)][T(g)], before, after, after - before, move], 1)), T(g), r
+        out = self.head(torch.cat([p[T(at * 2 + deck.decisionOf[ds, 1] - 1)][T(g)], before, after, after - before, move], 1))
+        # ten times: the answers are tenths of a win. The network only has to learn where the judge is wrong
+        return (out + 10 * self.trust * torch.from_numpy(said[r, which])[:, None] if a.judge else out), T(g), r
 
 
 def centred(v, g, n): s = torch.zeros(n, v.shape[1]).index_add_(0, g, v); c = torch.zeros(n).index_add_(0, g, torch.ones(len(v))); return v - (s / c.clamp(min=1)[:, None])[g]
@@ -136,16 +147,17 @@ def nothing(ds): r = rows_of(ds); g = torch.from_numpy(np.repeat(np.arange(len(d
 def measure(score, ds, name):
     """on games it never saw: does it pick what the harder thinking picked, and how good is what it picks?"""
     if len(ds) == 0: return
-    res = {k: ([], []) for k in ('model', 'both: best three of the model, then the judge', 'today', 'first impression', 'any move')}
+    res = {k: ([], []) for k in ('model', 'both: best three of the model, then the judge', 'today', 'first impression', 'the trained judge alone', 'any move')}
     for d in ds:
         i = np.arange(start[d], start[d + 1]); y = Y[i]; best = y.max()
         three = np.where(np.isin(i, i[np.argsort(-score[i])[:3]]), now[i], -1e9); j = i[np.argmax(three)]; res['both: best three of the model, then the judge'][0].append(float(Y[j] >= best - 1e-6)); res['both: best three of the model, then the judge'][1].append(Y[j] - y.mean())
-        for k, s in (('model', score), ('today', now), ('first impression', first)): j = i[np.argmax(s[i])]; res[k][0].append(float(Y[j] >= best - 1e-6)); res[k][1].append(Y[j] - y.mean())
+        for k, s in (('model', score), ('today', now), ('first impression', first), *([('the trained judge alone', said[:, 0])] if a.judge else [])): j = i[np.argmax(s[i])]; res[k][0].append(float(Y[j] >= best - 1e-6)); res[k][1].append(Y[j] - y.mean())
         res['any move'][0].append((y >= best - 1e-6).mean()); res['any move'][1].append(0)
     if a.pool and name.startswith('exam'):
-        with open(a.pool, 'a') as f: f.writelines(json.dumps(dict(group=name[6:], seed=int(seeds[d]), type=D[d]['type'], round=D[d]['round'], **{k.split()[0].strip(':'): [float(res[k][0][n]), float(res[k][1][n])] for k in res})) + '\n' for n, d in enumerate(ds))
+        with open(a.pool, 'a') as f: f.writelines(json.dumps(dict(group=name[6:], seed=int(seeds[d]), type=D[d]['type'], round=D[d]['round'], **{k.split()[0].strip(':'): [float(res[k][0][n]), float(res[k][1][n])] for k in res if res[k][0]})) + '\n' for n, d in enumerate(ds))
     print(f'{name}: {len(ds)} decisions from {len(set(seeds[ds]))} games')
-    for k, (g, v) in res.items(): print(f'   {k:45s} same choice as the harder thinking {np.mean(g):.1%}; win chance above the average move {clustered(v, ds)}')
+    for k, (g, v) in res.items():
+        if g: print(f'   {k:45s} same choice as the harder thinking {np.mean(g):.1%}; win chance above the average move {clustered(v, ds)}')
     for q, n in ((0, 'same choice'), (1, 'win chance')): print(f'   model against today, {n}: {clustered(np.array(res["model"][q]) - np.array(res["today"][q]), ds)}')
 
 
@@ -156,7 +168,8 @@ if te.any():
     for g in sorted(set(group[te])): measure(s, np.flatnonzero(te & (group == g)), f'exam, {g}')
 if a.out:
     # the second output (the value at the end of the own turn) only helped it to learn: the game reads the first
-    json.dump(dict(kind='general movement', decisions=int(tr.sum()), names={k: deck.names[k] for k in KINDS}, scale=packed_scales(scale, keep), moveNames=deck.names['move'], moveScale=[pack(move_scale['move'][0]), pack(move_scale['move'][1]), pack(move_keep['move'])],
-        members=[{**n.packed(), 'position': layers(n.position), 'head': layers(n.head)} for n in nets]), open(a.out, 'w'))
+    about = {} if not a.judge else dict(judge=dict(file=a.judge, name=f"general, learned from {json.load(open(os.path.join(os.path.dirname(a.out) or '.', a.judge)))['games']} games"))
+    json.dump(dict(kind='general movement', decisions=int(tr.sum()), **about, names={k: deck.names[k] for k in KINDS}, scale=packed_scales(scale, keep), moveNames=deck.names['move'], moveScale=[pack(move_scale['move'][0]), pack(move_scale['move'][1]), pack(move_keep['move'])],
+        members=[{**n.packed(), 'position': layers(n.position), 'head': layers(n.head), **(dict(trust=10 * float(n.trust.detach())) if a.judge else {})} for n in nets]), open(a.out, 'w'))
     print('written', a.out, os.path.getsize(a.out) // 1024, 'KB')
 if a.answers: json.dump([round(float(x), 5) for x in np.mean([scores(n, np.arange(len(D))) for n in nets], 0)], open(a.answers, 'w'))

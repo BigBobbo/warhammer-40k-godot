@@ -47,7 +47,7 @@ const models = new Map<string, MoveModel>();
 /** The weights say which kind of model they belong to. */
 export function moveModel(file: string): MoveModel {
   let m = models.get(file);
-  if (!m) { const k = JSON.parse(readFileSync(file, 'utf8')) as { kind: string }; models.set(file, (m = k.kind === 'general movement' ? createGeneralMoveModel(k as never) : createMoveModel(k as never))); }
+  if (!m) { const k = JSON.parse(readFileSync(file, 'utf8')) as { kind: string; judge?: { file: string } }; models.set(file, (m = k.kind === 'general movement' ? createGeneralMoveModel(k as never, k.judge ? judgeOf(`general:${file.replace(/[^/]*$/, '')}${k.judge.file}`) : null) : createMoveModel(k as never))); }
   return m;
 }
 

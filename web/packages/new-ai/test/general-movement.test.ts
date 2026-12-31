@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createGeneralMoveModel, redact } from '../src/index.ts';
-import type { GeneralMoveWeights } from '../src/index.ts';
+import { createGeneralJudge, createGeneralMoveModel, redact } from '../src/index.ts';
+import type { GeneralMoveWeights, Judge } from '../src/index.ts';
 import { cardsOf, dealer } from '../src/cards/build.ts';
 import type { Kind, SideCards, UnitCard } from '../src/cards/build.ts';
 import type { PackedLayer } from '../src/cards/net.ts';
@@ -13,7 +13,7 @@ import { centre, onTable, readWorld, shifted, withBodies } from '../src/facts/wo
 import type { Body, World } from '../src/facts/world.ts';
 import { GeneralReader, MOVE_NAMES } from '../src/models/general-movement.ts';
 import { Rules } from '../src/rules.ts';
-import { madeUpMoves, plain } from './support/card-weights.ts';
+import { madeUp, madeUpMoves, plain, withJudge } from './support/card-weights.ts';
 import { atMovement } from './support/start.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
@@ -95,4 +95,19 @@ test('weights for other cards are refused', () => {
   const k = madeUpMoves(3);
   const model = createGeneralMoveModel({ ...k, moveNames: MOVE_NAMES.map((n, i) => (i === 3 ? 'something else' : n)) });
   assert.throws(() => model.scorer(now)!(ours[0]!, forward(ours[0]!, 2), 'NORMAL', false, everything));
+});
+
+test('the general judge\'s estimate for a move is one more number, and is worth something past the network', () => {
+  const judge = createGeneralJudge(madeUp(5));
+  const [k, plainer] = [withJudge(madeUpMoves(3), judge.name, 8), madeUpMoves(3)];
+  const [score, without] = [createGeneralMoveModel(k, judge).scorer(now)!, createGeneralMoveModel(plainer).scorer(now)!];
+  for (const b of ours) {
+    const at = forward(b, 5);
+    const say = judge.winChance(withBodies(now, [[b.id, at]]), 1) - judge.winChance(now, 1);
+    const [one, other] = [score(b, at, 'NORMAL', false, everything), without(b, at, 'NORMAL', false, everything)];
+    // the made-up network itself does not read the number, so all of the difference is what it is worth
+    assert.ok(Math.abs(one - other - 8 * say) < 1e-4, `${b.name}: ${one} and ${other + 8 * say}`);
+  }
+  assert.throws(() => createGeneralMoveModel(k), 'no judge');
+  assert.throws(() => createGeneralMoveModel(k, { name: 'hand-written', winChance: () => 0.5 } satisfies Judge), 'another judge');
 });
