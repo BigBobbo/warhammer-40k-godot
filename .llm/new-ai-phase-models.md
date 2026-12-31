@@ -1,6 +1,6 @@
 # Agreement: a trained model for each phase
 
-**Status: approved by the user on 2026-12-30. Step 1 is done. Step 2, **movement**: a model is trained; its status is **failed** (check 2 not met, the other three passed). Stopped: what happens next is with the user.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+**Status: approved by the user on 2026-12-30. Step 1 is done. Step 2, **movement**: a model is trained; its status is **failed** (check 2 not met, the other three passed). That was the model for the two default lists. The **general** movement model for any list (2026-12-31, `new-ai-general-inputs.md`, Step 3): checks 1, 3 and 4 passed, check 2 not on mixed lists, so its status is **failed** too, for now; it now also sees the trained judge's estimate (addition 5) and is being trained on more lessons. No other phase is started.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
 
 ## What we are building
 
@@ -50,6 +50,11 @@ A phase is "done" only when all four pass. Otherwise its status is "not built" o
 3. **Guides may only suggest moves.** They never score a move, and never take other moves off the list. The whole grid and random legal moves stay.
 4. **"What's missing" check, before each phase's model is trained:** play out many random legal moves and count how often one beats the best
    listed move. If that happens often, the list is fixed first.
+
+## Addition approved by the user on 2026-12-31
+
+5. **The movement model may see the trained judge's win estimate for each move** (the user's words: "Yes, add the trained judge's win estimate as an input").
+   Only the trained general judge's; nothing of the hand-written one. Still one model for movement, one move in, one score out, and the same four checks.
 
 ## If something does not work
 
