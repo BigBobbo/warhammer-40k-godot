@@ -73,8 +73,8 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   if (!think && moves) return { judge, ...lean, experts: { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
   if (!think) return { judge, ...lean, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
-  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...lean } });
-  return { judge, ...lean, think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
+  const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...(table ? { lean: createLeaning(table) } : lean) } }); // inside the head the hand-written expert moves, nudges and all
+  return { judge, ...lean, ...(moves ? { experts: { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } } : {}), think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 
 /** The code a version runs on: this one's, or another checkout's. */
