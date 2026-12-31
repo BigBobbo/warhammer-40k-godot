@@ -201,3 +201,4 @@ Still different, not changed:
 - Into the Fray's conditions are not all checked.
 - The board-edge check ignores which way a base is turned, so a sideways vehicle could hang over the edge.
 - FLY units can cross enemies without taking to the skies (21.03).
+- A fall back in "ordered retreat" (09.07), or a FLY unit's normal move, that goes through enemy models is not refused.
