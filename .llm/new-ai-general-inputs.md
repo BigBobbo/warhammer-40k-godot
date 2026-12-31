@@ -186,7 +186,7 @@ Check 3, matches where the movement expert is the only difference, both seats of
 | Mixed | the player version's | the version players have now | 254 | **56.5%** (52.4 to 60.6) | +3.9 (+2.0 to +5.7) | Better |
 | Mixed | half general, half hand-written | the same without the model | 180 | **56.1%** (50.6 to 61.7) | +2.3 (+0.1 to +4.4) | Better |
 | The two default lists | the player version's | the version players have now, with all its nudges | 284 | 48.8% (45.1 to 52.3) | +3.0 (+1.2 to +4.8) | Not clearly worse |
-| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 84 | 50.6% (41.7 to 59.5) | +2.8 (−0.4 to +6.0) | Can't tell |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 96 | 50.5% (42.7 to 58.9) | +2.5 (−0.4 to +5.6) | Can't tell |
 
 - On the default lists the general model replaces the movement nudges that were learned for exactly those lists, and does not lose by it.
 - "Today's expert" in check 2 is today's list and first impression, then the half general, half hand-written judge. On the default lists that is without the nudges, so there it is not quite the player version.
