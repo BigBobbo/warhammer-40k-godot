@@ -1,13 +1,15 @@
 // Plays the teacher's games (scripts/moves.ts) again and writes down the cards of every position and every move, for training/movement.py.
-//   node scripts/deal-moves.ts <out file> [--check=<weights>:<answers of movement.py>] <games.jsonl.xz or p*.json.gz ...>
-// The same layout as scripts/deal.ts; besides the whole table it holds, for every move, two cards of the unit: as listed, and as it really ends.
+//   node scripts/deal-moves.ts <out file> [--judge=<weights>] [--check=<weights>:<answers of movement.py>] <games.jsonl.xz or p*.json.gz ...>
+// The same layout as scripts/deal.ts; besides the whole table it holds, for every move, two cards of the unit: as listed, and as it really ends,
+// and what the general judge (`--judge`, weights/general-judge-2.json) makes of both, compared with the position as it stands.
 import { readFileSync } from 'node:fs';
 import { cardsOf, dealer, NAMES } from '../src/cards/build.ts';
 import type { UnitCard } from '../src/cards/build.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { placed, readWorld } from '../src/facts/world.ts';
 import type { Body, World } from '../src/facts/world.ts';
-import { createGeneralMoveModel, GeneralReader, MOVE_NAMES } from '../src/models/general-movement.ts';
+import { createGeneralJudge } from '../src/judge/general.ts';
+import { createGeneralMoveModel, estimate, GeneralReader, MOVE_NAMES } from '../src/models/general-movement.ts';
 import type { GeneralMoveWeights } from '../src/models/general-movement.ts';
 import { redact } from '../src/position.ts';
 import type { Dict } from '../src/position.ts';
@@ -18,13 +20,15 @@ import { replay, settingOf } from './selfplay.ts';
 
 const [out = '', ...files] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const check = process.argv.find((a) => a.startsWith('--check='))?.slice(8).split(':');
-const model = check ? createGeneralMoveModel(JSON.parse(readFileSync(check[0]!, 'utf8')) as GeneralMoveWeights) : null;
+const judge = createGeneralJudge(JSON.parse(readFileSync(process.argv.find((a) => a.startsWith('--judge='))?.slice(8) ?? new URL('../weights/general-judge-2.json', import.meta.url), 'utf8')) as never);
+const model = check ? createGeneralMoveModel(JSON.parse(readFileSync(check[0]!, 'utf8')) as GeneralMoveWeights, judge) : null;
 const deck = new Deck();
-/** For every move: decision, the unit rows of the rough and the exact place, first impression, what the brain makes of it. */
+/** For every move: decision, the unit rows of the rough and the exact place. */
 const moveOf = i32();
 const move = f32();
 /** For every decision: the moment, the seat, the unit's row in the position, how many moves. */
 const decisionOf = i32();
+/** First impression, what the brain makes of it, the play-outs (end of the own turn, of the enemy's), the general judge's estimate (rough, exact). */
 const values = f32();
 const info: Dict[] = [];
 const said: number[] = [];
@@ -49,6 +53,7 @@ for (const line of linesOf(files)) {
       const row = first + [...cards[1].units, ...cards[2].units].findIndex((u) => u.body.id === b.id);
       const reader = new GeneralReader(world, b, dealer(world));
       const score = model?.scorer(world);
+      const odds = judge.winChance(world, d.seat);
       decisionOf.add([deck.moments - 1, d.seat, row, d.tried.length]);
       for (const t of d.tried) {
         const body = (s: typeof t.rough): Body => (t.kind === 'STAY' ? { ...b, flags: { ...b.flags, ...t.flags } } : placed(b, s.map(([x, y, rot]) => ({ x, y, rot })), { ...t.flags }));
@@ -57,7 +62,7 @@ for (const line of linesOf(files)) {
         moveOf.add([decisionOf.n / 4 - 1, put(rough!.unit), put(exact!.unit)]);
         move.add(rough!.move); move.add(exact!.move);
         const mean = (i: number): number => t.v.reduce((a, v) => a + v[Math.min(i, v.length - 1)]!, 0) / t.v.length;
-        values.add([t.first, t.now, mean(0), mean(1)]);
+        values.add([t.first, t.now, mean(0), mean(1), ...[t.rough, t.exact].map((s) => estimate(judge, world!, odds, b, body(s)))]);
         if (score) said.push(score(b, body(t.rough), t.kind as never, t.flying, t.can));
         moves++;
       }
@@ -66,9 +71,9 @@ for (const line of linesOf(files)) {
   });
   deck.games.push({ seed: g.seed, vp: g.vp, factions: g.factions, exam: g.exam, standard: g.standard });
 }
-deck.write(out, { names: { ...NAMES, move: MOVE_NAMES }, decisions: info }, [
+deck.write(out, { names: { ...NAMES, move: MOVE_NAMES }, judge: judge.name, decisions: info }, [
   { name: 'moveOf', type: 'i4', cols: 3, pile: moveOf }, { name: 'move', type: 'f4', cols: Math.max(1, MOVE_NAMES.length), pile: move },
-  { name: 'decisionOf', type: 'i4', cols: 4, pile: decisionOf }, { name: 'values', type: 'f4', cols: 4, pile: values },
+  { name: 'decisionOf', type: 'i4', cols: 4, pile: decisionOf }, { name: 'values', type: 'f4', cols: 6, pile: values },
 ]);
 console.log(`${deck.games.length} games, ${info.length} decisions, ${moves} moves`);
 if (check) {
