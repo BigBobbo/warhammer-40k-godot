@@ -1,0 +1,4 @@
+node_modules
+web1/dist/
+web1/src/public/
+smoke*.jsonl

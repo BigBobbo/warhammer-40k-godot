@@ -1,0 +1,58 @@
+{
+ "default": {
+  "act": 3035,
+  "confirm ADVANCE": 81,
+  "models moved": 666,
+  "confirm NORMAL": 141,
+  "charge moves": 34,
+  "dogleg": 24,
+  "V straight path through wall, no waypoint": 9,
+  "V model over cap": 2,
+  "dogleg path longer than cap": 15,
+  "REJECT ASSIGN_ATTACKS": 2,
+  "confirm FALL_BACK": 6,
+  "confirm undefined": 6,
+  "no active move data at confirm": 60
+ },
+ "pos": {
+  "act": 8589,
+  "confirm ADVANCE": 110,
+  "models moved": 1580,
+  "confirm NORMAL": 506,
+  "confirm of an ordered unit": 355,
+  "charge moves": 99,
+  "dogleg": 48,
+  "V straight path through wall, no waypoint": 19,
+  "REJECT STAGE_MODEL_MOVE": 3,
+  "REJECT BEGIN_NORMAL_MOVE": 2,
+  "V ends in ER": 1,
+  "dogleg path longer than cap": 26,
+  "V model over cap": 2,
+  "REJECT ASSIGN_ATTACKS": 1,
+  "confirm FALL_BACK": 18,
+  "confirm undefined": 18,
+  "no active move data at confirm": 180
+ },
+ "obj": {
+  "act": 8924,
+  "confirm ADVANCE": 243,
+  "confirm of an ordered unit": 407,
+  "models moved": 2123,
+  "confirm NORMAL": 409,
+  "charge moves": 82,
+  "REJECT STAGE_MODEL_MOVE": 8,
+  "dogleg": 71,
+  "V straight path through wall, no waypoint": 13,
+  "REJECT BEGIN_ADVANCE": 1,
+  "REJECT BEGIN_NORMAL_MOVE": 1,
+  "V off board": 1,
+  "dogleg path longer than cap": 58,
+  "V ends in ER": 2,
+  "V model over cap": 5,
+  "REJECT ASSIGN_ATTACKS": 1,
+  "confirm FALL_BACK": 18,
+  "confirm undefined": 18,
+  "no active move data at confirm": 180
+ }
+}
+{"pos|V straight path through wall, no waypoint":[[4,777042,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","disp","8.2","staged",1,"3.5",9,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":564.5260620117188,\"y\":772.7691650390625},{\"x\":439.8539123535156,\"y\":704.7922973632812},0]]"],[12,777121,"U_TELEMON_HEAVY_DREADNOUGHT_B:m1","disp","7.2","staged",1,"4.7",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1011.6612548828125,\"y\":600.5538330078125},{\"x\":980.5321655273438,\"y\":417.1556091308594},0]]"],[14,777141,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","10.4","staged",1,"9.4",11,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":576.2576293945312,\"y\":470.8313903808594},{\"x\":652.7201538085938,\"y\":841.01708984375},0]]"],[16,777160,"U_GUNWAGON_A:m1","disp","13.2","staged",1,"1.1",16,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1029.5484619140625,\"y\":1552.1802978515625},{\"x\":988.437744140625,\"y\":1534.344970703125},0]]"],[16,777160,"U_GUNWAGON_B:m1","disp","7.9","staged",1,"7.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1240.503173828125,\"y\":1672.418212890625},{\"x\":1533.78955078125,\"y\":1735.52978515625},0]]"],[16,777161,"U_GUNWAGON_B:m1","disp","5.9","staged",1,"6.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1247.2454833984375,\"y\":1713.28173828125},{\"x\":1486.586669921875,\"y\":1611.715087890625},0]]"],[16,777162,"U_GUNWAGON_A:m1","disp","13.2","staged",1,"1.1",16,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1029.5484619140625,\"y\":1552.1802978515625},{\"x\":988.437744140625,\"y\":1534.344970703125},0]]"],[20,777201,"U_GUNWAGON_A:m1","disp","5.9","staged",1,"2.9",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1121.7078857421875,\"y\":1614.0465087890625},{\"x\":1004.3547973632812,\"y\":1625.6654052734375},0]]"]],"obj|REJECT STAGE_MODEL_MOVE":["Cannot end move on top of another model","Cannot end move on top of another model","Cannot end move on top of another model","Cannot end move on top of another model","Model cannot be placed beyond the board edge","Dense terrain blocks this model's path (rule 13.06): corner-ruin-left-19","Cannot move through Monster or Vehicle models","Cannot move through Monster or Vehicle models"],"pos|REJECT STAGE_MODEL_MOVE":["Cannot end move on top of another model","Model cannot be placed beyond the board edge","Dense terrain blocks this model's path (rule 13.06): corner-ruin-balanced-right-26"],"default|V straight path through wall, no waypoint":[[11,777110,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","8.2","staged",1,"6.6",15,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":663.5852661132812,\"y\":1460.114501953125},{\"x\":928.0328979492188,\"y\":1466.875},0]]"],[14,777141,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","10.4","staged",1,"9.4",11,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":576.2576293945312,\"y\":470.8313903808594},{\"x\":652.7201538085938,\"y\":841.01708984375},0]]"],[16,777162,"U_GUNWAGON_A:m1","disp","13.2","staged",1,"1.1",16,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1029.5484619140625,\"y\":1552.1802978515625},{\"x\":988.437744140625,\"y\":1534.344970703125},0]]"],[24,777240,"U_GUNWAGON_B:m1","disp","7.2","staged",1,"6.4",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1248.416259765625,\"y\":2218.0927734375},{\"x\":1269.703857421875,\"y\":1962.3221435546875},0]]"],[24,777241,"U_GUNWAGON_B:m1","disp","7.2","staged",1,"6.4",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1248.416259765625,\"y\":2218.0927734375},{\"x\":1269.703857421875,\"y\":1962.3221435546875},0]]"],[24,777242,"U_GUNWAGON_B:m1","disp","7.2","staged",1,"6.4",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1248.416259765625,\"y\":2218.0927734375},{\"x\":1269.703857421875,\"y\":1962.3221435546875},0]]"],[27,777270,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777271,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"]],"obj|V straight path through wall, no waypoint":[[11,777110,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","8.2","staged",1,"6.6",15,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":663.5852661132812,\"y\":1460.114501953125},{\"x\":928.0328979492188,\"y\":1466.875},0]]"],[27,777270,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777270,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777271,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777271,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","11.3","staged",1,"9.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":577.0377197265625,\"y\":2165.29443359375},{\"x\":949.515869140625,\"y\":2113.9521484375},0]]"],[27,777271,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777272,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","6.8","staged",1,"4.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":769.601806640625,\"y\":2220.806884765625},{\"x\":746.7061767578125,\"y\":2046.302490234375},0]]"],[27,777272,"U_RUKKATRUKK_SQUIGBUGGIES_A:m1","disp","17.0","staged",1,"15.1",18,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":576.0528564453125,\"y\":2170.32080078125},{\"x\":1178.975341796875,\"y\":2134.26025390625},0]]"]],"pos|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_ADVANCE":["Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further"],"obj|V off board":[[15,777151,"U_TRAJANN_VALORIS_A:m1","attached",true,{"x":1748.888671875,"y":270.2241516113281}]],"obj|dogleg path longer than cap":[[15,777151,"U_TRAJANN_VALORIS_A:m1","12.08",11],[15,777152,"U_TRAJANN_VALORIS_A:m1","12.17",11],[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","13.27",10],[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","13.27",10],[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","13.27",10],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","8.52",5],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","8.52",5],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","8.52",5]],"pos|V ends in ER":[[15,777152,"U_TRAJANN_VALORIS_A:m1","NORMAL","inERbefore",false,"attached",true,"explicit",false,true]],"pos|dogleg path longer than cap":[[15,777152,"U_TRAJANN_VALORIS_A:m1","7.53",7],[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","14.22",11],[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","14.22",11],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","13.27",10],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","12.32",9],[19,777192,"U_GHAZGHKULL_THRAKA_A:m1","9.47",6],[19,777192,"U_GHAZGHKULL_THRAKA_A:m1","6.34",5],[24,777240,"U_GHAZGHKULL_THRAKA_A:m1","6.99",5]],"obj|V ends in ER":[[16,777162,"U_GHAZGHKULL_THRAKA_A:m1","NORMAL","inERbefore",false,"attached",true,"explicit",false,true],[26,777262,"U_GHAZGHKULL_THRAKA_A:m1","ADVANCE","inERbefore",false,"attached",true,"explicit",false,true]],"default|V model over cap":[["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","10.32",10],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","9.52",9]],"default|dogleg path longer than cap":[[19,777190,"U_GHAZGHKULL_THRAKA_A:m1","13.27",10],[19,777191,"U_GHAZGHKULL_THRAKA_A:m1","12.32",9],[19,777192,"U_GHAZGHKULL_THRAKA_A:m1","10.42",7],[24,777240,"U_GHAZGHKULL_THRAKA_A:m1","8.40",5],[24,777241,"U_GHAZGHKULL_THRAKA_A:m1","8.40",5],[24,777242,"U_GHAZGHKULL_THRAKA_A:m1","8.40",5],[27,777270,"U_GHAZGHKULL_THRAKA_A:m1","9.24",5],[27,777271,"U_GHAZGHKULL_THRAKA_A:m1","9.24",5]],"obj|V model over cap":[["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","10.32",10],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","10.32",10],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","10.48",10],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","5.14",5],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","12.42",11]],"pos|V model over cap":[["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","10.32",10],["U_MEGANOBZ_C","U_GHAZGHKULL_THRAKA_A:m1","9.52",9]],"default|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon","Weapon not found: close_combat_weapon"],"pos|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon"],"obj|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon"],"default|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]],"pos|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]],"obj|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]]}

@@ -1,0 +1,98 @@
+{
+ "default": {
+  "act": 4713,
+  "confirm ADVANCE": 108,
+  "models moved": 969,
+  "confirm NORMAL": 216,
+  "charge moves": 60,
+  "confirm FALL_BACK": 12,
+  "V straight path through wall, no waypoint": 11,
+  "REJECT BEGIN_FALL_BACK": 3,
+  "confirm undefined": 12,
+  "V model over cap": 122,
+  "REJECT ASSIGN_ATTACKS": 2,
+  "REJECT BEGIN_NORMAL_MOVE": 3
+ },
+ "pos": {
+  "act": 13654,
+  "confirm ADVANCE": 139,
+  "models moved": 2427,
+  "confirm NORMAL": 807,
+  "confirm of an ordered unit": 570,
+  "V straight path through wall, no waypoint": 24,
+  "charge moves": 179,
+  "confirm FALL_BACK": 36,
+  "REJECT STAGE_MODEL_MOVE": 3,
+  "REJECT BEGIN_NORMAL_MOVE": 6,
+  "V ends in ER": 1,
+  "REJECT BEGIN_FALL_BACK": 9,
+  "confirm undefined": 36,
+  "V model over cap": 362,
+  "REJECT ASSIGN_ATTACKS": 1
+ },
+ "obj": {
+  "act": 14144,
+  "confirm ADVANCE": 360,
+  "confirm of an ordered unit": 640,
+  "models moved": 3175,
+  "confirm NORMAL": 634,
+  "charge moves": 157,
+  "confirm FALL_BACK": 36,
+  "V straight path through wall, no waypoint": 19,
+  "REJECT STAGE_MODEL_MOVE": 8,
+  "REJECT BEGIN_ADVANCE": 5,
+  "REJECT BEGIN_NORMAL_MOVE": 5,
+  "V off board": 1,
+  "V ends in ER": 2,
+  "REJECT BEGIN_FALL_BACK": 9,
+  "confirm undefined": 36,
+  "V model over cap": 365,
+  "REJECT ASSIGN_ATTACKS": 1
+ },
+ "focus": {
+  "act": 9431,
+  "confirm ADVANCE": 216,
+  "models moved": 1938,
+  "confirm NORMAL": 432,
+  "charge moves": 121,
+  "confirm FALL_BACK": 24,
+  "V straight path through wall, no waypoint": 22,
+  "REJECT BEGIN_FALL_BACK": 6,
+  "confirm undefined": 24,
+  "V model over cap": 244,
+  "REJECT ASSIGN_ATTACKS": 2,
+  "REJECT BEGIN_NORMAL_MOVE": 6
+ },
+ "w_attack": {
+  "act": 4905,
+  "confirm ADVANCE": 117,
+  "models moved": 999,
+  "confirm NORMAL": 210,
+  "charge moves": 74,
+  "confirm FALL_BACK": 12,
+  "V straight path through wall, no waypoint": 13,
+  "REJECT BEGIN_FALL_BACK": 3,
+  "confirm undefined": 12,
+  "V model over cap": 122,
+  "REJECT BEGIN_NORMAL_MOVE": 3
+ },
+ "nocharge": {
+  "act": 4133,
+  "confirm ADVANCE": 108,
+  "models moved": 969,
+  "confirm NORMAL": 216,
+  "charge moves": 17,
+  "V charge >12": 1,
+  "confirm FALL_BACK": 12,
+  "V straight path through wall, no waypoint": 11,
+  "REJECT BEGIN_FALL_BACK": 3,
+  "confirm undefined": 12,
+  "V model over cap": 122,
+  "REJECT BEGIN_NORMAL_MOVE": 3
+ }
+}
+{"pos|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","1.5",9],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","3.5",9],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","3.5",9],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","1.5",9]],"nocharge|V charge >12":[["U_ALLARUS_CUSTODIANS_A:m1",12.756821653110736]],"obj|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","10.2",15],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","9.3",14],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10]],"default|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","7.4",12],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","6.6",15],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","9.4",11]],"focus|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","7.4",12],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","7.4",12]],"w_attack|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","7.4",12],["U_TELEMON_HEAVY_DREADNOUGHT_B:m1","2.5",10],["U_TELEMON_HEAVY_DREADNOUGHT_B:m1","2.5",10]],"nocharge|V straight path through wall, no waypoint":[["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","5.5",10],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","7.4",12],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","6.6",15],["U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","9.4",11]],"obj|REJECT STAGE_MODEL_MOVE":["Cannot end move on top of another model","Cannot end move on top of another model","Cannot end move on top of another model","Cannot end move on top of another model"],"pos|REJECT STAGE_MODEL_MOVE":["Cannot end move on top of another model","Model cannot be placed beyond the board edge","Dense terrain blocks this model's path (rule 13.06): corner-ruin-balanced-right-26"],"pos|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_ADVANCE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|V off board":["U_TRAJANN_VALORIS_A:m1"],"pos|V ends in ER":[["U_TRAJANN_VALORIS_A:m1","NORMAL"]],"obj|V ends in ER":[["U_GHAZGHKULL_THRAKA_A:m1","NORMAL"],["U_GHAZGHKULL_THRAKA_A:m1","ADVANCE"]],"default|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"pos|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"obj|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"focus|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"w_attack|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"nocharge|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"default|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"pos|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"obj|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"focus|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"w_attack|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"nocharge|V model over cap":[["U_GRETCHIN_A","U_GRETCHIN_A:m1","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m2","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m3","0.00",-1],["U_GRETCHIN_A","U_GRETCHIN_A:m4","0.00",-1]],"default|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon","Weapon not found: close_combat_weapon"],"focus|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon","Weapon not found: close_combat_weapon"],"pos|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon"],"obj|REJECT ASSIGN_ATTACKS":["Weapon not found: close_combat_weapon"],"default|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"focus|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"w_attack|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"nocharge|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"]}
+
+real	2m37.156s
+user	2m36.466s
+sys	0m1.214s

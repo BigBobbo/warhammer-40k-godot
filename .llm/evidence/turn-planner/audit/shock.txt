@@ -1,0 +1,8 @@
+2 6  ||  || 
+3 6 U_TELEMON_HEAVY_DREADNOUGHT_A:[1,2,3,null] U_WITCHSEEKER_SQUAD_A:[3,4,7,null] || U_TELEMON_HEAVY_DREADNOUGHT_A:[1,2,3,null] U_WITCHSEEKER_SQUAD_A:[3,4,7,null] || U_TELEMON_HEAVY_DREADNOUGHT_A:[1,2,3,null] U_WITCHSEEKER_SQUAD_A:[3,4,7,null]
+6 6  ||  || 
+7 6  ||  || 
+18 6  ||  || 
+19 6  ||  || 
+22 6  ||  || 
+23 6  ||  || 

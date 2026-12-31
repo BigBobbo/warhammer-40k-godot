@@ -1,0 +1,50 @@
++++++++++++++++++++++++++++++++++++++++++++++++
++ LIST NAME: Adeptus Custodes
++ FACTION KEYWORD: Adeptus Custodes
++ DETACHMENT: Lions of the Emperor
++ DETACHMENT: Might of the Moritoi
++ DETACHMENT: Solar Watch
++ FORCE DISPOSITION: Take And Hold
++ TOTAL ARMY POINTS: 2000pts
++ POINTS LIMIT: 2000pts
++
++ WARLORD: Char1: Trajann Valoris
++ ENHANCEMENT: Memento Moritoi (one per army) (on Char2: Telemon Heavy Dreadnought)
++ NUMBER OF UNITS: 10
++++++++++++++++++++++++++++++++++++++++++++++++
+
+BATTLELINE
+
+Char1: 1x Trajann Valoris (280 pts)
+1 with Eagle’s Scream, Watcher’s Axe, Warlord
+Attachment: leader -> Allarus Custodians
+
+2x Allarus Custodians (180 pts)
+• 1x Allarus Custodian: Balistus Grenade Launcher, Guardian Spear
+• 1x Allarus Custodian: Balistus Grenade Launcher, Guardian Spear, Vexilla
+
+1x Contemptor-Galatus Dreadnought (230 pts)
+1 with Warblade
+
+1x Contemptor-Galatus Dreadnought (230 pts)
+1 with Warblade
+
+5x Prosecutor Squad (50 pts)
+• 5x Prosecutors: Boltgun, Gun Stock
+
+5x Prosecutor Squad (50 pts)
+• 5x Prosecutors: Boltgun, Gun Stock
+
+Char2: 1x Telemon Heavy Dreadnought (320 pts)
+1 with Dual Caestus Fists, Spiculus Bolt Launcher, 2x Twin Neutronium Cascade Projectors
+Enhancement: Memento Moritoi (one per army) (+30 pts)
+
+Char3: 1x Telemon Heavy Dreadnought (330 pts)
+1 with Dual Caestus Fists, Spiculus Bolt Launcher, 2x Twin Neutronium Cascade Projectors
+Enhancement: Augury Uplink (one per army) (+40 pts)
+
+5x Witchseeker Squad (60 pts)
+• 5x Witchseekers: Flamer, Gun Stock
+
+3x Aquilon Terminators with Solarite Power Gauntlets (270 pts)
+3 with Adrathic Combi-destructor, Solarite Power Gauntlet

@@ -1,0 +1,8 @@
+{
+  n: 28,
+  sameCut: 22,
+  sameArchResetOnly: 28,
+  meanCutMinusUncut: 0.03571428571428571,
+  se: 0.9033771776057311,
+  sd: 4.7802227040723855
+}

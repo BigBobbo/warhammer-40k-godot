@@ -1,0 +1,45 @@
+{
+ "default": {
+  "act": 1678,
+  "confirm NORMAL": 75,
+  "models moved": 303,
+  "confirm ADVANCE": 27,
+  "charge moves": 26,
+  "confirm FALL_BACK": 6,
+  "V straight path through wall, no waypoint": 2,
+  "REJECT BEGIN_FALL_BACK": 3,
+  "confirm undefined": 6,
+  "no active move data at confirm": 60,
+  "REJECT BEGIN_NORMAL_MOVE": 3
+ },
+ "pos": {
+  "act": 5065,
+  "confirm NORMAL": 301,
+  "confirm of an ordered unit": 215,
+  "models moved": 847,
+  "V straight path through wall, no waypoint": 5,
+  "confirm ADVANCE": 29,
+  "charge moves": 80,
+  "confirm FALL_BACK": 18,
+  "REJECT BEGIN_FALL_BACK": 9,
+  "confirm undefined": 18,
+  "no active move data at confirm": 180,
+  "REJECT BEGIN_NORMAL_MOVE": 4
+ },
+ "obj": {
+  "act": 5220,
+  "confirm NORMAL": 225,
+  "confirm of an ordered unit": 233,
+  "models moved": 1052,
+  "confirm ADVANCE": 117,
+  "charge moves": 75,
+  "confirm FALL_BACK": 18,
+  "V straight path through wall, no waypoint": 6,
+  "REJECT BEGIN_FALL_BACK": 9,
+  "confirm undefined": 18,
+  "no active move data at confirm": 180,
+  "REJECT BEGIN_NORMAL_MOVE": 4,
+  "REJECT BEGIN_ADVANCE": 4
+ }
+}
+{"pos|V straight path through wall, no waypoint":[[1,777010,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","disp","7.2","staged",1,"1.5",9,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":226.46719360351562,\"y\":1421.3397216796875},{\"x\":266.8901062011719,\"y\":1468.3502197265625},0]]"],[9,777090,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","disp","7.4","staged",1,"3.5",9,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":314.777099609375,\"y\":780.43603515625},{\"x\":427.67022705078125,\"y\":694.3016357421875},0]]"],[9,777090,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_A:m1","disp","7.0","staged",1,"1.5",9,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":313.536865234375,\"y\":699.7994384765625},{\"x\":375.53216552734375,\"y\":700.5621948242188},0]]"],[29,777290,"U_GUNWAGON_B:m1","disp","6.1","staged",1,"3.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1211.521240234375,\"y\":1229.86376953125},{\"x\":1337.2642822265625,\"y\":1291.416015625},0]]"],[29,777290,"U_GUNWAGON_B:m1","disp","6.9","staged",1,"2.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1299.4000244140625,\"y\":1712.9947509765625},{\"x\":1374.1531982421875,\"y\":1646.5721435546875},0]]"]],"obj|V straight path through wall, no waypoint":[[6,777060,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","12.2","staged",1,"10.2",15,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":238.4066925048828,\"y\":789.7203979492188},{\"x\":619.8504028320312,\"y\":639.3851318359375},0]]"],[6,777060,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","11.3","staged",1,"9.3",14,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":238.4066925048828,\"y\":789.7203979492188},{\"x\":583.1458129882812,\"y\":649.9386596679688},0]]"],[6,777061,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","7.6","staged",1,"5.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":238.40670776367188,\"y\":789.7203979492188},{\"x\":437.6715087890625,\"y\":696.4812622070312},0]]"],[6,777061,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","7.6","staged",1,"5.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":238.40670776367188,\"y\":789.7203979492188},{\"x\":437.6715087890625,\"y\":696.4812622070312},0]]"],[18,777181,"U_GUNWAGON_B:m1","disp","8.4","staged",1,"6.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1587.3907470703125,\"y\":1643.8546142578125},{\"x\":1335.985107421875,\"y\":1692.13720703125},0]]"],[25,777250,"U_GUNWAGON_B:m1","disp","4.6","staged",1,"1.4",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":1156.7855224609375,\"y\":1407.924560546875},{\"x\":1180.36181640625,\"y\":1459.62548828125},0]]"]],"default|V straight path through wall, no waypoint":[[6,777061,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","7.6","staged",1,"5.5",10,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":238.40670776367188,\"y\":789.7203979492188},{\"x\":437.6715087890625,\"y\":696.4812622070312},0]]"],[6,777062,"U_CONTEMPTOR_GALATUS_DREADNOUGHT_B:m1","disp","8.5","staged",1,"7.4",12,"skies",false,"rot",0,0,"gateOldRot",false,"[[{\"x\":203.6483154296875,\"y\":812.8818359375},{\"x\":474.04107666015625,\"y\":692.4501953125},0]]"]],"default|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"pos|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"obj|REJECT BEGIN_FALL_BACK":["AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves","AIRCRAFT can only make ingress moves"],"default|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]],"pos|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]],"obj|no active move data at confirm":[["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"],["U_GRETCHIN_A","0.00"]],"default|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"pos|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_NORMAL_MOVE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"],"obj|REJECT BEGIN_ADVANCE":["Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further","Unit arrived from reserves this turn and cannot move further"]}

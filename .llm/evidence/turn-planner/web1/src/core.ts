@@ -1,0 +1,2 @@
+import { runPlayout } from '@w40k/sim';
+export function bench(sc: any, st: any, sd: number, n: number) { runPlayout(sc, st, null, 1, 0, undefined, { startPhase: false }); const t = performance.now(); const vp: any[] = []; for (let i = 0; i < n; i++) { const r = runPlayout(sc, st, null, sd + i, 0, undefined, { startPhase: false }); vp.push([r.stop, r.vp]); } return { ms: (performance.now() - t) / n, vp: JSON.stringify(vp) }; }

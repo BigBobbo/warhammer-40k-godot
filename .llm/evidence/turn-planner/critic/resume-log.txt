@@ -1,0 +1,14 @@
+101 1 cuts 5 35-77 35-77 IDENTICAL final hash game_end game_end
+101 2 cuts 4 35-77 35-77 IDENTICAL final hash game_end game_end
+102 1 cuts 5 49-62 49-62 IDENTICAL final hash game_end game_end
+102 2 cuts 4 49-62 49-62 IDENTICAL final hash game_end game_end
+103 1 cuts 5 35-75 35-75 IDENTICAL final hash game_end game_end
+103 2 cuts 4 35-75 35-75 IDENTICAL final hash game_end game_end
+104 1 cuts 4 74-60 75-66 DIFF game_end game_end
+104 2 cuts 5 74-60 75-66 DIFF game_end game_end
+105 1 cuts 5 67-62 70-48 DIFF game_end game_end
+105 2 cuts 4 67-62 70-48 DIFF game_end game_end
+106 1 cuts 5 37-74 47-73 DIFF game_end game_end
+106 2 cuts 4 37-74 47-73 DIFF game_end game_end
+identical 6 / 12 sec 44.88
+leak check -22,-41,-22,-36 | -22,-41,-22,-36
