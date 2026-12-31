@@ -52,9 +52,16 @@ function replan(defects: ReadonlySet<GodotDefectId>): { dests: Obj; errors: stri
   return { dests, errors, confirmed: conf.success };
 }
 
+// The refusal is the engine's old check too: it measured the bases as they were turned before the move (COHERENCY-LEADER-MOVE).
+const BEFORE = FIXED_DEFECT_IDS.filter((x) => x !== ID && x !== 'COHERENCY-LEADER-MOVE');
 test('copied (every other fix on): the Outriders are planned out of coherency on their real oval bases; the confirm is refused', () => {
-  const o = replan(godotDefectsWithout(...FIXED_DEFECT_IDS.filter((x) => x !== ID)));
+  const o = replan(godotDefectsWithout(...BEFORE));
   assert.ok(o.errors.some((e) => /Unit coherency broken/.test(e)), JSON.stringify(o.errors));
+});
+
+test('with the bases measured as the move turned them (COHERENCY-LEADER-MOVE) the same plan is in coherency: confirmed', () => {
+  const o = replan(godotDefectsWithout(...BEFORE, 'COHERENCY-LEADER-MOVE'));
+  assert.deepEqual([o.errors, o.confirmed], [[], true]);
 });
 
 test('fixed (every fix on): the planned Advance passes the exact coherency test; staged and confirmed', () => {

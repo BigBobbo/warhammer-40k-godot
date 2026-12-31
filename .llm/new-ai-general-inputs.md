@@ -150,3 +150,71 @@ Matches (both seats of every game played, 2026-12-31; `mix:0.5` = half general j
 - The player version stays the better one on the two default lists. Most of that is the nudges, made for exactly those two: with them the general judge is about level.
 - Leaving out one group of cards at a time hardly changes the exam (0.414 to 0.419 against 0.415 with everything): the groups overlap, so no single one is decisive. More games do help (1,200 games: 0.449; 2,586: 0.423, one net).
 - These matches were played before the fix for leaders left on their own; both sides had the same blind spot.
+
+**Second version of the general judge** (`weights/general-judge-2.json`): 3,845 games, exam on 554 of them: surprise 0.379 against 0.566 for the points, names the winner 82% (points: 67%). Used below.
+
+### Step 3: the general movement model (`weights/general-movement-1.json`)
+
+**Status: failed for now.** Checks 1, 3 and 4 are passed, check 2 is not on mixed lists. More lessons are being made (same model, same inputs, same method).
+
+- **"What's missing" check first:** 627 decisions, each move played out 2 to 4 times. The best random legal move comes to 1.2% *less* win chance than the best listed one (−1.8 to −0.5). The list of moves did not need fixing.
+- **Trained on** 6,040 decisions (about 48,000 moves, random lists), another 1,168 to know when to stop. Every move played out to the end of the enemy's next turn.
+- **How noisy that is:** only 17 to 27% of the differences in one play-out are real, the rest is dice. What a move is worth at the end of the own turn agrees with what it is worth after the enemy's turn only by half (correlation 0.55): the enemy's reply matters.
+
+| Check | Result | |
+|---|---|---|
+| 1. Real model | Same move, other position: other score (`test/general-movement.test.ts`) | Passed |
+| 2. Has learned | See the table below | **Not passed** on mixed lists |
+| 3. Plays better | See the table below | Passed |
+| 4. Legal | 42 of 42 full games between random lists clean under the referee; web tests, types, lint and build pass | Passed |
+
+Check 2, how often it picks what the harder thinking picks, on games it never saw (four play-outs a move):
+
+| Lists | Decisions | Model | Today's expert | Difference (95% range) | Picking blindly |
+|---|---|---|---|---|---|
+| Mixed | 154 | 29.2% | 29.2% | 0.0 (−5.4 to +5.4) | 19.6% |
+| Mixed, one play-out a move, ten trainings that each leave a tenth of the games out | 7,598 | 32.6% | 33.0% | −0.4 (−1.4 to +0.6) | 25.9% |
+| The two default lists (never in training) | 739 | 33.4% | 31.4% | +2.0 (−1.1 to +5.2) | 24.3% |
+| Unseen units and Space Wolves | 219 | 32.0% | 28.3% | +3.7 (−0.6 to +7.9) | 19.9% |
+
+So with no hand-written opinion among its inputs it is about level with today's expert, on armies it has seen and on those it has not. Settings (size, speed, damping) hardly matter.
+
+Check 3, matches where the movement expert is the only difference, both seats of every game played, movement nudges off in the new version:
+
+| Lists | Judge on both sides | Against | Games | Wins (95% range) | Points per game | |
+|---|---|---|---|---|---|---|
+| Mixed | the player version's | the version players have now | 254 | **56.5%** (52.4 to 60.6) | +3.9 (+2.0 to +5.7) | Better |
+| Mixed | half general, half hand-written | the same without the model | 180 | **56.1%** (50.6 to 61.7) | +2.3 (+0.1 to +4.4) | Better |
+| The two default lists | the player version's | the version players have now, with all its nudges | 284 | 48.8% (45.1 to 52.3) | +3.0 (+1.2 to +4.8) | Not clearly worse |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 96 | 50.5% (42.7 to 58.9) | +2.5 (−0.4 to +5.6) | Can't tell |
+
+- On the default lists the general model replaces the movement nudges that were learned for exactly those lists, and does not lose by it.
+- "Today's expert" in check 2 is today's list and first impression, then the half general, half hand-written judge. On the default lists that is without the nudges, so there it is not quite the player version.
+- Lessons and exam games were played by the engine from before COHERENCY-LEADER-MOVE, except the last exam games.
+- Not switched on for players.
+- Time per movement choice on the same positions (busy machine): player version 0.18 s, with the model 0.40 s; with the general judge 1.71 s without and 0.45 s with the model.
+
+#### The trained judge's estimate as an input (approved by the user on 2026-12-31; under way)
+
+- **What it is:** one more number for each move: the trained general judge's win chance with the unit standing there, less its win chance as things stand.
+  The answer starts as half of that number, and the network learns when to depart from it. Weights name the judge they were trained with; another judge is refused.
+- **So far**, mixed lists, ten trainings that each leave a tenth of the games out, 9,003 decisions, same choice as the harder thinking:
+
+| | Same choice | Against today's expert (95% range) |
+|---|---|---|
+| Today's expert | 33.1% | |
+| The trained judge alone | 31.4% | −1.7 |
+| Model without the estimate | 32.3% | −0.8 (−1.8 to +0.3) |
+| Model with the estimate | 32.9% | −0.2 (−1.1 to +0.7) |
+
+- With the estimate against without: +0.6 (−0.3 to +1.4). Not shown to help by itself.
+- **More lessons do help now:** all of them (about 7,500 in each training) against the first 3,500: +1.1 (+0.4 to +1.9). So another round is being made.
+- More nets (8 for 3) or slower learning of the parts taken from the judge: no difference.
+- **Cost:** a movement choice takes about four times as long as with the first model (1.6 s against 0.4 s on average, busy machine): the judge reads about 40 new cards for each move.
+
+**The final version** (`weights/general-movement-2.json`): trained on 14,905 decisions (12,368 to learn from, the rest to know when to stop).
+
+- Twice the lessons again (about 12,000 in each training) gave +0.1 (−0.5 to +0.8): that has levelled off. Over all 14,905 decisions, ten trainings: model 33.1%, today's expert 33.2% (−0.2, −0.9 to +0.6).
+- Tried and dropped, both worse on the same games: every decision counting equally, and learning the pick itself as well as how much better each move was.
+- Dice noise is not the limit: even with one play-out a move, a perfect chooser would match the harder thinking far more often than either does. Neither the network nor today's expert comes close.
+
