@@ -312,7 +312,7 @@ class Placement implements PlacementTool {
     const order = body.models.map((m, i) => ({ m, i, d: closest(m.base) })).sort((a, b) => a.d - b.d);
     for (const { m, i, d } of order) {
       // the engine reads up to 0.14" too much between ovals: contact, and how much closer a model gets, with that much to spare
-      const blur = m.base.round ? 0 : 0.15 * PX;
+      const blur = m.base.round && foes.every((f) => f.round || gap(m.base, f) > ENGAGED) ? 0 : 0.15 * PX;
       if (d <= 0.05 * PX + blur) continue; // 12.03: a model in base contact stays
       const rest = now.filter((_, k) => k !== i);
       // 12.03: closer to the closest target, and still engaged with every enemy this model was engaged with

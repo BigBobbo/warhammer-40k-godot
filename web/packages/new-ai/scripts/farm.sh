@@ -28,10 +28,10 @@ run() {
 }
 hand_in() {
   if [ $kind = selfplay ]; then node --no-warnings scripts/pack.ts "$work" "farm/$job-$(date +%H%M%S).pack.gz"
-  elif [ $kind = looks ] || [ $kind = moves ]; then
-    touch "$work/handed.txt"; (cd "$work"; ls | grep -E '(look|moves)[.]gz$' | grep -vxFf handed.txt > new.txt)
+  elif [ $kind = looks ]; then
+    touch "$work/handed.txt"; (cd "$work"; ls | grep -E 'look[.]gz$' | grep -vxFf handed.txt > new.txt)
     [ -s "$work/new.txt" ] && tar -C "$work" -cf "farm/$job-$(date +%H%M%S).tar" -T "$work/new.txt" && cat "$work/new.txt" >> "$work/handed.txt"
-  elif [ $kind = practice ]; then
+  elif [ $kind = practice ] || [ $kind = moves ]; then
     # one game a line, packed together: three times smaller than one by one
     touch "$work/handed.txt"; (cd "$work"; ls | grep -E '^p[0-9]+[.]json[.]gz$' | grep -vxFf handed.txt > new.txt)
     [ -s "$work/new.txt" ] && (cd "$work"; while read -r f; do zcat "$f"; echo; done < new.txt | xz -9 -T1) > "farm/$job-$(date +%H%M%S).jsonl.xz" && cat "$work/new.txt" >> "$work/handed.txt"
