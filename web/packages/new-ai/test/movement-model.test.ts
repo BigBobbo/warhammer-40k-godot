@@ -13,7 +13,7 @@ import { createJudge } from '../src/judge/index.ts';
 import { features } from '../src/judge/features.ts';
 import { createMoveModel, moveNames, readerFor } from '../src/models/movement.ts';
 import { createPlacement } from '../src/placement/index.ts';
-import { moveIdeas } from '../src/experts/movement.ts';
+import { moveIdeas, movementExpert } from '../src/experts/movement.ts';
 import { enemies, Prices } from '../src/experts/shared.ts';
 import type { Look } from '../src/experts/types.ts';
 
@@ -123,4 +123,21 @@ test('shooting guides: the most damage, and hidden now with a clear shot next tu
     }
   }
   assert.ok(asked >= 2 && waiting >= 2, `${asked} positions with a shot, ${waiting} places to wait`);
+});
+
+test('a leader whose unit has just died makes the move the game gave it', () => {
+  const LEADER = 'U_TRAJANN_VALORIS_A';
+  const move = { mode: 'NORMAL', mode_locked: true, completed: false, took_to_skies: false, move_cap_inches: 3, model_moves: [], staged_moves: [], original_positions: {}, original_rotations: {}, model_distances: {}, group_moves: [], is_reactive_move: true };
+  const l = look({ ...here, [LEADER]: [20, 12] }, (s) => {
+    const u = s.units[LEADER];
+    u.attached_to = US;
+    s.units[US].attachment_data = { attached_characters: [LEADER] };
+    for (const m of s.units[US].models) m.alive = false;
+    const m1 = u.models[0];
+    s.phase_state = { ...s.phase_state, movement: { ...s.phase_state?.movement, active_moves: { [LEADER]: { ...move, original_positions: { [`${LEADER}:${m1.id}`]: m1.position }, original_rotations: { [`${LEADER}:${m1.id}`]: 0 } } } } };
+  });
+  const options = movementExpert.suggest(l);
+  assert.ok(options.length > 0, 'it has something to do');
+  const sent = options.flatMap((o) => (o.finish?.() ?? o).actions);
+  assert.ok(sent.length > 0 && sent.every((a) => a.actor_unit_id === LEADER), JSON.stringify(sent[0]));
 });
