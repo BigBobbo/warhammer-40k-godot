@@ -186,6 +186,13 @@
     },
     {
       "act": "execute_script",
+      "multiline": true,
+      "equals": "ok",
+      "script": "var w = GameState.state[\"units\"][\"U_BATTLEWAGON_T\"]\nvar gear: Array = w[\"meta\"][\"wargear\"]\nvar at := gear.find(\"1x Kannon\")\nif at < 0:\n\treturn \"no Kannon in %s\" % str(gear)\ngear[at] = \"1x Killkannon\"\nw.erase(\"_loadout_version\")\nw[\"models\"][0].erase(\"ranged_loadout\")\nreturn \"ok\"",
+      "comment": "SETUP: swap the wagon's Kannon (36 inches) for the datasheet's other option, the Killkannon (24 inches). Only guns a unit really carries are listed, and nothing in the lesson's own kit is out of reach of the Custodian Guard."
+    },
+    {
+      "act": "execute_script",
       "script": "var pi = tree.root.get_node(\"/root/PhaseManager\").current_phase_instance\nif str(pi.active_shooter_id) == \"U_BATTLEWAGON_T\":\n\treturn \"ok\"\nvar press = InputEventJoypadButton.new()\npress.device = 0\npress.button_index = JOY_BUTTON_RIGHT_SHOULDER\npress.pressed = true\nInput.parse_input_event(press)\nvar rel = InputEventJoypadButton.new()\nrel.device = 0\nrel.button_index = JOY_BUTTON_RIGHT_SHOULDER\nrel.pressed = false\nInput.parse_input_event(rel)\nreturn \"ok\"",
       "multiline": true,
       "equals": "ok",
@@ -258,35 +265,11 @@
       "seconds": 0.5
     },
     {
-      "act": "simulate_joy_button",
-      "button_index": 12
-    },
-    {
-      "act": "wait_seconds",
-      "seconds": 0.5
-    },
-    {
-      "act": "simulate_joy_button",
-      "button_index": 12
-    },
-    {
-      "act": "wait_seconds",
-      "seconds": 0.5
-    },
-    {
-      "act": "simulate_joy_button",
-      "button_index": 12
-    },
-    {
-      "act": "wait_seconds",
-      "seconds": 0.5
-    },
-    {
       "act": "execute_script",
       "script": "return str(tree.current_scene.shooting_controller.selected_weapon_id)",
       "multiline": true,
       "equals": "killkannon_ranged",
-      "comment": "D-pad down walks the weapon rows: big shoota -> kannon frag -> kannon shell -> killkannon (24\", genuinely short of the Custodian Guard)"
+      "comment": "D-pad down onto the first weapon row: Killkannon (24\", genuinely short of the Custodian Guard)"
     },
     {
       "act": "execute_script",

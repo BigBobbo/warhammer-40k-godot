@@ -419,3 +419,97 @@ func test_t6_boyz_cannot_wipe_the_custodian_guard() -> void:
 			"%s: the Boyz + Warboss wiped the Custodian Guard in %d/%d seeded rolls (worst: %d of 4 slain) — the next lesson step needs someone left to swing back" % [
 				weapon_name, wipes, T6_WIPE_TRIALS, worst]
 		)
+
+
+# ------------------------------------------------------------------------
+# Every fixture: the board the units were placed on is the board the game loads.
+#
+# GameState reloads terrain from the layout FILE the save names and ignores the
+# copy baked into the save. That file (and the zone file) were re-generated
+# flipped left to right and the saves were not, so the lessons ran old unit
+# positions on mirrored terrain. Regenerate with
+# tools/sync_tutorial_fixtures_to_layout.py.
+# ------------------------------------------------------------------------
+const PX_PER_INCH := 40.0
+
+
+func _read_json(path: String) -> Dictionary:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return parsed if parsed is Dictionary else {}
+
+
+func _xy(p) -> Vector2:
+	if p is Vector2:
+		return p
+	if p is Array:
+		return Vector2(p[0], p[1])
+	return Vector2(p.x, p.y)
+
+
+# The same outline whatever corner it starts from or way round it is listed.
+func _same_outline(a, b, b_scale: float) -> bool:
+	if a.size() != b.size() or a.size() == 0:
+		return false
+	for p in a:
+		var found := false
+		for q in b:
+			if _xy(p).distance_to(_xy(q) * b_scale) < 1.0:
+				found = true
+				break
+		if not found:
+			return false
+	return true
+
+
+func test_baked_terrain_matches_the_layout_file_the_game_loads() -> void:
+	for name in FIXTURES:
+		var state := _load_fixture(name)
+		var layout_name := str(state.get("board", {}).get("terrain_layout", ""))
+		var pieces: Array = _read_json("res://terrain_layouts/%s.json" % layout_name).get("pieces", [])
+		assert_gt(pieces.size(), 0, "%s names a layout that exists: '%s'" % [name, layout_name])
+		var baked := {}
+		for feature in state.get("board", {}).get("terrain_features", []):
+			baked[str(feature.get("id", ""))] = feature.get("polygon", [])
+		assert_eq(baked.size(), pieces.size(), "%s: same number of terrain pieces as %s" % [name, layout_name])
+		var moved: Array = []
+		for piece in pieces:
+			var id := str(piece.get("id", ""))
+			if not baked.has(id) or not _same_outline(baked[id], piece.get("polygon", []), PX_PER_INCH):
+				moved.append(id)
+		assert_eq(moved, [], "%s: these pieces of %s are not where the units were placed around them" % [name, layout_name])
+
+
+func test_baked_deployment_zones_match_the_zone_file() -> void:
+	for name in FIXTURES:
+		var state := _load_fixture(name)
+		var deployment := str(state.get("meta", {}).get("deployment_type", ""))
+		var zones: Array = _read_json("res://deployment_zones/%s.json" % deployment).get("zones", [])
+		assert_gt(zones.size(), 0, "%s names a deployment that exists: '%s'" % [name, deployment])
+		var baked := {}
+		for zone in state.get("board", {}).get("deployment_zones", []):
+			baked[int(zone.get("player", 0))] = zone.get("poly", [])
+		for zone in zones:
+			var player := int(zone.get("player", 0))
+			assert_true(
+				baked.has(player) and _same_outline(baked[player], zone.get("poly", []), 1.0),
+				"%s: player %d's zone differs from %s" % [name, player, deployment]
+			)
+
+
+# T4 asks the player to aim EVERY gun of the Boyz and the attached Warboss at
+# the Witchseekers. If a ruin hides them from one bearer the step has no way to
+# finish except Skip Step.
+func test_t4_every_gun_can_be_aimed_at_the_witchseekers() -> void:
+	var state := _load_fixture("tutorial_t4_shoot")
+	for unit_id in ["U_BOYZ_T", "U_WARBOSS_T"]:
+		var guns := {}
+		var per_model: Dictionary = RulesEngine.get_unit_weapons(unit_id, state)
+		for model_id in per_model:
+			for weapon_id in per_model[model_id]:
+				if str(weapon_id).ends_with("_ranged"):
+					guns[weapon_id] = true
+		assert_gt(guns.size(), 0, "%s has guns" % unit_id)
+		var targets: Dictionary = RulesEngine.get_eligible_targets(unit_id, state)
+		var can_aim: Array = targets.get("U_WITCHSEEKERS_T", {}).get("weapons_in_range", [])
+		for weapon_id in guns:
+			assert_has(can_aim, weapon_id, "%s: %s can be aimed at the Witchseekers" % [unit_id, weapon_id])

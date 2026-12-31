@@ -168,7 +168,7 @@
     },
     {
       "act": "hover_board_at",
-      "x": 640.0,
+      "x": 1120.0,
       "y": 320.0,
       "comment": "park the pointer where the wagon will go so the ghost renders on the board - the rotation has to be VISIBLE in the screenshots below, not just readable off the controller"
     },
@@ -252,7 +252,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 640.0,
+      "x": 1120.0,
       "y": 320.0
     },
     {
@@ -281,7 +281,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 640.0,
+      "x": 1120.0,
       "y": 320.0,
       "shift": true,
       "comment": "shift+click the placed wagon to pick it back up - the gesture this step teaches"
@@ -301,7 +301,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 700.0,
+      "x": 1060.0,
       "y": 320.0,
       "comment": "drop 1.5in sideways: the wagon was turned 90deg so its long axis is horizontal, and the zone's y<=12in step sits just below"
     },
@@ -398,7 +398,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 1320.0,
+      "x": 440.0,
       "y": 700.0
     },
     {
@@ -407,7 +407,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 1320.0,
+      "x": 440.0,
       "y": 760.0,
       "comment": "Tight lays one rank of 5 per click - second rank"
     },
@@ -417,7 +417,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 1250.0,
+      "x": 510.0,
       "y": 640.0,
       "comment": "the Runtherd"
     },

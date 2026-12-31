@@ -9,10 +9,12 @@
   "description": "Tutorial lesson T7 driven with pad input. The Command phase has no board verbs, so the virtual cursor owns A and the panel buttons are reached by cursor-glide + A (the Waaagh button is below the scroll fold and the overlay scrolls it into view). Start ends the phase. The two mission dialogs are embedded modal Windows: PadRouter stands down for native-nav modals so a real player drives them with the D-pad and A, but synthetic joypad input cannot reach an embedded Window, so the scenario emits their buttons.",
   "steps": [
     { "act": "wait_seconds", "seconds": 1.5 },
+    { "act": "click_if_visible", "node": "/root/MainMenu/TutorialNudge/Margin/VBox/Footer/DismissNudgeButton", "comment": "fresh profile: the first-launch popup is up and holds the pad until it is answered. Dismiss it if present." },
+    { "act": "wait_seconds", "seconds": 0.5 },
     { "act": "simulate_joy_button", "button_index": 9, "comment": "LB claims pad mode" },
     { "act": "wait_seconds", "seconds": 0.3 },
     { "act": "execute_script", "script": "InputDeviceManager.is_pad_active()", "equals": true },
-    { "act": "simulate_joy_button", "button_index": 12 },
+    { "act": "pad_cursor_glide", "button_text": "Tutorial", "comment": "steer onto the menu's Tutorial button. A blind D-pad-down + A assumed Tutorial sat right under Start Game; Plan Editor and its dropdowns are there now. The D-pad route is covered by tut_menu_popup_pad_focus." },
     { "act": "wait_seconds", "seconds": 0.2 },
     { "act": "simulate_joy_button", "button_index": 0 },
     { "act": "expect_node_visible", "node": "/root/MainMenu/TutorialPicker", "timeout_s": 3.0 },

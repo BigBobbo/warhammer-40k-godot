@@ -63,7 +63,7 @@
     },
     {
       "act": "click_board_at",
-      "x": 608.0,
+      "x": 1152.0,
       "y": 500.0,
       "comment": "a Boyz model - board-token path selects the unit as shooter"
     },

@@ -1,0 +1,435 @@
+{
+  "id": "tut_menu_popup_pad_focus",
+  "covers": [
+    "tutorial.menu.popup_focus.pad"
+  ],
+  "edition": 11,
+  "description": "Main-menu tutorial popups on a controller. The first-launch popup and the lesson picker sit on top of the menu, but the D-pad used to walk straight out of them: one press down from 'Show me da ropes' landed on a dropdown behind the popup and A opened it. Both popups now keep the D-pad inside while they are up and give focus back to the menu when they close.",
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 2.0
+    },
+    {
+      "act": "execute_script",
+      "script": "TutorialManager.reset_progress()\ntree.root.get_node(\"/root/MainMenu\")._maybe_show_tutorial_nudge()\nreturn tree.root.get_node(\"/root/MainMenu/TutorialNudge\").visible",
+      "multiline": true,
+      "equals": true,
+      "comment": "fresh profile: the first-launch popup is up"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 9,
+      "comment": "LB claims pad mode"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.3
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "StartTrainingButton",
+      "comment": "the popup opens with its main button focused"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialNudge\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "D-pad down must not walk out of the popup onto the menu behind it"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialNudge\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "D-pad down again must not walk out of the popup onto the menu behind it"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialNudge\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "D-pad up must not walk out of the popup onto the menu behind it"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 14
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialNudge\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "D-pad right must not walk out of the popup onto the menu behind it"
+    },
+    {
+      "act": "screenshot",
+      "label": "01_focus_held_in_popup"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 13,
+      "comment": "D-pad left reaches the other choice"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "DismissNudgeButton"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 0,
+      "comment": "A = Not now"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "execute_script",
+      "script": "return tree.root.get_node(\"/root/MainMenu/TutorialNudge\").visible",
+      "multiline": true,
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "StartButton",
+      "comment": "closing the popup hands focus back to the menu, so the D-pad has somewhere to start from"
+    },
+    {
+      "act": "execute_script",
+      "script": "var q = [tree.root.get_node(\"/root/MainMenu\")]\nwhile not q.is_empty():\n\tvar n = q.pop_back()\n\tif str(n.name) == \"TutorialButton\":\n\t\tn.grab_focus()\n\t\treturn true\n\tfor c in n.get_children():\n\t\tq.append(c)\nreturn false",
+      "multiline": true,
+      "equals": true,
+      "comment": "put the focus on Tutorial"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 0,
+      "comment": "A opens the lesson picker"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/MainMenu/TutorialPicker",
+      "timeout_s": 3.0
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 12
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialPicker\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "twelve presses down: more than there are rows"
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "ClosePickerButton",
+      "comment": "and the walk ends on Close, the last stop"
+    },
+    {
+      "act": "screenshot",
+      "label": "02_picker_bottom"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 11
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.12
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialPicker\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside"
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "Play_full_course",
+      "comment": "and back up to the first row"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 13
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 14
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.2
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nvar p = tree.root.get_node(\"/root/MainMenu/TutorialPicker\")\nif f == null:\n\treturn \"no focus\"\nreturn \"inside\" if p.is_ancestor_of(f) else \"leaked to \" + str(f.name)",
+      "multiline": true,
+      "equals": "inside",
+      "comment": "left / right stay put as well"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1,
+      "comment": "B closes the picker"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "execute_script",
+      "script": "return tree.root.get_node(\"/root/MainMenu/TutorialPicker\").visible",
+      "multiline": true,
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "script": "var f = tree.root.get_viewport().gui_get_focus_owner()\nreturn \"none\" if f == null else str(f.name)",
+      "multiline": true,
+      "equals": "TutorialButton",
+      "comment": "focus returns to the button that opened it"
+    },
+    {
+      "act": "screenshot",
+      "label": "03_back_on_the_menu"
+    }
+  ]
+}

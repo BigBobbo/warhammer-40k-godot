@@ -1803,7 +1803,7 @@ Locks in use:
 
 ## Follow-up: Tutorials — re-author for the rotated 11e layouts (2026-10-26)
 
-- [ ] The 11e terrain layouts and deployment zones were rotated to the official
+- [x] The 11e terrain layouts and deployment zones were rotated to the official
   orientation (branch `claude/friendly-mccarthy-f4c0ws`; the 40kdc converter
   used to transpose = mirror them). The tutorials pin `take_and_hold_mirror_1`
   (`40k/data/tutorials/lessons/T2_deployment.json`) and their lessons/fixtures
@@ -1813,3 +1813,7 @@ Locks in use:
   (x -> 1760 - x px / 44 - x in), swap left/right wording, then delist
   `tut_t2_*`, `tut_t3_*`, `tut_t4_*` and `pad_nested_panel_walk` from
   `40k/tests/scenarios/_known_failures.txt` once their scenarios pass.
+  Done 2026-12-31: `tools/sync_tutorial_fixtures_to_layout.py` mirrors the saves
+  (`--check` reports drift) and `test_tutorial_fixture_geometry.gd` fails when they
+  no longer match the layout / zone files. The lessons themselves hold no board
+  coordinates, and their left/right wording is about screen panels, so it stays.

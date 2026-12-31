@@ -5496,6 +5496,11 @@ func _pad_cycle_ring() -> Array:
 	for unit_id in units:
 		if unit_id in units_shot:
 			continue
+		# 19.01: an attached CHARACTER shoots in its bodyguard's row, so it is not
+		# a stop of its own. Selecting it arms the bodyguard again, which sent the
+		# ring back to that unit and left every unit past the leader unreachable.
+		if current_phase.has_method("shooting_actor_for") and current_phase.shooting_actor_for(unit_id) != unit_id:
+			continue
 		if current_phase._can_unit_shoot(units[unit_id]):
 			ring.append(unit_id)
 	return ring

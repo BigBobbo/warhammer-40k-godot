@@ -136468,7 +136468,7 @@
   "id": "tut_full_course_chain_pad",
   "file": "tut_full_course_chain_pad.json",
   "fixture": null,
-  "totalSteps": 30,
+  "totalSteps": 32,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136488,6 +136488,22 @@
   "totalSteps": 29,
   "options": {
    "rng_seed": 4242,
+   "edition": 11
+  },
+  "phase": null,
+  "status": "out_of_scope",
+  "keptSteps": 0,
+  "asserts": 0,
+  "dropped": [],
+  "steps": [],
+  "reason": "no fixture (Main.initialize_default_state game set-up)"
+ },
+ {
+  "id": "tut_menu_popup_pad_focus",
+  "file": "tut_menu_popup_pad_focus.json",
+  "fixture": null,
+  "totalSteps": 93,
+  "options": {
    "edition": 11
   },
   "phase": null,
@@ -136519,7 +136535,7 @@
   "id": "tut_t1_basics",
   "file": "tut_t1_basics.json",
   "fixture": null,
-  "totalSteps": 107,
+  "totalSteps": 109,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136553,7 +136569,7 @@
   "id": "tut_t1_lock_it_in_start_glyph",
   "file": "tut_t1_lock_it_in_start_glyph.json",
   "fixture": null,
-  "totalSteps": 82,
+  "totalSteps": 83,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136570,7 +136586,7 @@
   "id": "tut_t1_pad_ack_button",
   "file": "tut_t1_pad_ack_button.json",
   "fixture": null,
-  "totalSteps": 99,
+  "totalSteps": 100,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136825,7 +136841,7 @@
   "id": "tut_t4_dakka_reassign_pad",
   "file": "tut_t4_dakka_reassign_pad.json",
   "fixture": null,
-  "totalSteps": 70,
+  "totalSteps": 65,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136910,7 +136926,7 @@
   "id": "tut_t5_ere_we_go_pad",
   "file": "tut_t5_ere_we_go_pad.json",
   "fixture": null,
-  "totalSteps": 65,
+  "totalSteps": 67,
   "options": {
    "rng_seed": 99,
    "edition": 11
@@ -136961,7 +136977,7 @@
   "id": "tut_t6_krumpin_pad",
   "file": "tut_t6_krumpin_pad.json",
   "fixture": null,
-  "totalSteps": 91,
+  "totalSteps": 98,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -136978,7 +136994,7 @@
   "id": "tut_t6_wrong_fighter_backout",
   "file": "tut_t6_wrong_fighter_backout.json",
   "fixture": null,
-  "totalSteps": 70,
+  "totalSteps": 76,
   "options": {
    "rng_seed": 4242,
    "edition": 11
@@ -137029,7 +137045,7 @@
   "id": "tut_t7_runnin_da_show_pad",
   "file": "tut_t7_runnin_da_show_pad.json",
   "fixture": null,
-  "totalSteps": 55,
+  "totalSteps": 57,
   "options": {
    "rng_seed": 4242,
    "edition": 11

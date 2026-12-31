@@ -116,9 +116,9 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 480.0,
+      "x": 1280.0,
       "y": 500.0,
-      "comment": "RB-2: a disembarking model is set up WHOLLY within 3\" of the wagon (its whole base inside the ring) — the corner clicks (808,500) (512,556) (780,552) poked out of the ring; the 10th Boy and the Warboss go beside the wagon's right side instead."
+      "comment": "RB-2: a disembarking model is set up WHOLLY within 3\" of the wagon (its whole base inside the ring) — the corner clicks (952,500) (1248,556) (980,552) poked out of the ring; the 10th Boy and the Warboss go beside the wagon's left side instead."
     },
     {
       "act": "simulate_joy_button",
@@ -126,7 +126,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 544.0,
+      "x": 1216.0,
       "y": 500.0
     },
     {
@@ -135,7 +135,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 608.0,
+      "x": 1152.0,
       "y": 500.0
     },
     {
@@ -144,7 +144,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 672.0,
+      "x": 1088.0,
       "y": 500.0
     },
     {
@@ -153,7 +153,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 736.0,
+      "x": 1024.0,
       "y": 500.0
     },
     {
@@ -162,7 +162,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 790.0,
+      "x": 970.0,
       "y": 500.0
     },
     {
@@ -171,7 +171,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 576.0,
+      "x": 1184.0,
       "y": 556.0
     },
     {
@@ -180,7 +180,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 640.0,
+      "x": 1120.0,
       "y": 556.0
     },
     {
@@ -189,7 +189,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 704.0,
+      "x": 1056.0,
       "y": 556.0
     },
     {
@@ -198,7 +198,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 775.0,
+      "x": 985.0,
       "y": 440.0
     },
     {
@@ -207,7 +207,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 775.0,
+      "x": 985.0,
       "y": 375.0
     },
     {
@@ -345,9 +345,9 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 672.0,
+      "x": 1088.0,
       "y": 540.0,
-      "comment": "The group carry warps the cursor onto the member nearest the formation centroid (MovementController.pad_group_anchor_world_pos) - with the wholly-within-3\" placement (RB-2: the 10th Boy and the Warboss stand beside the wagon's right side) that is m4 at board (672, 500) - so gliding to (672, 540) translates the WHOLE formation 40px (1\") straight away from the wagon. Away, not towards: the Battlewagon hull spans board x 561-719 / y 178-462, so a step towards it puts the middle of the front rank inside the hull and only the outer Boyz can be placed."
+      "comment": "The group carry warps the cursor onto the member nearest the formation centroid (MovementController.pad_group_anchor_world_pos) - with the wholly-within-3\" placement (RB-2: the 10th Boy and the Warboss stand beside the wagon's left side) that is m4 at board (1088,500) - so gliding to (1088,540) translates the WHOLE formation 40px (1\") straight away from the wagon. Away, not towards: the Battlewagon hull spans board x 1041-1199 / y 178-462, so a step towards it puts the middle of the front rank inside the hull and only the outer Boyz can be placed."
     },
     {
       "act": "simulate_joy_button",
@@ -558,7 +558,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 600.0,
+      "x": 1160.0,
       "y": 280.0,
       "comment": "steer the carried wagon - the glide drives the same cursor pipeline the left stick does, and the model rides the held synthetic LMB"
     },
@@ -599,7 +599,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 900.0,
+      "x": 860.0,
       "y": 600.0,
       "comment": "THE REPORTED PATH: the drop parked the cursor, but a real player is steering the stick when they read 'grab it wiv A' - so glide clear of the hull (the runner's already-there early-out would skip re-activating the cursor otherwise) and then back onto it below"
     },
@@ -654,7 +654,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 600.0,
+      "x": 1160.0,
       "y": 240.0
     },
     {

@@ -8,7 +8,7 @@
   ],
   "rng_seed": 4242,
   "edition": 11,
-  "description": "REPORTED SOFT-LOCK (T6 'Krumpin'', step 4 'PICK YER CHOPPA!'): the player activated the Warboss, realised the lesson wanted the Boyz, and pressed B to back out. The AttackAssignmentDialog is an AcceptDialog, so B (PadBindingManager points ui_cancel at the pad's Back button) just HID it — FightPhase.active_fighter_id stayed set to the Warboss, the fighter-selection panel had already been retired when the unit button was clicked, and nothing re-opened either. The whole right panel was left with just Suggest + the AI-speed dropdown for the D-pad to cycle, RB cycled nothing, and the only live action was End Fight Phase (forfeiting every unswung unit). This scenario drives that exact path on the pad, then again with the mouse (Escape and the on-screen button), and asserts the player lands back on a working fighter picker with both mobs selectable, the lesson rewound to step 3, and the activation completable afterwards.",
+  "description": "REPORTED SOFT-LOCK (T6 'Krumpin'', step 4 'PICK YER CHOPPA!'): the player armed a unit, changed their mind and pressed B to back out. The AttackAssignmentDialog is an AcceptDialog, so B (PadBindingManager points ui_cancel at the pad's Back button) just HID it: FightPhase.active_fighter_id stayed set, the fighter-selection panel had already been retired, and nothing re-opened either. The only live action was End Fight Phase (forfeiting every unswung unit). The original report was about picking the Warboss by mistake; since 19.03 he is attached and fights in the Boyz' row, so this now backs out of that row instead. The same row offers Epic Challenge first (it contains a CHARACTER), whose popup had the same flaw: B hid it without answering and the phase waited forever. Drives both on the pad (B on Epic Challenge declines it, B on the attack dialog backs out), then the on-screen back button with the mouse, and asserts the player lands back on a working fighter picker, the lesson rewound to step 3, and the activation completable afterwards.",
   "steps": [
     {
       "act": "wait_seconds",
@@ -123,8 +123,8 @@
     },
     {
       "act": "pad_cursor_glide",
-      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_T",
-      "comment": "THE MISTAKE: the lesson says Boyz, the player picks the Warboss. Both are Fights First (both charged), so the pick is legal — it is just not what the card asked for."
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BOYZ_T",
+      "comment": "arm the Boyz + Warboss row"
     },
     {
       "act": "simulate_joy_button",
@@ -136,10 +136,19 @@
     },
     {
       "act": "execute_script",
-      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible:\n\t\tvar stack = [c]\n\t\twhile not stack.is_empty():\n\t\t\tvar n = stack.pop_back()\n\t\t\tfor ch in n.get_children():\n\t\t\t\tstack.append(ch)\n\t\t\t\tif ch is Button and str(ch.text) == \"Decline\":\n\t\t\t\t\tch.pressed.emit()\n\t\t\t\t\treturn true\nreturn true",
+      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible and str(c.title).begins_with(\"Epic Challenge\"):\n\t\tvar f = c.gui_get_focus_owner()\n\t\treturn \"none\" if f == null else str(f.text)\nreturn \"no epic dialog\"",
       "multiline": true,
-      "equals": true,
-      "comment": "the Warboss is a CHARACTER, so selecting him offers Epic Challenge first — decline it"
+      "equals": "Use Epic Challenge (1 CP)",
+      "comment": "the unit contains a CHARACTER (the attached Warboss), so Epic Challenge is offered first"
+    },
+    {
+      "act": "screenshot",
+      "label": "00_epic_challenge_offered"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1,
+      "comment": "B on the Epic Challenge popup. AcceptDialog's ui_cancel default hid it without an answer, and the attack dialog never came."
     },
     {
       "act": "wait_seconds",
@@ -149,7 +158,7 @@
       "act": "execute_script",
       "script": "TutorialManager.current_step_id()",
       "equals": "assign_attacks",
-      "comment": "the wrong pick still advanced the lesson to step 4 — that is what put the player in front of a panel the card describes"
+      "comment": "B declined the stratagem and the activation carried on"
     },
     {
       "act": "expect_node_visible",
@@ -160,7 +169,7 @@
       "act": "execute_script",
       "script": "var d = tree.root.get_node(\"/root/AttackAssignmentDialog\")\nreturn str(d.unit_id)",
       "multiline": true,
-      "equals": "U_WARBOSS_T"
+      "equals": "U_BOYZ_T"
     },
     {
       "act": "execute_script",
@@ -211,14 +220,14 @@
     },
     {
       "act": "execute_script",
-      "script": "var base = \"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/\"\nvar out = []\nfor uid in [\"Fight_U_BOYZ_T\", \"Fight_U_WARBOSS_T\"]:\n\tvar b = tree.root.get_node_or_null(base + uid)\n\tif b == null:\n\t\tout.append(uid + \":missing\")\n\telse:\n\t\tout.append(uid + (\":enabled\" if not b.disabled else \":disabled\"))\nreturn \", \".join(out)",
+      "script": "var b = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BOYZ_T\")\nif b == null:\n\treturn \"missing\"\nreturn \"disabled\" if b.disabled else \"enabled\"",
       "multiline": true,
-      "equals": "Fight_U_BOYZ_T:enabled, Fight_U_WARBOSS_T:enabled",
-      "comment": "the Warboss is eligible AGAIN — cancelling un-stamped him in the FightSequencer, so backing out costs the player nothing"
+      "equals": "enabled",
+      "comment": "the unit is eligible AGAIN: cancelling un-stamped it in the FightSequencer, so backing out costs the player nothing"
     },
     {
       "act": "execute_script",
-      "script": "return tree.current_scene.fight_controller._pad_fight_action_buttons().size() >= 2",
+      "script": "return tree.current_scene.fight_controller._pad_fight_action_buttons().size() >= 1",
       "multiline": true,
       "equals": true,
       "comment": "the D-pad / bumpers have real fight rows to cycle again (this returned 0 while soft-locked, which is why the D-pad only walked Suggest <-> AI speed)"
@@ -227,8 +236,8 @@
       "act": "execute_script",
       "script": "var sel = tree.current_scene.fight_controller.unit_selector\nvar out = []\nfor i in range(sel.item_count):\n\tout.append(str(sel.get_item_text(i)))\nreturn \" / \".join(out)",
       "multiline": true,
-      "equals": "Boyz [CAN PICK] / Custodian Guard / Warboss [CAN PICK]",
-      "comment": "REPORTED: 'it says Boyz are active, but it selected the Warboss'. [ACTIVE] used to be pure list arithmetic (index == units_that_fought.size()), so row 0 always read [ACTIVE]. It now tracks the real active_fighter_id."
+      "equals": "Boyz [CAN PICK] / Custodian Guard",
+      "comment": "[ACTIVE] used to be pure list arithmetic (index == units_that_fought.size()), so row 0 always read [ACTIVE]. It now tracks the real active_fighter_id."
     },
     {
       "act": "execute_script",
@@ -243,7 +252,7 @@
     {
       "act": "pad_cursor_glide",
       "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BOYZ_T",
-      "comment": "now do what the lesson asked"
+      "comment": "arm it again"
     },
     {
       "act": "simulate_joy_button",
@@ -252,6 +261,15 @@
     {
       "act": "wait_seconds",
       "seconds": 3.0
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1,
+      "comment": "a cancelled activation starts over, so Epic Challenge is offered again; B declines it again"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 2.0
     },
     {
       "act": "expect_node_visible",
@@ -308,6 +326,17 @@
     {
       "act": "wait_seconds",
       "seconds": 3.0
+    },
+    {
+      "act": "execute_script",
+      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible and str(c.title).begins_with(\"Epic Challenge\"):\n\t\tfor btn in c.find_children(\"*\", \"Button\", true, false):\n\t\t\tif btn.text == \"Decline\":\n\t\t\t\tbtn.pressed.emit()\n\t\t\t\treturn \"declined\"\nreturn \"no epic dialog\"",
+      "multiline": true,
+      "equals": "declined",
+      "comment": "a cancelled activation starts over, so Epic Challenge is offered again; the Decline button this time"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 2.0
     },
     {
       "act": "expect_node_visible",

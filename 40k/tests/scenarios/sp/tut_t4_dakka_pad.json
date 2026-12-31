@@ -36,8 +36,9 @@
       "equals": true
     },
     {
-      "act": "simulate_joy_button",
-      "button_index": 12
+      "act": "pad_cursor_glide",
+      "button_text": "Tutorial",
+      "comment": "steer onto the menu's Tutorial button. A blind D-pad-down + A assumed Tutorial sat right under Start Game; Plan Editor and its dropdowns are there now. The D-pad route is covered by tut_menu_popup_pad_focus."
     },
     {
       "act": "wait_seconds",
@@ -391,7 +392,12 @@
     {
       "act": "screenshot",
       "label": "05b_dice_log_pad",
-      "region": [0, 100, 360, 760]
+      "region": [
+        0,
+        100,
+        360,
+        760
+      ]
     },
     {
       "act": "execute_script",
