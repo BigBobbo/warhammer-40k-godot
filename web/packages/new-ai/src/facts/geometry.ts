@@ -94,7 +94,28 @@ export function gap(a: Base, b: Base): number {
   if (a.geo.base_type === 'rectangular' && b.round) return toRectangle(a, b);
   if (b.geo.base_type === 'rectangular' && a.round) return toRectangle(b, a);
   if (modelsOverlap(a, b)) return 0;
-  return modelDistancePxState(dictOf(a), dictOf(b));
+  const d = modelDistancePxState(dictOf(a), dictOf(b));
+  // the engine measures an oval between points along its rim: up to 0.14" too much, so bases that just overlap look apart
+  return d < 0.2 * PX && (rimInside(a, b) || rimInside(b, a)) ? 0 : d;
+}
+
+/** Is a point of the rim of `a` inside `b`? */
+function rimInside(a: Base, b: Base): boolean {
+  const half = (x: Base): [number, number] => { const d = x.geo.base_dimensions as Dict; return x.round ? [x.r, x.r] : [(Number(d.length ?? x.geo.base_mm) / 2) * MM, (Number(d.width ?? x.geo.base_mm) / 2) * MM]; };
+  const [[l, w], [L, W]] = [half(a), half(b)];
+  const [c, s, C, S] = [Math.cos(a.rot), Math.sin(a.rot), Math.cos(b.rot), Math.sin(b.rot)];
+  const square = b.geo.base_type === 'rectangular';
+  for (let i = 0; i < 96; i++) {
+    const t = (i * Math.PI) / 48;
+    let [u, v] = [l * Math.cos(t), w * Math.sin(t)];
+    if (a.geo.base_type === 'rectangular') { const k = Math.max(Math.abs(u) / l, Math.abs(v) / w); u /= k; v /= k; }
+    const x = a.x + u * c - v * s - b.x;
+    const y = a.y + u * s + v * c - b.y;
+    const p = (x * C + y * S) / L;
+    const q = (y * C - x * S) / W;
+    if (square ? Math.max(Math.abs(p), Math.abs(q)) < 1 : p * p + q * q < 1) return true;
+  }
+  return false;
 }
 
 /** px from a round base to a rectangular hull. */

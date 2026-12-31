@@ -55,16 +55,20 @@ export interface GameSetup {
   /** The army in seat 1 (the other plays seat 2). */
   first: ArmyId;
   seed: number;
+  /** Other lists than the two default ones, for seats 1 and 2: a file of 40k/armies, or a list made on the spot. */
+  lists?: readonly [ListOf, ListOf];
 }
+export type ListOf = string | { readonly name: string; readonly text: string };
 
 /** `alone`: without the bookkeeping other players need (RoomOptions.alone): the same game, sooner. */
 export function newRoom(g: GameSetup, alone = false): Room {
   const t = tables();
   const second: ArmyId = g.first === 'custodes' ? 'orks' : 'custodes';
   const a = { 1: ARMIES[g.first], 2: ARMIES[second] };
+  const army = (seat: 1 | 2): { name: string; text: string } => { const l = g.lists?.[seat - 1] ?? a[seat].file; return typeof l === 'string' ? { name: l, text: armyText(l) } : l; };
   const board = boardOf(g.board);
   const { state, problems } = buildNewGame(t, {
-    armies: { 1: { name: a[1].file, text: armyText(a[1].file) }, 2: { name: a[2].file, text: armyText(a[2].file) } },
+    armies: { 1: army(1), 2: army(2) },
     dispositions: { 1: board.dispositions?.[0] ?? a[1].disposition, 2: board.dispositions?.[1] ?? a[2].disposition },
     deployment: board.deployment,
     terrain: board.terrain,

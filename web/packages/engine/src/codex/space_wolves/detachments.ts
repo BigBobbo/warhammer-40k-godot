@@ -25,6 +25,7 @@
 import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { enhKey, enhancementNames } from '../../data/army/godot.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { ENHANCEMENTS } from '../../data/army/listbuild/sw-enhancements.ts';
 import { swDetachmentsValidate } from '../../data/army/listbuild/sw-validation.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -417,7 +418,9 @@ export const meleeLanceSource = (state: Dict, attacker: Dict): string => (Object
 export const chargeRerollSource = (state: Dict, u: Dict): string => (Object.keys(groupBearer(state, u, PREYSLAYER)).length > 0 ? 'Preyslayer' : '');
 
 /** move_bonus_inches: Wolf-Touched +2". */
-export const moveBonusInches = (state: Dict, u: Dict): number => (Object.keys(groupBearer(state, u, WOLF_TOUCHED)).length > 0 ? WOLF_TOUCHED_MOVE_IN : 0.0);
+export const moveBonusInches = (state: Dict, u: Dict): number => (
+  // GODOT DEFECT MIXED-MOVE (copied): the whole unit gets it. Fixed: "This model has: +2" M." is the bearer alone.
+  godotDefectOn(state, 'MIXED-MOVE') ? (Object.keys(groupBearer(state, u, WOLF_TOUCHED)).length > 0 ? WOLF_TOUCHED_MOVE_IN : 0.0) : hasEnh(state, u, WOLF_TOUCHED) ? WOLF_TOUCHED_MOVE_IN : 0.0);
 
 /** leader_extras (SWEnhancements11e.gd:249): Wolf-Touched lets the bearer lead WULFEN units. */
 export const leaderExtras = (state: Dict, character: Dict): string[] => (hasEnh(state, character, WOLF_TOUCHED) ? ['WULFEN'] : []);
