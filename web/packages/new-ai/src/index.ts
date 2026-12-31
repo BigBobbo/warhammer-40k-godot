@@ -10,6 +10,8 @@ export { createLeaning, withoutNudges } from './leanings.ts';
 export { createMovementExpert } from './experts/movement.ts';
 export { createMoveModel } from './models/movement.ts';
 export type { MoveModel, MoveWeights } from './models/movement.ts';
+export { createGeneralMoveModel } from './models/general-movement.ts';
+export type { GeneralMoveWeights } from './models/general-movement.ts';
 export type { Lean, Leanings } from './leanings.ts';
 export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';

@@ -455,74 +455,93 @@ const RINGS2 = { friend: [3, 6, 9, 12], foe: [3, 6, 9, 12, 18, 24] } as const;
 
 /** Every card of a position. */
 export function cardsOf(w: World): Cards {
+  const d = dealer(w);
+  return { 1: d.side(1), 2: d.side(2) };
+}
+
+/** What a unit's cards say about each enemy, in short: for the card of a move. */
+export interface Ties { readonly foes: readonly { readonly id: string; readonly gap: number; readonly sees: boolean; readonly could: boolean; readonly seen: boolean }[]; readonly friends: readonly { readonly id: string; readonly gap: number }[]; readonly on: readonly boolean[] }
+/** Cards one at a time: an imagined move changes the cards of one unit most, and a model that scores moves reads only that one. */
+export interface Dealer { readonly unit: (b: Body) => UnitCard; readonly side: (s: Seat) => SideCards; readonly ties: (b: Body) => Ties }
+export function dealer(w: World): Dealer {
   const t = w.table;
   const all = [...w.bodies.values()];
   const table = all.filter(onTable);
   const g = groundOf(w);
   const on = { 1: table.filter((b) => b.owner === 1), 2: table.filter((b) => b.owner === 2) };
   const locked = on[1].some((a) => on[2].some((b) => engaged(a, b)));
-  const ties = new Map<string, Tie>();
+  const bound = new Map<string, Tie>();
   const tie = (a: Body, b: Body): Tie => {
     if (!locked) return 'free';
     const k = `${a.id}|${b.id}`;
-    let v = ties.get(k);
-    if (!v) ties.set(k, (v = tieOf(a, b, on[b.owner], on[a.owner])));
+    let v = bound.get(k);
+    if (!v) bound.set(k, (v = tieOf(a, b, on[b.owner], on[a.owner])));
     return v;
   };
-  const cards = (s: Seat): SideCards => {
-    const e = other(s);
-    const units = all.filter((b) => b.owner === s).map((b): UnitCard => {
-      const here = onTable(b);
-      const foes = here ? on[e].map((x) => foeLink(b, x, t, tie(b, x), tie(x, b))) : [];
-      const back = here ? on[e].map((x) => foeLink(x, b, t, tie(x, b), tie(b, x))) : [];
-      let nearest = -1;
-      foes.forEach((l, i) => { if (nearest < 0 || l.gap < foes[nearest].gap) nearest = i; });
-      const front = nearest < 0 ? null : on[e][nearest];
-      const mates = all.filter((x) => x.owner === s && x !== b && (bothOn(b, x) || x.inside === b.id || b.inside === x.id));
-      const friends = mates.map((x) => friendLink(b, x, w, here && front && centreBetween(b, x, front) ? front : null));
-      const src = standsAs(b, w);
-      const goals = src ? claimOf(src, t).map((c, i) => {
-        const o = t.objectives[i];
-        const mine = src === b ? c.oc : 0;
-        open('claim'); group = 'claim';
-        far('gap', c.inches); flag('on', c.inches <= 0); put('oc', mine / 10); flag('normal', c.inches <= b.stats.move); flag('advance', c.inches <= b.stats.move + 3.5); flag('charge', c.inches <= b.stats.move + 7); flag('twoTurns', c.inches <= b.stats.move * 2);
-        flag('myHome', o.home === s); flag('foeHome', o.home === e); flag('central', o.central); flag('expansion', o.noMansLand && !o.central); flag('mine', g.now[i] === s); flag('its', g.now[i] === e);
-        put('others', (g.on[s][i] - mine) / 10); put('foeOc', g.on[e][i] / 10); put('foeSoon', g.soon[e][i] / 20); put('mineSoon', g.soon[s][i] / 20); flag('decides', g.on[s][i] > g.on[e][i] && g.on[s][i] - mine <= g.on[e][i]);
-        flag('heldAtStart', w.heldAtStart[s].includes(o.id));
-        return close();
-      }) : [];
-      // the card itself: what never changes, where it is, and the two put together with everybody else
-      const parts = [self(b), place(b, w)];
-      open('unit'); group = 'friends';
-      const gaps = friends.map((l) => l.gap);
-      for (const r of RINGS2.friend) put(`within${r}`, gaps.filter((x) => x <= r).length / 4);
-      const least = (f: (x: Body) => boolean): number => Math.min(60, ...friends.filter((_l, i) => f(mates[i])).map((l) => l.gap));
-      far('nearest', least(() => true)); far('character', least((x) => has(x, 'CHARACTER'))); far('transport', least((x) => x.stats.capacity > 0)); flag('alone', here && !gaps.some((x) => x <= 9));
-      group = 'foes';
-      for (const r of RINGS2.foe) put(`within${r}`, foes.filter((l) => l.gap <= r).length / 4);
-      far('nearest', nearest < 0 ? 60 : foes[nearest].gap);
-      let [threat, prey] = [-1, -1];
-      back.forEach((l, i) => { if (l.shoot + l.melee > (threat < 0 ? 0 : back[threat].shoot + back[threat].melee)) threat = i; });
-      foes.forEach((l, i) => { const v = (x: number): number => Math.min(1, foes[x].shoot + foes[x].melee) * on[e][x].stats.points; if (l.shoot + l.melee > 0 && (prey < 0 || v(i) > v(prey))) prey = i; });
-      far('mostDangerous', threat < 0 ? 60 : back[threat].gap); far('bestTarget', prey < 0 ? 60 : foes[prey].gap);
-      put('seeIt', foes.filter((l) => l.sees).length / 6); put('couldSeeIt', back.filter((l) => l.could).length / 6); put('itCouldSee', foes.filter((l) => l.could).length / 6); put('engagedWith', foes.filter((l) => l.gap <= ENGAGED / PX).length / 2);
-      group = 'faces';
-      const cap = (x: number): number => Math.min(2, x);
-      const [shoot, melee] = [back.reduce((x, l) => x + l.shoot, 0), back.reduce((x, l) => x + l.melee, 0)];
-      put('shoot', cap(shoot)); put('melee', cap(melee)); put('all', cap(shoot + melee)); put('worst', threat < 0 ? 0 : cap(back[threat].shoot + back[threat].melee)); put('destroyed', 1 - back.reduce((x, l) => x * (1 - l.kill), 1));
-      group = 'offers';
-      put('best', prey < 0 ? 0 : cap(foes[prey].shoot + foes[prey].melee)); put('bestWorth', prey < 0 ? 0 : (Math.min(1, foes[prey].shoot + foes[prey].melee) * on[e][prey].stats.points) / 300); put('kill', Math.max(0, ...foes.map((l) => l.kill)));
-      put('shoots', Math.max(0, ...foes.map((l) => l.shoot))); put('fights', Math.max(0, ...foes.map((l) => l.melee)));
-      group = 'time';
-      put('round', w.round / 5); flag('myTurn', w.turn === s); put('turnsLeft', turnsLeft(w, s) / 5); put('phase', Math.max(0, w.phase - 5) / 6); flag('beforeMove', w.phase <= 7); flag('beforeShooting', w.phase <= 8); flag('beforeCharge', w.phase <= 9);
-      const rest = close();
-      const card = new Float32Array(parts[0].length + parts[1].length + rest.length);
-      card.set(parts[0]); card.set(parts[1], parts[0].length); card.set(rest, parts[0].length + parts[1].length);
-      return { body: b, card, weapons: weaponsOf(b), friends: friends.map((l) => l.card), foes: foes.map((l) => l.card), claims: goals };
-    });
-    return { units, goals: t.objectives.map((_o, i) => goalCard(w, s, i, g)), areas: areas(t).map((_a, i) => areaCard(w, s, i, table)), battle: battleCard(w, s, g) };
+  const pairs = (b: Body): { foes: Link[]; back: Link[] } => {
+    const e = other(b.owner);
+    return onTable(b) ? { foes: on[e].map((x) => foeLink(b, x, t, tie(b, x), tie(x, b))), back: on[e].map((x) => foeLink(x, b, t, tie(x, b), tie(b, x))) } : { foes: [], back: [] };
   };
-  return { 1: cards(1), 2: cards(2) };
+  const unit = (b: Body): UnitCard => {
+    const s = b.owner;
+    const e = other(s);
+    const here = onTable(b);
+    const { foes, back } = pairs(b);
+    let nearest = -1;
+    foes.forEach((l, i) => { if (nearest < 0 || l.gap < foes[nearest].gap) nearest = i; });
+    const front = nearest < 0 ? null : on[e][nearest];
+    const mates = all.filter((x) => x.owner === s && x !== b && (bothOn(b, x) || x.inside === b.id || b.inside === x.id));
+    const friends = mates.map((x) => friendLink(b, x, w, here && front && centreBetween(b, x, front) ? front : null));
+    const src = standsAs(b, w);
+    const goals = src ? claimOf(src, t).map((c, i) => {
+      const o = t.objectives[i];
+      const mine = src === b ? c.oc : 0;
+      open('claim'); group = 'claim';
+      far('gap', c.inches); flag('on', c.inches <= 0); put('oc', mine / 10); flag('normal', c.inches <= b.stats.move); flag('advance', c.inches <= b.stats.move + 3.5); flag('charge', c.inches <= b.stats.move + 7); flag('twoTurns', c.inches <= b.stats.move * 2);
+      flag('myHome', o.home === s); flag('foeHome', o.home === e); flag('central', o.central); flag('expansion', o.noMansLand && !o.central); flag('mine', g.now[i] === s); flag('its', g.now[i] === e);
+      put('others', (g.on[s][i] - mine) / 10); put('foeOc', g.on[e][i] / 10); put('foeSoon', g.soon[e][i] / 20); put('mineSoon', g.soon[s][i] / 20); flag('decides', g.on[s][i] > g.on[e][i] && g.on[s][i] - mine <= g.on[e][i]);
+      flag('heldAtStart', w.heldAtStart[s].includes(o.id));
+      return close();
+    }) : [];
+    // the card itself: what never changes, where it is, and the two put together with everybody else
+    const parts = [self(b), place(b, w)];
+    open('unit'); group = 'friends';
+    const gaps = friends.map((l) => l.gap);
+    for (const r of RINGS2.friend) put(`within${r}`, gaps.filter((x) => x <= r).length / 4);
+    const least = (f: (x: Body) => boolean): number => Math.min(60, ...friends.filter((_l, i) => f(mates[i])).map((l) => l.gap));
+    far('nearest', least(() => true)); far('character', least((x) => has(x, 'CHARACTER'))); far('transport', least((x) => x.stats.capacity > 0)); flag('alone', here && !gaps.some((x) => x <= 9));
+    group = 'foes';
+    for (const r of RINGS2.foe) put(`within${r}`, foes.filter((l) => l.gap <= r).length / 4);
+    far('nearest', nearest < 0 ? 60 : foes[nearest].gap);
+    let [threat, prey] = [-1, -1];
+    back.forEach((l, i) => { if (l.shoot + l.melee > (threat < 0 ? 0 : back[threat].shoot + back[threat].melee)) threat = i; });
+    foes.forEach((l, i) => { const v = (x: number): number => Math.min(1, foes[x].shoot + foes[x].melee) * on[e][x].stats.points; if (l.shoot + l.melee > 0 && (prey < 0 || v(i) > v(prey))) prey = i; });
+    far('mostDangerous', threat < 0 ? 60 : back[threat].gap); far('bestTarget', prey < 0 ? 60 : foes[prey].gap);
+    put('seeIt', foes.filter((l) => l.sees).length / 6); put('couldSeeIt', back.filter((l) => l.could).length / 6); put('itCouldSee', foes.filter((l) => l.could).length / 6); put('engagedWith', foes.filter((l) => l.gap <= ENGAGED / PX).length / 2);
+    group = 'faces';
+    const cap = (x: number): number => Math.min(2, x);
+    const [shoot, melee] = [back.reduce((x, l) => x + l.shoot, 0), back.reduce((x, l) => x + l.melee, 0)];
+    put('shoot', cap(shoot)); put('melee', cap(melee)); put('all', cap(shoot + melee)); put('worst', threat < 0 ? 0 : cap(back[threat].shoot + back[threat].melee)); put('destroyed', 1 - back.reduce((x, l) => x * (1 - l.kill), 1));
+    group = 'offers';
+    put('best', prey < 0 ? 0 : cap(foes[prey].shoot + foes[prey].melee)); put('bestWorth', prey < 0 ? 0 : (Math.min(1, foes[prey].shoot + foes[prey].melee) * on[e][prey].stats.points) / 300); put('kill', Math.max(0, ...foes.map((l) => l.kill)));
+    put('shoots', Math.max(0, ...foes.map((l) => l.shoot))); put('fights', Math.max(0, ...foes.map((l) => l.melee)));
+    group = 'time';
+    put('round', w.round / 5); flag('myTurn', w.turn === s); put('turnsLeft', turnsLeft(w, s) / 5); put('phase', Math.max(0, w.phase - 5) / 6); flag('beforeMove', w.phase <= 7); flag('beforeShooting', w.phase <= 8); flag('beforeCharge', w.phase <= 9);
+    const rest = close();
+    const card = new Float32Array(parts[0].length + parts[1].length + rest.length);
+    card.set(parts[0]); card.set(parts[1], parts[0].length); card.set(rest, parts[0].length + parts[1].length);
+    return { body: b, card, weapons: weaponsOf(b), friends: friends.map((l) => l.card), foes: foes.map((l) => l.card), claims: goals };
+  };
+  const side = (s: Seat): SideCards => ({ units: all.filter((b) => b.owner === s).map(unit), goals: t.objectives.map((_o, i) => goalCard(w, s, i, g)), areas: areas(t).map((_a, i) => areaCard(w, s, i, table)), battle: battleCard(w, s, g) });
+  const ties = (b: Body): Ties => {
+    const { foes, back } = pairs(b);
+    return {
+      foes: foes.map((l, i) => ({ id: on[other(b.owner)][i].id, gap: l.gap, sees: l.sees, could: l.could, seen: back[i].could })),
+      friends: onTable(b) ? on[b.owner].filter((x) => x !== b).map((x) => ({ id: x.id, gap: friendLink(b, x, w, null).gap })) : [],
+      on: onTable(b) ? claimOf(b, t).map((c) => c.inches <= 0) : t.objectives.map(() => false),
+    };
+  };
+  return { unit, side, ties };
 }
 
 /** A friend is worth asking about the screen only when it is nearer to the enemy than the unit is. */
