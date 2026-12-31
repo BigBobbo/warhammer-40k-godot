@@ -1832,7 +1832,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Rule**: 11e 03.03: a move ends with the unit in coherency; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `MovementPhase._validate_unit_coherency_after_move` reads the bodyguard's models only, so a unit may leave its leader behind; it also finds a staged model by its id alone, so the leader's "m1" counts as the unit's own "m1", and it measures the bases as they were turned before the move. A legal move could be refused, with no other way to end it.
 - **Fix (web)**: `wholeUnitCoherency` (`engine/phases/movement/moves.ts`), behind `!godotDefect(ctx,'COHERENCY-LEADER-MOVE')`: every living model of the Attached unit where it will stand, as it was turned; whoever was not placed goes along as before. In `FIXED_DEFECT_IDS`.
-- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/coherency-leader-move.test.ts` (both profiles). Found by a new AI match that could not end (Warbikers with a Deffkilla Wartrike). **Risk**: M.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/coherency-leader-move.test.ts` (both profiles); `ai/test/oval-coherency-fixed-y3.test.ts` holds it back where it shows the old refusal. Found by a new AI match that could not end (Warbikers with a Deffkilla Wartrike). **Risk**: M.
 
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.

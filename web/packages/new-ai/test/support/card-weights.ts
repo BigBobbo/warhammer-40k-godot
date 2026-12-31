@@ -40,3 +40,10 @@ export function madeUpMoves(seed: number): GeneralMoveWeights {
     members: [{ weapon: m.weapon, friend: m.friend, foe: m.foe, claim: m.claim, goal: m.goal, area: m.area, unit: m.unit, position: [layer(table, 10), layer(10, 6)], head: [layer(6 + 3 * units + n, 9), layer(9, 2)] }],
   };
 }
+
+/** The same weights shown a judge's estimate as well: the network passes the number over, past it it counts `trust` times. */
+export function withJudge(k: GeneralMoveWeights, name: string, trust: number): GeneralMoveWeights {
+  const more = (s: string, x: number): string => pack(Float32Array.from([...plain(s), x]));
+  const wider = (l: PackedLayer): PackedLayer => { const w = plain(l.w); const ins = w.length / l.n; return { ...l, w: pack(Float32Array.from(Array.from({ length: l.n }, (_, i) => [...w.slice(i * ins, (i + 1) * ins), 0]).flat())) }; };
+  return { ...k, judge: { file: '', name }, moveScale: [more(k.moveScale[0], 0), more(k.moveScale[1], 1), more(k.moveScale[2], 1)], members: k.members.map((m) => ({ ...m, trust, head: [wider(m.head[0]!), ...m.head.slice(1)] })) };
+}
