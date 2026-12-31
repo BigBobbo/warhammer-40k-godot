@@ -10,6 +10,7 @@ import { bestVolley, bodyGap, ENGAGED, hidden } from '../facts/threat.ts';
 import { asTarget, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
+import { extraMove } from './extra.ts';
 import { enemies, flag, outcomesOf, Prices, step } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
@@ -22,6 +23,8 @@ const CARRY_ON = ['ALLOCATE_SAVES', 'APPLY_SAVES', 'CONTINUE_TO_WOUNDS', 'CONTIN
 export const shootingExpert: Expert = {
   name: NAME,
   suggest(look) {
+    const extra = extraMove(look, NAME);
+    if (extra) return extra;
     for (const t of CARRY_ON) {
       const a = look.offers.find((o) => o.type === t);
       if (a) return [step(look, NAME, 'carry on', [t === 'APPLY_SAVES' ? { type: 'ALLOCATE_SAVES', payload: {}, player: look.seat } : clean(a, look.seat)])];

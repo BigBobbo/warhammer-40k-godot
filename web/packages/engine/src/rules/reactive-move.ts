@@ -239,7 +239,7 @@ export function validateReactiveMove(env: MoveEnv, kind: string, unitId: string,
     const movedPx = dist(start, dest);
     if (movedPx > maxPx + tolPx) violations.push(gdFormat('%s moved %.1f" (max %.1f")', [modelLabel(key, board), movedPx / PX_PER_INCH, maxInches]));
     if (movedPx > 0.01) {
-      if (modelOutsideBoard(dest, m)) violations.push(`${modelLabel(key, board)} would leave the battlefield`);
+      if (modelOutsideBoard(dest, m, board)) violations.push(`${modelLabel(key, board)} would leave the battlefield`);
       const kw = (get(get(u, 'meta', {}), 'keywords', []) ?? []) as unknown[];
       if (modelOverlapsAnyWall(env.ctx, env.state as never, m, dest, Number(get(m, 'rotation', 0.0)), kw)) violations.push(`${modelLabel(key, board)} would end inside impassable terrain`);
     }
@@ -375,7 +375,7 @@ function placementClear(unitId: string, key: string, trial: Positions, board: Di
   const units = unitsOf(hypo);
   const [uid, idx] = splitKey(key);
   const m = modelAtKey(units, key);
-  if (modelOutsideBoard(pos(m)!, m)) return false;
+  if (modelOutsideBoard(pos(m)!, m, board)) return false;
   for (const oid of Object.keys(units)) {
     const ou = units[oid];
     if (get(ou, 'embarked_in', null) !== null) continue;

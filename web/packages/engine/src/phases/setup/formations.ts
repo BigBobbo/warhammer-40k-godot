@@ -699,7 +699,10 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   // must be the Warlord (_validate_designate_warlord then refuses them). Fixed: with a Supreme Commander
   // ("If this model is in your army, it must be your WARLORD") only that unit is offered.
   const sc = godotDefect(ctx, 'Y2-5') ? '' : supremeCommander(state, cur);
-  if (chars.length > 1) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord && (sc === '' || c === sc)) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
+  // GODOT DEFECT WARLORD-BLOCKED (copied): nothing is offered when only one CHARACTER may be the Warlord, also when the list
+  // names another one who may not (Anathema Psykana): the battle formations can then never be confirmed. Fixed: that one is offered.
+  const stuck = !godotDefect(ctx, 'WARLORD-BLOCKED') && allCharacters(state, cur).some((c) => getUnit(state, c).meta?.is_warlord && !chars.includes(c));
+  if (chars.length > 1 || stuck) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord && (sc === '' || c === sc)) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;
 }
