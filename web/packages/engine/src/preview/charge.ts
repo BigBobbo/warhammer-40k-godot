@@ -103,7 +103,7 @@ export function chargeModelDrop(ctx: EngineContext, state: State, unitId: string
   if (ref !== null && path.length > 0) {
     const end = path[path.length - 1];
     const pos = chargeModelPos({ position: Array.isArray(end) ? { x: end[0], y: end[1] } : end });
-    if (modelOutsideBoard(pos, ref.model)) errors.push({ category: 'BOARD', detail: `Model ${str(pathKey)} would end off the battlefield` });
+    if (modelOutsideBoard(pos, ref.model, state)) errors.push({ category: 'BOARD', detail: `Model ${str(pathKey)} would end off the battlefield` });
   }
   return { ok: errors.length === 0, errors };
 }

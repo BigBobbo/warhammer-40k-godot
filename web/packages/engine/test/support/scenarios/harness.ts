@@ -3243,7 +3243,7 @@ export class ScenarioRun {
       return modelsOverlapPx(checkModel, other);
     }));
     const what = `${sw.unitId}/${key}`;
-    if (overlaps || modelOutsideBoard(pos, model)) {
+    if (overlaps || modelOutsideBoard(pos, model, null)) {
       this.ctx.logger.info(`[scenario harness] Sweeping Advance drag ${what}: ${overlaps ? 'overlaps a model' : 'off the board'} — reverted`);
       sw.current.set(key, original);
       return { status: 'pass' };
@@ -3437,7 +3437,7 @@ export class ScenarioRun {
     // _clamped_placement_position (placement_clamp_to_exclusion, on by default): unchanged outside every bubble.
     const bubbles = reinforcementExclusionBubbles(this.state, sw.unitId, Number(model.base_mm ?? 32));
     if (bubbles.some((b) => b.radius_px - dist(pos, b.center) > 0.0)) throw new UnsupportedScript('reinforcement click inside an exclusion bubble (the placement clamp is not modelled)');
-    if (modelOutsideBoard(pos, { ...model, rotation })) return toast('Models cannot be placed off the board');
+    if (modelOutsideBoard(pos, { ...model, rotation }, null)) return toast('Models cannot be placed off the board');
     // _validate_reinforcement_position
     const size = (this.state.board?.size ?? {}) as Dict;
     const bw = Number(size.width), bh = Number(size.height);
@@ -3754,7 +3754,7 @@ export class ScenarioRun {
     const rotation = 0.0;
     const pos = vec(Number(s.x), Number(s.y));
     const toast = (m: string): StepOutcome => { this.ctx.logger.info(`[scenario harness] try_place_at (${pos.x}, ${pos.y}): ${m} — a toast in Godot`); return { status: 'pass' }; };
-    if (modelOutsideBoard(pos, { ...model, rotation })) return toast('Models cannot be placed off the board');
+    if (modelOutsideBoard(pos, { ...model, rotation }, null)) return toast('Models cannot be placed off the board');
     const zone = zonePolyPx(deploymentZoneForPlayer(this.state, player));
     if (zone.length < 3 || !shapeWhollyInPolygon(pos, { ...model, position: { x: pos.x, y: pos.y }, rotation }, rotation, zone)) return toast('Must be wholly within your deployment zone');
     const me = { ...model, position: { x: pos.x, y: pos.y }, rotation };
