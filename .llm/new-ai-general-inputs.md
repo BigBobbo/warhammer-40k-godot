@@ -263,6 +263,20 @@ Same method, input and lessons; only the training setup and the amount of traini
 - One candidate, chosen on the 21,610 older mixed-list decisions with ten trainings that each leave a tenth of the games out. One look at the exam.
 - Check 2 is passed if the 95% range of "same choice as the harder thinking" against today's expert is above 0 on mixed lists. The default lists and the unseen units are reported from the older exam games.
 - A new candidate also has to take checks 1, 3 and 4 again.
+- Changed on 2026-12-31, 15:00 UTC, before any exam game was read: helpers 1 to 6 play two more jobs each (`mv4-*c`, `mv4-*d`), about 32,000 decisions in all. In the
+  trials the best candidates are only about 0.6 points ahead, and 20,000 decisions can only just show that. The size is final; nothing is added after the look.
+- The official number is taken as in all earlier reports, with the model seeing the places as listed. The number at the exact places is reported beside it.
 
 Known before it: the first model on all 14,402 decisions it never saw: 33.8% against 33.1%, +0.65 (−0.08 to +1.39). The second on 6,705: 32.4% against 32.7%.
 
+Trials on the 21,610 older decisions (each setting: ten trainings; today's expert 33.1%):
+
+| Setting | Same choice | Against today's expert (95% range) |
+|---|---|---|
+| One net, any of twelve settings (speed, batch, damping, weighing, with or without the estimate) | 32.6 to 33.3% | −0.5 to +0.3 |
+| Two nets, both with the estimate | 32.9% | −0.2 (−0.8 to +0.4) |
+| Four nets without the estimate, averaged | 33.7% | +0.6 (0.0 to +1.2) |
+| Six nets, half of them with the estimate | 33.7% | +0.65 (0.0 to +1.3) |
+
+- The estimate makes no difference with this many lessons. More lessons (21,610 for 14,905) hardly do either. Averaging nets that were trained differently does.
+- These numbers flatter a little: the best of many mixes was picked on the same decisions.
