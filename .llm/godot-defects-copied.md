@@ -673,7 +673,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
-| LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/phases/scoring/turn-end.ts`; `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
+| LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
 | MIXED-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movement.ts`; `engine/phases/movement/moves.ts`; `engine/preview/movement.ts`; `engine/codex/space_wolves/detachments.ts` | `engine/test/mixed-move.test.ts` |
