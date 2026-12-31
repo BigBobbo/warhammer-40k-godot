@@ -498,6 +498,16 @@ export class Referee {
     }
   }
 
+  /** "Friendly BEAST SNAGGA units within 6" of this unit have +1 to charge rolls" (Thundering Stampede): once, however many are near. */
+  private cheered(q: Squad, was: Map<string, Squad>): number {
+    let most = 0;
+    for (const f of was.values()) for (const u of f.owner === q.owner ? f.parts : []) for (const x of (u.meta.abilities ?? []) as Dict[]) {
+      const m = /friendly ([\w ]+?) units within (\d+)" of this unit have \+(\d+) to charge rolls/i.exec(String(x.description ?? ''));
+      if (m && q.words.has(m[1]!.toUpperCase()) && (f.id === q.id || this.gapTo(q, f) <= Number(m[2]) + E)) most = Math.max(most, Number(m[3]));
+    }
+    return most;
+  }
+
   private charge(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>, before: Dict): void {
     const q = was.get(id);
     const now = is.get(id);
@@ -505,7 +515,7 @@ export class Referee {
     if (!q || !now || Object.keys(paths).length === 0) return;
     // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6
     const hero = a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' ? before : null;
-    const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge : undefined;
+    const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge + this.cheered(q, was) : undefined;
     if (hero) {
       const sum = (hero.dice_rolls as number[]).reduce((x, y) => x + y, 0);
       this.ok('15.11 the roll', roll === (hero.mode === 'into_the_fray' ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
