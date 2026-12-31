@@ -21,7 +21,7 @@ One small neural network per phase: deployment, command, movement, shooting, cha
 - Each phase has **one general model for every army and list**. No separate network for each army or combination of units. Adding or removing a unit must not break it.
 - A version tuned to one list is allowed as an extra ("maybe a specific one that is more tuned"). It never replaces the general one.
 - The movement model trained on 2026-12-30 (`movement-1.json`) and the learned judge know only the two default lists, so they do not meet this.
-- What the general models are shown, how they are trained and how they are checked: **proposed** in `new-ai-general-inputs.md`. Nothing is built until the user approves it.
+- What the general models are shown, how they are trained and how they are checked: `new-ai-general-inputs.md`, **approved by the user on 2026-12-31**, with inputs as comprehensive as possible. It also sets the order from here: legal games with many lists, the general judge (report), the general movement model (stop and report).
 
 ## Order, and where to stop
 
