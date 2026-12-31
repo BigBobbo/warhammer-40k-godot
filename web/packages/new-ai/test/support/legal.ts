@@ -38,7 +38,7 @@ export function legalModelGame(board: BoardId, first: ArmyId, seed: number, trai
   const weights = trained ? trainedWeights() : anyWeights(302, 160, seed);
   test(`the movement model${trained ? '' : ' with made-up weights'} on board ${board}, ${first} in seat 1: a complete, legal game (seed ${seed})`, () => {
     assert.ok(weights, 'there are no trained weights');
-    oneGame(board, first, seed, { ...bestParts(), experts: { movement: createMovementExpert({ model: createMoveModel(weights), guides: true, keep: 3 }) }, ...(trained ? {} : { noise: 0.03 }) });
+    oneGame(board, first, seed, { ...bestParts(), experts: { movement: createMovementExpert({ model: createMoveModel(weights), guides: true, keep: trained ? 2 : 3 }) }, ...(trained ? {} : { noise: 0.03 }) });
   });
 }
 

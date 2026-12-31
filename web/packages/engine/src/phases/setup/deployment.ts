@@ -145,7 +145,7 @@ function validateModelPosition(ctx: EngineContext, state: State, pos: V, unit: D
   if (!shapeWhollyInPolygon(pos, model, rotation, zonePolyPx(zone))) errors.push('Model must be wholly within deployment zone');
   if (overlapsExistingModelsShape(ctx, state, pos, model, rotation, String(unit.id ?? ''))) errors.push('Model cannot overlap with existing models');
   if (modelOverlapsAnyWall(ctx, state, model, pos, rotation, keywordsOf(unit))) errors.push("Model cannot overlap with walls this unit can't cross");
-  if (modelOutsideBoard(pos, model)) errors.push('Model cannot be placed off the board');
+  if (modelOutsideBoard(pos, model, state, rotation)) errors.push('Model cannot be placed off the board');
   return errors;
 }
 
@@ -178,7 +178,7 @@ export function validateInfiltratorsPosition(ctx: EngineContext, state: State, p
   }
   if (overlapsExistingModelsShape(ctx, state, pos, model, rotation, String(unit.id ?? ''))) errors.push('Model cannot overlap with existing models');
   if (modelOverlapsAnyWall(ctx, state, model, pos, rotation, keywordsOf(unit))) errors.push("Model cannot overlap with walls this unit can't cross");
-  if (modelOutsideBoard(pos, model)) errors.push('Model cannot be placed off the board');
+  if (modelOutsideBoard(pos, model, state, rotation)) errors.push('Model cannot be placed off the board');
   return errors;
 }
 

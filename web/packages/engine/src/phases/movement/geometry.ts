@@ -17,7 +17,7 @@ import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
 import type { GeomModel } from '../../geometry/bases.ts';
-import { canMoveThrough11e, isStableTerrain, movementTerrainPenalty } from '../../geometry/terrain.ts';
+import { canMoveThrough11e, isStableTerrain, movementTerrainPenalty, solidEndpointBlocker11e } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
@@ -301,6 +301,11 @@ export function checkDenseTerrainGate(ctx: EngineContext, state: State, unitId: 
     return { valid: false, errors: [msg] };
   }
   return { valid: true, errors: [] };
+}
+
+/** Does this base stand in a dense piece the unit cannot move through (13.06)? */
+export function startsInDense(_ctx: EngineContext, state: State, unitId: string, moveData: Dict, at: V, model: Dict): boolean {
+  return solidEndpointBlocker11e(geomModel({ ...model, position: { x: at.x, y: at.y } }), terrainRuleKeywords(state, unitId, moveData), terrainFeaturesMemo(state)) !== '';
 }
 
 /** TerrainManager.get_terrain_at_position: the first feature whose polygon holds the point. */

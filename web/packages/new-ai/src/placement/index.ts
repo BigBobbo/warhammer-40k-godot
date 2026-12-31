@@ -124,7 +124,7 @@ class Placement implements PlacementTool {
     if (to.route) return g.brushes(body.models[0], to.route.path) ? null : { spots: [to.route.spot], paths: [to.route.path] };
     const reach = inches - 0.02;
     const goes = (m: Model, at: Spot): boolean => {
-      const from = { x: m.base.x, y: m.base.y, rot: at.rot };
+      const from = { x: m.base.x, y: m.base.y, rot: m.base.rot };
       if (dist(from, at) / PX > reach || !g.clear(m, at) || (to.only && !to.only(at))) return false;
       if (opts.flying) return true;
       return g.cost(from, at) <= reach && g.leg(m, from, at, opts.through);
@@ -231,7 +231,7 @@ class Placement implements PlacementTool {
   }
 
   private path(g: Ground, m: Model, at: Spot, inches: number, priced: boolean): Spot[] | null {
-    const from = { x: m.base.x, y: m.base.y, rot: at.rot };
+    const from = { x: m.base.x, y: m.base.y, rot: m.base.rot };
     const straight = dist(from, at) / PX;
     if (straight > inches) return null;
     if (g.leg(m, from, at) && !g.brushes(m, [from, at]) && (!priced || g.chargeCost([from, at]) <= inches)) return [from, at];

@@ -1,7 +1,7 @@
 // Where a base may stand and which way it may go, asked of the engine's own terrain rules.
 import { placement as enginePlacement } from '@w40k/engine/phases/setup';
 import { pathCrossesMonsterVehicleBases } from '@w40k/engine/phases/movement';
-import { canMoveThrough11e } from '@w40k/engine/geometry';
+import { canMoveThrough11e, solidEndpointBlocker11e } from '@w40k/engine/geometry';
 import { chargePathTerrainPenalty } from '@w40k/engine/rules/charge';
 import { legCostInches } from '@w40k/engine/preview/movement';
 import { gap, inPolygon, moveBase, pointToSegment, PX } from '../facts/geometry.ts';
@@ -73,7 +73,11 @@ export class Ground {
   /** Not within engagement range (03.04) of an enemy, other than the ones allowed. */
   clear(m: Model, at: Spot, allow: ReadonlySet<string> = new Set(), dist = ENGAGED): boolean {
     const b = moveBase(m.base, at, at.rot);
-    for (const f of this.foes) if (!allow.has(f.body.id) && near(b, f.base, dist + HAIR) && gap(b, f.base) <= dist + HAIR) return false;
+    for (const f of this.foes) {
+      // the engine measures an oval base from points along its rim and reads up to 0.14" too much
+      const far = dist + HAIR + (b.round && f.base.round ? 0 : 0.15 * PX);
+      if (!allow.has(f.body.id) && near(b, f.base, far) && gap(b, f.base) <= far) return false;
+    }
     return true;
   }
 
@@ -93,8 +97,14 @@ export class Ground {
       }
     }
     if (this.walks) return true;
-    const geo = { ...m.base.geo, position: { x: from.x / PX, y: from.y / PX }, rotation: to.rot };
-    return canMoveThrough11e(this.kws, { x: from.x / PX, y: from.y / PX }, { x: to.x / PX, y: to.y / PX }, this.features, [], geo as never, 11).allowed;
+    // 03: turned before the line or after it. A turn that would put the base in a wall does not count: the engine lets a base
+    // out of the piece it stands in
+    const start = { x: from.x / PX, y: from.y / PX };
+    return (from.rot === to.rot || m.base.round ? [to.rot] : [to.rot, from.rot]).some((rotation) => {
+      const geo = { ...m.base.geo, position: start, rotation };
+      if (rotation !== from.rot && solidEndpointBlocker11e(geo as never, this.kws, this.features) !== '') return false;
+      return canMoveThrough11e(this.kws, start, { x: to.x / PX, y: to.y / PX }, this.features, [], geo as never, 11).allowed;
+    });
   }
 
   /** Does this way brush a wall? The engine only samples a leg every inch or so, which misses a cut corner. */

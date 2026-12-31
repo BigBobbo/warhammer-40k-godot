@@ -135,7 +135,7 @@ export function movePreview(i: MovePreviewInput): MovePreview {
   const { ctx, state, unitId, modelId } = i;
   const src = i.sourceUnitId !== unitId ? i.sourceUnitId : '';
   const drag = { pickup: i.from };
-  const cap = effectiveMoveCap(state as never, unitId);
+  const cap = effectiveMoveCap(state as never, unitId, { ctx, sourceUnitId: src });
   const dest = i.clamp === false || cap === null ? i.cursor : clampMoveToBudget(ctx, state as never, unitId, modelId, drag, i.cursor, src);
   const clamped = Math.hypot(dest.x - i.cursor.x, dest.y - i.cursor.y) > 0.01;
   const spent = modelMoveSpent(state as never, unitId, modelId, src);
