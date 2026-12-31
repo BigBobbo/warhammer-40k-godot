@@ -65,7 +65,7 @@ test('check 1: the same place gets another score in another position, and places
 
 test('the model deploys both armies legally, on every board', () => {
   for (const seed of [2, 3, 4]) {
-    const { room, set, ai, refused } = deploy(seed, () => createSetupExpert({ model, guides: true }));
+    const { set, ai, refused } = deploy(seed, () => createSetupExpert({ model, guides: true }));
     assert.ok(set, 'the deployment is finished');
     assert.deepEqual(ai.flatMap((a) => a.stats.refused), [], 'the game refused nothing');
     assert.deepEqual(refused, [], 'nor did its own check');
