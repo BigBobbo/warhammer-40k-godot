@@ -319,3 +319,9 @@ One of the 854 games (seed 9564005) stopped in round 3 and was counted as it sto
 Check 4: 42 full games under the referee, 41 clean. The other, and the match game that stopped, were two bugs of the game itself, not of the model: a healed model set up inside a wall
 (RULE-MOVE-END) and Wind-Swift Evasion in the other player's turn (the room waited on the wrong player). Both are fixed with tests, both games were played again to the end, and 11 more games
 of new seeds were clean.
+
+### The movement model in the web game (approved by the user on 2026-12-31)
+
+- **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
+- **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
+  (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
