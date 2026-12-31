@@ -19,7 +19,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('files', nargs='+'); ap.add_argument('--exam', nargs='*', default=[]); ap.add_argument('--start'); ap.add_argument('--out'); ap.add_argument('--answers'); ap.add_argument('--check', action='store_true')
 ap.add_argument('--fold', type=int, default=2, help='which tenth of the games says when to stop'); ap.add_argument('--hold', type=int, default=-1, help='also keep this tenth of the games apart for the exam: ten runs together examine every game, each by nets that never saw it'); ap.add_argument('--judge', nargs='?', const='general-judge-2.json', help='show it the estimate of this judge, which the files were dealt with'); ap.add_argument('--trust', type=float, default=0.5, help='what the estimate is worth to the answer before any lesson'); ap.add_argument('--use', help='no training: examine these weights'); ap.add_argument('--pool', help='add what every exam decision came to to this file, to put such runs together'); ap.add_argument('--wide', type=float, default=1.0, help='the size of the nets that read the cards (with --start: as the judge)'); ap.add_argument('--members', type=int, default=1); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--lr', type=float, default=1e-3); ap.add_argument('--slower', type=float, default=0.2, help='how fast the nets of --start go on learning')
 ap.add_argument('--decay', type=float, default=0.05); ap.add_argument('--drop', type=float, default=0.2); ap.add_argument('--own', type=float, default=0.3, help='how much the value at the end of the own turn counts beside the value after the enemy\'s')
-ap.add_argument('--batch', type=int, default=64); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--patience', type=int, default=5)
+ap.add_argument('--even', type=float, default=0, help='0: a decision weighs as much as its moves differ; 1: every decision weighs the same'); ap.add_argument('--pick', type=float, default=0, help='how much the pick of the harder thinking counts beside how much better each move was'); ap.add_argument('--batch', type=int, default=64); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--patience', type=int, default=5)
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 if a.use: a.start = a.use; a.members = len(json.load(open(a.use))['members'])
@@ -110,7 +110,20 @@ def centred(v, g, n): s = torch.zeros(n, v.shape[1]).index_add_(0, g, v); c = to
 YT = torch.tensor(Y2)
 
 
-def loss_on(net, ds, which): p, g, r = net(ds, which); return ((centred(p, g, len(ds)) - centred(YT[torch.from_numpy(r)], g, len(ds))) ** 2).mean(0)
+#: the usual spread of the moves of each decision, both values
+SP = np.sqrt(np.stack([np.bincount(np.repeat(np.arange(len(D)), n_dec), (Y2[:, k] - (np.bincount(np.repeat(np.arange(len(D)), n_dec), Y2[:, k]) / n_dec)[np.repeat(np.arange(len(D)), n_dec)]) ** 2) / n_dec for k in (0, 1)], 1)); USUAL = np.sqrt((SP[tr] ** 2).mean(0))
+WEIGHT = torch.tensor((USUAL ** 2 / (SP ** 2 + (0.3 * USUAL) ** 2)).astype(np.float32)) ** a.even
+
+
+def loss_on(net, ds, which, learning=False):
+    p, g, r = net(ds, which); q, y = centred(p, g, len(ds)), YT[torch.from_numpy(r)]; e = (q - centred(y, g, len(ds))) ** 2
+    if not learning: return e.mean(0)
+    l = (e * WEIGHT[torch.from_numpy(ds)][g]).mean(0)
+    if a.pick:
+        # the chance the model gives each move against the move that came out best (shared out when several did)
+        c = 4 * q; top = torch.full((len(ds), 2), -1e9).scatter_reduce_(0, g[:, None].expand_as(c), c, 'amax'); z = top + torch.log(torch.zeros(len(ds), 2).index_add_(0, g, torch.exp(c - top[g]))); most = torch.full((len(ds), 2), -1e9).scatter_reduce_(0, g[:, None].expand_as(y), y, 'amax')
+        b = (y >= most[g] - 1e-5).float(); b = b / torch.zeros(len(ds), 2).index_add_(0, g, b)[g]; l = l + a.pick * (b * (z[g] - c)).sum(0) / len(ds)
+    return l
 
 
 def scores(net, ds, which=0):
@@ -130,9 +143,9 @@ def train(seed):
         for i in range(0, len(tds) - 1, a.batch):
             k += 1
             for g, l in zip(opt.param_groups, full): g['lr'] = l * min(1, k / 100)
-            opt.zero_grad(); l = loss_on(net, tds[i:i + a.batch], int(rng.random() < 0.5)); l = l[0] + a.own * 3 * l[1]; l.backward(); nn.utils.clip_grad_norm_(net.parameters(), 1); opt.step(); slow.step(); tot.append(l.item())
+            opt.zero_grad(); l = loss_on(net, tds[i:i + a.batch], int(rng.random() < 0.5), True); l = l[0] + a.own * 3 * l[1]; l.backward(); nn.utils.clip_grad_norm_(net.parameters(), 1); opt.step(); slow.step(); tot.append(l.item())
         slow.swap(); net.eval()
-        with torch.no_grad(): v = float(np.average([loss_on(net, vds[i:i + 256], 0)[0] for i in range(0, len(vds), 256)], weights=[len(rows_of(vds[i:i + 256])) for i in range(0, len(vds), 256)]))
+        with torch.no_grad(): v = float(np.average([loss_on(net, vds[i:i + 256], 0, bool(a.pick or a.even))[0] for i in range(0, len(vds), 256)], weights=[len(rows_of(vds[i:i + 256])) for i in range(0, len(vds), 256)]))
         if v < best - 1e-5: best, kept, bad = v, {k: x.clone() for k, x in net.state_dict().items()}, 0
         else: bad += 1
         slow.swap(); print(f'  net {seed} round {e + 1}: learning {np.mean(tot):.4f}  error {v:.4f}  {(time.time() - t0) / 60:.1f} min', flush=True)
