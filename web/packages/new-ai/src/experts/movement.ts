@@ -66,6 +66,14 @@ export function createMovementExpert(o: MovementOptions = {}): Expert {
       // a move in the other player's turn (is_reactive_move): the unit may well have moved in its own turn
       return !m.completed && b !== undefined && b.owner === look.seat && (Boolean(m.is_reactive_move) || !flag(b, 'moved'));
     });
+    // Readied Brawlers and the like (18.06): units may get out of a transport that has moved, and the game waits until each has or has not
+    const out18 = ((look.rules.state.phase_state as Dict)?.movement?._ork11e_assault_disembark ?? {}) as Dict;
+    if (Number(out18.player) === look.seat && ((out18.remaining ?? []) as unknown[]).length > 0) {
+      const id = String((out18.remaining as unknown[])[0]);
+      const b = look.world.bodies.get(id);
+      return [step(look, NAME, 'stays aboard', [{ type: 'SKIP_ASSAULT_DISEMBARK', actor_unit_id: id, player: look.seat, payload: { unit_id: id } }], look.world, 0),
+        ...(b ? disembark(look, prices, foes, b, h, true) : [])].map((o) => ({ ...o, unit: id }));
+    }
     if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h);
     const out: Option[] = [];
     const seen = new Set<string>();
@@ -381,7 +389,7 @@ function rapidIngress(look: Look, d: Decision, how: How): Option[] {
 // ── getting out of a transport (18.04) ──────────────────────────────────
 
 /** Every place on the list for getting out of the transport it is in, and what the hand-made first impression says of it. */
-export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body): { ideas: Idea[]; valueOf: (s: Idea) => number } {
+export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, assault = false): { ideas: Idea[]; valueOf: (s: Idea) => number } {
   const carrier = b.inside ? look.world.bodies.get(b.inside) : undefined;
   if (!carrier || !onTable(carrier)) return { ideas: [], valueOf: () => 0 };
   const drove = flag(carrier, 'moved') || flag(carrier, 'moved_this_phase');
@@ -389,7 +397,8 @@ export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[]
   const range = 3 * PX;
   const hull = carrier.models[0].base;
   const rules: SetupRules = { away: ENGAGED + 2, test: (m, at) => Math.max(0, bodyGap({ ...b, models: [{ ...m, base: { ...m.base, x: at.x, y: at.y, rot: at.rot } }] }, carrier)) + 2 * m.base.r <= range - 2 && dist(at, hull) > 0 };
-  const can: Doing = { guns: 'all', charge: !drove };
+  // 18.04: no charge after getting out of a transport that has moved, unless it is an assault disembark (18.06)
+  const can: Doing = { guns: 'all', charge: !drove || assault };
   const spread = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { disembarked: true });
   // stepping out before the transport moves leaves the unit's own move to come
   const later = (p: Pt): number => {
@@ -427,7 +436,7 @@ export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[]
   return { ideas, valueOf };
 }
 
-function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How): Option[] {
-  const { ideas, valueOf } = disembarkIdeas(look, prices, foes, b);
+function disembark(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How, assault = false): Option[] {
+  const { ideas, valueOf } = disembarkIdeas(look, prices, foes, b, assault);
   return best(ideas, (s) => (how.score ? how.score(b, s.at, s.kind, s.flying, s.can) : valueOf(s)), how.keep).map((s) => s.option());
 }

@@ -1864,6 +1864,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
+#### EMERGENCY-IN-WALL — passengers of a destroyed transport are set up inside walls
+- **Rule**: 11e 18.05 sets each model up as close as possible to the transport; 13.06.01: a model cannot end with any part through an enclosed part of a terrain feature that is 3" or less from the ground.
+- **Class**: `rules bug`. `RulesEngine.resolve_transport_destruction` asks whether the unit may move through the terrain; INFANTRY may, so they were set up standing in walls.
+- **Fix (web)**: `engine/damage/transport-destruction.ts` asks without keywords, behind `!godotDefect(ctx,'EMERGENCY-IN-WALL')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/emergency-in-wall.test.ts` (both profiles). Found by the new AI's referee. **Risk**: L. Still open: a player may end a normal move of INFANTRY standing in a wall (the game only checks what the unit may cross); the current AI does that, so it was left.
+
 #### TERRAIN-FLAT-COST — crossing terrain on the ground costs vehicles and monsters extra inches
 - **Rule**: 11e 13.06 Terrain and Movement: exposed and light terrain features are moved through freely; a dense feature a model cannot cross must be gone round (or climbed). 13.06.01 adds only the distance moved vertically. There is no "difficult ground".
 - **Class**: `rules bug`. Godot `TerrainManager.calculate_movement_terrain_penalty` / `calculate_charge_terrain_penalty` add +2" per difficult-ground piece touched, and `MovementPhase` adds the piece's height (up to 6") when the move ends inside its outline, although the model stands on the ground floor. A vehicle needed up to 8" more to reach an objective in a terrain area.
