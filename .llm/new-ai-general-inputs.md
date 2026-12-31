@@ -253,7 +253,7 @@ Check 3, movement expert the only difference, movement nudges off in the new ver
 
 - The harder thinking ends each play-out with a judge that is half hand-written, and so is the judge of today's expert. That probably favours today's expert in check 2; not measured.
 
-#### Third round on check 2 (asked for by the user on 2026-12-31: "keep going until all four checks are done"; under way)
+#### Third round on check 2 (asked for by the user on 2026-12-31: "keep going until all four checks are done"; finished: all four checks passed)
 
 Same method, input and lessons; only the training setup and the amount of training may change.
 
@@ -290,3 +290,32 @@ A game against the player version with it takes 124 s, with the first model 87 s
 **Its matches (check 3), also fixed before they are played:** every finished game of the jobs `gm3-*`, once all of them are in; rule D36. Mixed and default lists against the version players have now;
 unseen units with the half general, half hand-written judge on both sides, with and without the model.
 
+**Result (2026-12-31, one look at the exam, after all games and matches were in): all four checks passed.** `weights/general-movement-3.json` is still not used by the player's AI.
+
+Check 2, same choice as the harder thinking, against today's expert with its nudges (on the default lists: without them):
+
+| Group | Decisions (games) | Model | Today | Difference (95% range) |
+|---|---|---|---|---|
+| Mixed lists, new exam games (**decides**) | 28,367 (508) | 34.4% | 33.7% | **+0.7 (+0.15 to +1.25)** |
+| Mixed lists, four play-outs a move (older games) | 744 (23) | 30.2% | 28.5% | +1.7 (−0.7 to +4.2) |
+| The two default lists (older games) | 739 (30) | 32.3% | 31.4% | +0.9 (−1.8 to +3.7) |
+| Units it never saw (older games) | 219 (10) | 32.9% | 28.3% | +4.6 (+0.2 to +8.9) |
+
+- At the places where models really end, mixed lists: 35.1% against 33.7%, +1.4 (+0.9 to +2.0). Any-move chance: 26.3%.
+- What its picks are worth in win chance on mixed lists: 0.0120 against 0.0112, +0.0009 (−0.0001 to +0.0018): a small lead, not certain.
+- None of the 571 exam games was in the training games.
+
+Check 3, matches in which the movement expert is the only difference:
+
+| Group | Against | Games | Wins (95% range) | Points a game |
+|---|---|---|---|---|
+| Mixed lists | the version players have now | 854 | **57.8% (55.5 to 60.1)** | +6.4 (+5.2 to +7.5) |
+| The two default lists | the version players have now | 532 | 51.6% (49.2 to 54.0) | **+2.2 (+1.0 to +3.5)** |
+| Units it never saw | the same AI without the model | 146 | 56.2% (49.7 to 62.7) | **+4.0 (+1.4 to +6.6)** |
+
+Default lists and unseen units pass by the points half of D36, not by wins alone. On the default lists it wins by less than version 2 did (54.5%); the ranges overlap.
+One of the 854 games (seed 9564005) stopped in round 3 and was counted as it stood; without that pair it is 57.9% (55.6 to 60.2), +6.4 points.
+
+Check 4: 42 full games under the referee, 41 clean. The other, and the match game that stopped, were two bugs of the game itself, not of the model: a healed model set up inside a wall
+(RULE-MOVE-END) and Wind-Swift Evasion in the other player's turn (the room waited on the wrong player). Both are fixed with tests, both games were played again to the end, and 11 more games
+of new seeds were clean.
