@@ -112,6 +112,7 @@ export function printed(name: string, text: string): Gives & { early?: boolean; 
     plus: number(/(?:unit|model)[^.•]* has:?\s*(?:• *)?\+(\d+)" M\b/i),
     advance: number(/\+(\d+) to (?:charge rolls and )?advance rolls/i),
     charge: number(/\+(\d+) to (?:advance rolls and )?charge rolls/i),
+    range: number(/ranged attacks have \+(\d+)" R\b/i),
     six: /change (?:that|its|this unit's|the|those) advance rolls? to a 6/i.test(text),
     rush: /charge/i.test(none),
     assault: /shoot/i.test(none) || /ranged attacks have[^.]*\[assault\]/i.test(text),

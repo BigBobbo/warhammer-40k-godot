@@ -274,6 +274,10 @@ export const redeploymentPhase = setupPhaseHandler({
     if (p1.length === 0) {
       tx.apply('phase_enter', [setLocal(S, 'current_redeploy_player', 2)]);
       setActivePlayer(tx, 2);
+    } else if (!godotDefect(ctx, 'REDEPLOY-TURN')) {
+      // GODOT DEFECT REDEPLOY-TURN (copied): when only seat 1 may redeploy and seat 2 deployed last, the turn stays with seat 2, who has
+      // nothing to do, and the game stops. Fixed: seat 1 gets the turn.
+      setActivePlayer(tx, 1);
     }
   },
   validate,

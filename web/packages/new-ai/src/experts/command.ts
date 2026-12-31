@@ -165,7 +165,9 @@ function cardAction(look: Look, d: Decision): Option[] {
 /** 03.03: remove the model that is worth least and out of coherency. */
 function stragglers(look: Look, d: Decision): Option[] {
   const out: Option[] = [];
-  for (const p of (d.data.pending ?? []) as Dict[]) for (const m of (p.offenders ?? []) as unknown[]) out.push(step(look, NAME, 'remove a straggler (03.03)', [{ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: p.unit_id, model_id: String(m), player: d.actingPlayer }]));
+  // the question lists who was out of coherency when it was asked; after each model removed the game counts again
+  const now = ((look.rules.state.phase_state as Dict)?.scoring?._coherency_removal_pending ?? d.data.pending ?? []) as Dict[];
+  for (const p of now.filter((x) => Number(x.player ?? d.actingPlayer) === d.actingPlayer)) for (const m of (p.offenders ?? []) as unknown[]) out.push(step(look, NAME, 'remove a straggler (03.03)', [{ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: p.unit_id, model_id: String(m), player: d.actingPlayer }], look.world, 0));
   return out;
 }
 

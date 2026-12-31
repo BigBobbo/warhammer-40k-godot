@@ -9,6 +9,7 @@
 // Godot mutates GameState in place in the expiry; here the same code runs on
 // a copy (common.inPlaceDiffs) and returns the net writes.
 
+import { heal } from '../heal.ts';
 import { cloneValue } from '../../core/diff.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
@@ -358,7 +359,7 @@ function onCommandPhaseExitInPlace(work: Dict, player: number, env?: HookEnv): v
     const u = unit(work, uid);
     if (gint(u.owner, 0) !== player || !has(work, u, 'crude_surgery') || !isOnBattlefield(u, work)) continue;
     if (usedThisPhase(work, uid, 'crude_surgery') || unitWoundsLost(work, uid) <= 0) continue;
-    const hd = healDiffs(work, uid, 3);
+    const hd = env ? heal(env, work, uid, 3, () => healDiffs(work, uid, 3)) : healDiffs(work, uid, 3);
     if (hd.diffs.length > 0) {
       applyInPlace(work, hd.diffs);
       applyInPlace(work, [useDiff(work, uid, 'crude_surgery')]);

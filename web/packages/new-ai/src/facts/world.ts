@@ -40,6 +40,10 @@ export interface Stats {
   readonly points: number;
   readonly startWounds: number;
   readonly startModels: number;
+  readonly startOc: number;
+  readonly leadership: number;
+  /** Models it can carry, 0: not a transport. */
+  readonly capacity: number;
   readonly ranged: readonly Carried[];
   readonly melee: readonly Carried[];
 }
@@ -90,6 +94,8 @@ export interface World {
   readonly heldAtStart: Readonly<Record<Seat, readonly string[]>>;
   /** What each seat's primary mission has on the table: markers placed, actions done this turn (open to both players). */
   readonly progress: Readonly<Record<Seat, Dict>>;
+  /** Stratagems each seat has used (open to both players): this turn, and in the whole battle. */
+  readonly used: Readonly<Record<Seat, { readonly turn: number; readonly battle: number }>>;
   /** The terrain areas that hold an operation marker (Locate and Deny, Extract Relic). */
   readonly markers: readonly string[];
 }
@@ -144,12 +150,14 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
   let points = 0;
   let startWounds = 0;
   let startModels = 0;
+  let startOc = 0;
   for (const p of parts) {
     const u = units[p] as Dict;
     points += n(u.meta?.points);
     const list = (u.models ?? []) as Dict[];
     const alive = list.filter((m) => m.alive !== false);
     startModels += list.length;
+    startOc += list.length * n(u.meta?.stats?.objective_control, 0);
     for (const m of list) startWounds += n(m.wounds, 1);
     list.forEach((m, index) => {
       if (m.alive === false) return;
@@ -184,7 +192,7 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
       // 03.01.01: each model has its own M; the unit keeps together at the slowest one's, bonuses included
       move: Math.min(...parts.filter((p) => ((units[p].models ?? []) as Dict[]).some((m) => m.alive !== false)).map((p) => unitMove({ ctx, state } as never, units[p]))),
       keywords: new Set(parts.flatMap((p) => ((units[p].meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase()))),
-      abilities, points, startWounds, startModels, ranged, melee,
+      abilities, points, startWounds, startModels, startOc, leadership: n(st.leadership, 7), capacity: n(head.transport_data?.capacity), ranged, melee,
     },
     wounds: models.reduce((a, m) => a + m.wounds, 0),
     oc: shocked ? 0 : models.reduce((a, m) => a + m.oc, 0),
@@ -237,6 +245,7 @@ export function readWorld(ctx: EngineContext, state: State, table: Table, before
     cards: both((s) => (sm.player_state?.[String(s)]?.active ?? []) as Dict[]),
     heldAtStart: both((s) => ((mm.control_at_turn_start?.[String(s)] ?? []) as unknown[]).map(String)),
     progress: both((s) => (mm.primary_state_11e?.[String(s)] ?? {}) as Dict),
+    used: both((s) => { const h = ((state as Dict).stratagem_manager?.usage_history?.[String(s)] ?? []) as Dict[]; return { battle: h.length, turn: h.filter((u) => n(u.turn) === n(state.meta.battle_round, 1) && n(u.active_player) === active).length }; }),
     markers: ((mm.relic_markers_11e ?? []) as unknown[]).map(String),
   };
 }

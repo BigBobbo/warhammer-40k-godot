@@ -64,7 +64,7 @@ export function settingFor(seed: number, exam = false): { setup: GameSetup; nois
   return { setup: { board, first: r() < 0.5 ? 'custodes' : 'orks', seed, lists: [a.list, b.list] }, noise, factions: [a.faction, b.faction] };
 }
 
-const print = (g: GameSetup): string => createHash('sha256').update((g.lists ?? []).map((l) => (typeof l === 'string' ? l : l.text)).join('|')).digest('hex').slice(0, 12);
+export const print = (g: GameSetup): string => createHash('sha256').update((g.lists ?? []).map((l) => (typeof l === 'string' ? l : l.text)).join('|')).digest('hex').slice(0, 12);
 /** A game as it is written down, one line of JSON. */
 export const lineOf = (g: Practice): string => { const { setup, ...rest } = g; return JSON.stringify({ ...rest, lists: print(setup) }); };
 /** And back. Only with the code it was played with: other list making gives other lists, and then this says so. */
@@ -74,6 +74,9 @@ export function fromLine(line: string): Practice {
   if (print(setup) !== lists) throw new Error(`game ${rest.seed} was played with other lists (code of ${rest.commit})`);
   return { ...rest, setup };
 }
+
+/** The commit of everything a game depends on. */
+export const codeOfNow = (): string => execSync('git log -1 --format=%h -- ../engine/src ../board/src ../net/src ../sim/src src test/support scripts/practice.ts').toString().trim();
 
 export function playPractice(seed: number, commit: string, exam = false): Practice {
   const t0 = performance.now();
@@ -114,7 +117,7 @@ if (import.meta.main) {
   const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const stop = process.argv.find((a) => a.startsWith('--stop='))?.slice(7);
   const exam = process.argv.includes('--exam');
-  const commit = execSync('git log -1 --format=%h -- ../engine/src ../board/src ../net/src ../sim/src src test/support scripts/practice.ts').toString().trim();
+  const commit = codeOfNow();
   mkdirSync(out, { recursive: true });
   for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     if (stop && existsSync(stop)) break;
