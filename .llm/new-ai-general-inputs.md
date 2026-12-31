@@ -124,3 +124,27 @@ Start from the general model and train a little longer on that list only. Its ow
 | Charge after an advance, Deep Strike, +3" range | Referee did not know Sally Forth, Tellyporta Boss, Super Runts | Referee knows them |
 
 - Every seed that had a remark, other than the Heroic Intervention ones, was played again with today's code: clean.
+
+### Step 2: the general judge (`weights/general-judge-1.json`)
+
+Trained on 2,585 practice games (random lists, 30 moments a game). Exam: 435 games it never saw.
+
+| Exam | General judge | Points only |
+|---|---|---|
+| Surprise at who won (lower is better) | **0.383** | 0.567 |
+| Names the winner | **82%** | 67% |
+
+On 256 of those games also against the hand-written judge, in the game's own code: hand-written 0.531, general **0.394**, half and half 0.423. The difference is largest in round 1 (0.743 against 0.501) and gone by round 5.
+
+Matches (both seats of every game played, 2026-12-31; `mix:0.5` = half general judge, half hand-written):
+
+| Lists | Version | Against | Games | Wins (95% range) | Points |
+|---|---|---|---|---|---|
+| Random, trained armies | half and half | hand-written judge | 164 | **59.5%** (54.0 to 64.6) | +8.5 |
+| Random, trained armies | general alone | hand-written judge | 146 | 59.6% (53.1 to 66.4) | +5.3 |
+| Unseen units and Space Wolves | half and half | hand-written judge | 90 | **61.1%** (53.9 to 68.3) | +7.7 |
+| The two default lists | half and half, no nudges | the player version, with nudges | 296 | **22.3%** (18.2 to 26.4) | −15.7 |
+
+- The player version stays the better one on the two default lists: its judge and nudges were made for exactly those two.
+- Leaving out one group of cards at a time hardly changes the exam (0.414 to 0.419 against 0.415 with everything): the groups overlap, so no single one is decisive. More games do help (1,200 games: 0.449; 2,586: 0.423, one net).
+- These matches were played before the fix for leaders left on their own; both sides had the same blind spot.
