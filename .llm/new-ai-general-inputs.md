@@ -105,3 +105,22 @@ Start from the general model and train a little longer on that list only. Its ow
 - An army with no data in the web game cannot be played by any model.
 - For the same amount of training it may be weaker on the two default lists than a model made only for them.
 - The 66 inputs removed on 2026-12-30 are not part of this.
+
+## Results
+
+### Step 1: legal games with any list
+
+- 746 fresh games between random lists (Custodes, Orks, Space Marines, Space Wolves; seeds 310,000 to 396,xxx), played to the end under the referee. 745 ended, 717 without a remark.
+- What the 29 others came to:
+
+| Found | Cause | Now |
+|---|---|---|
+| Heroic Intervention roll capped at 6 (19 games) | The referee did not know Selfless Service (Emissaries Imperatus: "if the result is greater than 6 (after modifiers), change it to 6") | Referee knows it |
+| A unit walked through a lone leader | The AI, and the cards, took a leader whose unit was dead for "not on the table". The game also kept such a leader tied to the dead unit when it had not died to an attack | Both fixed (LEADER-LEFT-BEHIND) |
+| A flyer fell back over an enemy | Planned as a flight, but Madcap Artillery had grounded it | AI asks the game first |
+| Pile-in towards the wrong one of two enemies as close as each other (3) | Oval bases measure up to 0.15" off | Closer to either is fine, and the AI allows for the error |
+| A Stompa list did not fit its zone (1, did not end) | Large units were put down by the size of one base, not of all of them | By the ground they cover; test `crowded.test.ts` |
+| A Gorkanaut ended a move 1.92" from another (1) | Not traced: the same seed no longer does it since the AI allows for the error in oval bases | Clean on replay |
+| Charge after an advance, Deep Strike, +3" range | Referee did not know Sally Forth, Tellyporta Boss, Super Runts | Referee knows them |
+
+- Every seed that had a remark, other than the Heroic Intervention ones, was played again with today's code: clean.
