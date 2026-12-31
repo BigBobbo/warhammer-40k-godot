@@ -16,6 +16,13 @@ One small neural network per phase: deployment, command, movement, shooting, cha
 
 **These do not count as a trained model:** a table of nudges, a hand-written rule, a change to the judge, or one model shared by all phases.
 
+## One general model per phase (asked for by the user on 2026-12-31)
+
+- Each phase has **one general model for every army and list**. No separate network for each army or combination of units. Adding or removing a unit must not break it.
+- A version tuned to one list is allowed as an extra ("maybe a specific one that is more tuned"). It never replaces the general one.
+- The movement model trained on 2026-12-30 (`movement-1.json`) and the learned judge know only the two default lists, so they do not meet this.
+- What the general models are shown, how they are trained and how they are checked: **proposed** in `new-ai-general-inputs.md`. Nothing is built until the user approves it.
+
 ## Order, and where to stop
 
 | Step | Finished when | Then |
