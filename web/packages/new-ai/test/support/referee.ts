@@ -189,10 +189,10 @@ export class Referee {
 
   /** What rules in force all game and the stratagems used on it this turn give the unit. */
   private gives(q: Squad): Required<Gives> {
-    const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, plus: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
+    const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, close: false, plus: 0, range: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
     const add = (g: Gives): void => {
-      for (const k of ['mobile', 'rush', 'assault', 'backShoot', 'backCharge', 'six'] as const) out[k] ||= g[k] ?? false;
-      for (const k of ['plus', 'advance', 'charge'] as const) out[k] += g[k] ?? 0;
+      for (const k of ['mobile', 'rush', 'assault', 'backShoot', 'backCharge', 'six', 'close'] as const) out[k] ||= g[k] ?? false;
+      for (const k of ['plus', 'advance', 'charge', 'range'] as const) out[k] += g[k] ?? 0;
       for (const k of ['pile', 'consolidate'] as const) out[k] = Math.max(out[k], g[k] ?? 0);
     };
     // a unit with a leader has the keywords of both (02.05.01, 19.03)
@@ -204,6 +204,10 @@ export class Referee {
     if (!q.words.has('WALKER') && (Object.values(this.units) as Dict[]).some((u) => u.embarked_in === q.id && this.bears(u, /^blitzboss$/i))) add({ plus: 2 });
     // Encircling Jaws (Saga of the Great Wolf): with the assault doctrine, not MONSTER/VEHICLE: "+1 to advance rolls and charge rolls"
     if (this.detachments[q.owner].includes('Saga of the Great Wolf') && !this.big(q.words) && this.doctrine(q, 'assault')) add({ advance: 1, charge: 1 });
+    // Dakka! Dakka! Dakka! (Shoota Boyz), ORKS INFANTRY: "While this unit is riled up, +3" R."
+    if (this.fits(q, { in: 'Shoota Boyz', who: ['INFANTRY'] }) && q.parts.some((u) => u.flags?.waaagh_active || this.bears(u, /^mekwaaagh! mastermind$/i))) add({ range: 3 });
+    // Salvus (Aquilan Shield), readied units: "Your unit's ranged attacks have +6" R."
+    if (this.detachments[q.owner].includes('Aquilan Shield') && q.words.has('ADEPTUS CUSTODES') && q.parts.some((u) => u.flags?.cus11e_katah_last === 'salvus')) add({ range: 6 });
     return out;
   }
 
@@ -460,7 +464,7 @@ export class Referee {
       const gun = ((armed[0]?.meta.weapons ?? []) as Dict[]).find(isIt);
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
-      const reach = Number(gun.range);
+      const reach = Number(gun.range) + may.range;
       const shooters = q.men.filter((m) => armed.some((u) => u.id === m.unit) && ((x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`)));
       this.ok('04 the shooters are alive and there', shooters.length > 0, a, () => `${x.weapon_id}: ${x.model_ids}`);
       for (const m of shooters) {
@@ -472,7 +476,7 @@ export class Referee {
       }
       const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || may.assault || (r.advanced && this.fits(q, { in: 'Kult of Speed', who: ['SPEED FREEKS'] })) || this.doctrine(q, 'devastator');
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
-      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && reached.includes(t.id), a, () => String(x.weapon_id));
+      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', (/close|pistol/.test(rules) || (may.close && !/blast/.test(rules))) && reached.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);
       if (/blast/.test(rules)) this.ok('24.04 no [BLAST] into a melee', !busy, a, () => `${x.weapon_id} into ${t.id}`);
       if (busy && !reached.includes(t.id)) this.ok('17.03 only MONSTER / VEHICLE units can be shot while engaged', this.big(t.words), a, () => t.id);

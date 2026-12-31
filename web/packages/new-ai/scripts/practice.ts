@@ -1,10 +1,11 @@
 // Practice games between all kinds of lists, for the general models: every action is kept, so that a game can be played again
-// (scripts/selfplay.ts `replay`) and any picture read from it later. One gzipped JSON file per game, about 30 KB.
+// (`fromLine`, then scripts/selfplay.ts `replay`) and any picture read from it later. One gzipped JSON file per game, about 30 KB.
 //   node scripts/practice.ts <out folder> <first seed> <games> [--stop=<file>] [--exam]
 // Lists: mostly random against random (Custodes, Orks, Space Marines), some with one or both of the two default lists. Units
 // kept for the exam (test/support/roster.ts isExamUnit) and all Space Wolves never play here; --exam plays only with those.
 // The actions only fit the engine they were played with: the commit is written down.
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { controller } from '../src/judge/index.ts';
@@ -12,7 +13,7 @@ import type { World } from '../src/facts/world.ts';
 import { bestParts, createBrain, NewAiSeat } from '../src/index.ts';
 import type { Host, Seat } from '../src/index.ts';
 import { ARMIES, newRoom } from '../test/support/game.ts';
-import type { ArmyId, BoardId, GameSetup, ListOf } from '../test/support/game.ts';
+import type { ArmyId, GameSetup, ListOf, OtherBoard } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
 import { datasheets, dice, isExamUnit, randomRoster } from '../test/support/roster.ts';
 import type { Faction } from '../test/support/roster.ts';
@@ -25,7 +26,9 @@ export type Moment = readonly [number, number, number, number, number, number];
 export interface Practice {
   readonly seed: number;
   readonly commit: string;
+  /** The setup follows from the seed (settingFor); what the files hold instead of it: a fingerprint of the two lists. */
   readonly setup: GameSetup;
+  readonly exam: boolean;
   readonly noise: readonly [number, number];
   readonly factions: readonly [string, string];
   readonly ended: boolean;
@@ -36,10 +39,15 @@ export interface Practice {
   readonly seconds: number;
 }
 
+/** The five force dispositions, in the order the official boards name them. */
+const MISSIONS = ['take_and_hold', 'purge_the_foe', 'disruption', 'priority_assets', 'reconnaissance'] as const;
+
 /** The lists and the setting follow from the seed. */
 export function settingFor(seed: number, exam = false): { setup: GameSetup; noise: [number, number]; factions: [string, string] } {
   const r = dice(seed * 2654435761);
-  const board = (['A', 'B', 'C'] as const)[seed % 3] as BoardId;
+  // three games in four on the boards of the default mission pairing, the others anywhere, so that the mission cards mean something
+  const pair = [Math.floor(r() * 5), Math.floor(r() * 5)].sort().map((i) => MISSIONS[i]);
+  const board = r() < 0.75 ? (['A', 'B', 'C'] as const)[seed % 3] : (`${pair[0]}_vs_${pair[1]}_${'abc'[seed % 3]}` as OtherBoard);
   const points = r() < 0.12 ? 1000 : 2000;
   const army = (at: number): { faction: string; list: ListOf } => {
     const known: Faction[] = ['custodes', 'orks', 'marines'];
@@ -53,7 +61,18 @@ export function settingFor(seed: number, exam = false): { setup: GameSetup; nois
   const k = r();
   const level = k < 0.4 ? 0 : k < 0.75 ? 0.008 : 0.025;
   const noise: [number, number] = r() < 0.8 ? [level, level] : r() < 0.5 ? [0, level] : [level, 0];
-  return { setup: { board, first: 'custodes', seed, lists: [a.list, b.list] }, noise, factions: [a.faction, b.faction] };
+  return { setup: { board, first: r() < 0.5 ? 'custodes' : 'orks', seed, lists: [a.list, b.list] }, noise, factions: [a.faction, b.faction] };
+}
+
+const print = (g: GameSetup): string => createHash('sha256').update((g.lists ?? []).map((l) => (typeof l === 'string' ? l : l.text)).join('|')).digest('hex').slice(0, 12);
+/** A game as it is written down, one line of JSON. */
+export const lineOf = (g: Practice): string => { const { setup, ...rest } = g; return JSON.stringify({ ...rest, lists: print(setup) }); };
+/** And back. Only with the code it was played with: other list making gives other lists, and then this says so. */
+export function fromLine(line: string): Practice {
+  const { lists, ...rest } = JSON.parse(line) as Omit<Practice, 'setup'> & { lists: string };
+  const { setup } = settingFor(rest.seed, rest.exam);
+  if (print(setup) !== lists) throw new Error(`game ${rest.seed} was played with other lists (code of ${rest.commit})`);
+  return { ...rest, setup };
 }
 
 export function playPractice(seed: number, commit: string, exam = false): Practice {
@@ -88,14 +107,14 @@ export function playPractice(seed: number, commit: string, exam = false): Practi
     if (!seats.some((s) => s.ai.act(s.host))) break;
     same = JSON.stringify(actions.at(-1)) === last ? same + 1 : 0;
   }
-  return { seed, commit, setup, noise, factions, ended: Boolean(state.meta.game_ended), vp: [points(1), points(2)], turns, moments, actions, seconds: (performance.now() - t0) / 1000 };
+  return { seed, commit, setup, exam, noise, factions, ended: Boolean(state.meta.game_ended), vp: [points(1), points(2)], turns, moments, actions, seconds: (performance.now() - t0) / 1000 };
 }
 
 if (import.meta.main) {
   const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const stop = process.argv.find((a) => a.startsWith('--stop='))?.slice(7);
   const exam = process.argv.includes('--exam');
-  const commit = execSync('git log -1 --format=%h -- ../engine ../new-ai').toString().trim();
+  const commit = execSync('git log -1 --format=%h -- ../engine/src ../board/src ../net/src ../sim/src src test/support scripts/practice.ts').toString().trim();
   mkdirSync(out, { recursive: true });
   for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     if (stop && existsSync(stop)) break;
@@ -103,7 +122,7 @@ if (import.meta.main) {
     if (existsSync(file)) continue;
     try {
       const g = playPractice(seed, commit, exam);
-      writeFileSync(`${file}.part`, gzipSync(JSON.stringify(g), { level: 9 }));
+      writeFileSync(`${file}.part`, gzipSync(lineOf(g), { level: 9 }));
       renameSync(`${file}.part`, file);
       console.log(`${seed} ${g.setup.board} ${g.factions.join('-')} ${g.ended ? '' : 'NOT COMPLETE '}${g.vp.join(':')} ${g.moments.length} moments ${g.actions.length} actions ${g.seconds.toFixed(0)}s`);
     } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 400)}`); }
