@@ -239,11 +239,11 @@ function scouts(look: Look): Option[] {
     if (a.type === 'BEGIN_SCOUT_MOVE' && b) {
       const inches = Number(/\((\d+)"\)/.exec(String(a.description))?.[1] ?? 6);
 
-      const spots = look.place.moveSpots(b, inches).filter((s) => [...look.world.bodies.values()].every((e) => e.owner === b.owner || !onTable(e) || e.models.every((m) => dist(m.base, s.at) > 9 * PX)));
+      const spots = look.place.moveSpots(b, inches, { still: true }).filter((s) => [...look.world.bodies.values()].every((e) => e.owner === b.owner || !onTable(e) || e.models.every((m) => dist(m.base, s.at) > 9 * PX)));
       const value = (s: MoveSpot): number => look.judge.winChance(withBodies(look.world, [[id, shifted(b, s.at)]]), look.seat);
       for (const s of best(spots, value, 5 * look.wide)) {
         out.push({ by: NAME, label: `scout ${b.name}`, actions: [], outcomes: [{ p: 1, world: withBodies(look.world, [[id, shifted(b, s.at)]]) }], finish: () => {
-          const at = look.place.move(b, s, inches);
+          const at = look.place.move(b, s, inches, { still: true });
           if (!at || tooNear(look.world, placed(b, at.spots), 8.05 * PX)) return null;
           const order = marching(b, at.spots);
           if (!order) return null;

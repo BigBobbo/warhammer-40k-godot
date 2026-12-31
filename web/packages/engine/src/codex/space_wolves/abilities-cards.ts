@@ -12,6 +12,7 @@
 // RulesEngine.make_rng() per call (ctx.seeds.make()); _mortal_wounds one for
 // its first component, lazily.
 
+import { heal } from '../heal.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { markOncePerBattleUsed } from '../../abilities/unit.ts';
@@ -594,7 +595,7 @@ function applyAbility(env: HookEnv, s: Scratch, slug: string, player: number, ui
     case 'healing_balms': {
       const d3 = gint(rollDice(env, 1, 3)[0]);
       const amount = d3 + 1;
-      const h = healDiffs(state, uid, amount);
+      const h = heal(env, state, uid, amount, () => healDiffs(state, uid, amount));
       const diffs = h.diffs as Change[];
       diffs.push(phaseUseDiff(state, holder, slug));
       return { diffs, log: `Healing Balms: ${name} heals D3+1 = ${d3}+1 = ${amount} wound(s) (${gint(h.healed)} wound(s) restored, ${gint(h.revived)} model(s) returned)` };
@@ -636,7 +637,7 @@ function applyAbility(env: HookEnv, s: Scratch, slug: string, player: number, ui
     }
     case 'gift_of_the_iron_wolf': {
       const d3 = gint(rollDice(env, 1, 3)[0]);
-      const h = healDiffs(state, secondary, d3);
+      const h = heal(env, state, secondary, d3, () => healDiffs(state, secondary, d3));
       const diffs = h.diffs as Change[];
       diffs.push(phaseUseDiff(state, holder, slug));
       diffs.push(...setFlagDiffs([secondary], F_GIFT_PHASE, phaseKey(state)));

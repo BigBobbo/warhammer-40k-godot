@@ -196,8 +196,11 @@ export interface MoveWeights {
 }
 
 /** Scores the moves of one position. The part of the sum that belongs to the position is worked out once. */
-export interface MoveModel { readonly name: string; position(w: World): MoveScorer | null }
-export type MoveScorer = (move: Float32Array) => number;
+export interface MoveModel { readonly name: string; /** Null: not a battle this model knows. */ scorer(w: World): MoveScorer | null }
+/** `b` is the unit now, `at` the unit as it would stand. */
+export type MoveScorer = (b: Body, at: Body, kind: MoveKind, flying: boolean, can: After) => number;
+/** The first movement model knows the two default lists only (judge/features.ts); it also takes a move as numbers. */
+export interface ListMoveModel extends MoveModel { position(w: World): ((move: Float32Array) => number) | null }
 
 function scaled(x: Float32Array, k: MoveWeights['position']): Float32Array {
   if (x.length !== k.numbers) throw new Error(`the movement model was trained on ${k.numbers} numbers, there are ${x.length}`);
@@ -207,12 +210,22 @@ function sum(l: { n: number; w: Float32Array }, from: number, width: number, x: 
   for (let i = 0; i < l.n; i++) { let s = 0; const at = i * width + from; for (let j = 0; j < x.length; j++) s += l.w[at + j] * x[j]; out[i] += s; }
 }
 
-export function createMoveModel(k: MoveWeights): MoveModel {
+export function createMoveModel(k: MoveWeights): ListMoveModel {
   const nets = k.members.map((m) => m.layers.map((l) => ({ n: l.n, w: Float32Array.from(l.w), b: Float32Array.from(l.b) })));
   const np = k.position.use.length;
   const width = np + k.move.use.length;
   return {
     name: `movement model, ${k.decisions} decisions`,
+    scorer(w) {
+      const score = this.position(w);
+      if (score === null) return null;
+      const readers = new Map<string, MoveReader>();
+      return (b, at, kind, flying, can) => {
+        let q = readers.get(b.id);
+        if (!q) readers.set(b.id, (q = readerFor(w, b)!));
+        return score(q.read(at, kind, flying, can));
+      };
+    },
     position(w) {
       const x = features(w);
       if (x === null) return null;
