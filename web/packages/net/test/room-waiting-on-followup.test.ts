@@ -8,12 +8,15 @@ import { createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { PhaseHandler, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
 import { Phase } from '@w40k/engine/state';
+import { fightPhase } from '@w40k/engine/phases/fight';
+import { FIGHT_DEFAULT } from '@w40k/engine/phases/state';
 import { shootingPhase } from '@w40k/engine/phases/shooting';
 import { Room } from '../src/index.ts';
+import { validateSeatAction } from '../src/validate.ts';
 
-function roomOn(handler: PhaseHandler, phaseState: State['phase_state']): Room {
+function roomOn(handler: PhaseHandler, phaseState: State['phase_state'], phase: number = Phase.SHOOTING): Room {
   const ctx = createContext({ registry: new PhaseRegistry([handler]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: true } });
-  const state: State = { meta: { phase: Phase.SHOOTING, active_player: 1, battle_round: 2 }, players: { '1': { vp: 0, cp: 3 }, '2': { vp: 0, cp: 3 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: phaseState };
+  const state: State = { meta: { phase, active_player: 1, battle_round: 2 }, players: { '1': { vp: 0, cp: 3 }, '2': { vp: 0, cp: 3 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: phaseState };
   return Room.create({ room: 'followup', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
 }
 
@@ -31,4 +34,12 @@ test('no follow-up and no window: the active player', () => {
 test('a pending window still names its owner (BasePhase decider first)', () => {
   const room = roomOn(shootingPhase as unknown as PhaseHandler, { base: { _window_pending: { player: 2, window_id: 'enemy_has_shot' } }, shooting: { _ork11e_followup: {} } });
   assert.equal(room.waitingOn(), 2);
+});
+
+test('the Fight phase\'s WIND-SWIFT EVASION move in the other player\'s turn: the room waits on its player, who may send it', () => {
+  const move = { player: 2, kind: 'normal', move_kind: 'fall_back', unit_id: 'U_CAPTAIN_ON_BIKE_A', source: 'WIND-SWIFT EVASION (fall-back move)', max_inches: 14 };
+  const room = roomOn(fightPhase as unknown as PhaseHandler, { base: { _window_pending: {} }, fight: { ...FIGHT_DEFAULT, sm11e_fight_move: move } }, Phase.FIGHT);
+  assert.equal(room.waitingOn(), 2, 'FightPhase.get_pending_stratagem_window_decider: the move\'s player');
+  const may = (seat: number): boolean => validateSeatAction(room.ctx, room.state, { type: 'ORK11E_REACTIVE_MOVE_SKIP', player: seat }, seat).valid;
+  assert.equal(may(2), true);
 });

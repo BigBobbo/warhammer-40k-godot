@@ -35,7 +35,7 @@ new GeneralReader(now, ours[0]!).read(ours[0]!, 'STAY', false, everything);
 
 const file = (name: string): URL => new URL(`../weights/${name}`, import.meta.url);
 /** The trained models; without them, one with made-up weights. */
-const trained = ['general-movement-1.json', 'general-movement-2.json'].filter((f) => existsSync(file(f)));
+const trained = ['general-movement-1.json', 'general-movement-2.json', 'general-movement-3.json'].filter((f) => existsSync(file(f)));
 const models = (): MoveModel[] => (trained.length === 0 ? [createGeneralMoveModel(madeUpMoves(3))] : trained.map((f) => {
   const k = JSON.parse(readFileSync(file(f), 'utf8')) as GeneralMoveWeights;
   return createGeneralMoveModel(k, k.judge ? createGeneralJudge(JSON.parse(readFileSync(file(k.judge.file), 'utf8')) as never) : null);
