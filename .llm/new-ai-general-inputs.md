@@ -212,3 +212,9 @@ Check 3, matches where the movement expert is the only difference, both seats of
 - More nets (8 for 3) or slower learning of the parts taken from the judge: no difference.
 - **Cost:** a movement choice takes about four times as long as with the first model (1.6 s against 0.4 s on average, busy machine): the judge reads about 40 new cards for each move.
 
+**The final version** (`weights/general-movement-2.json`): trained on 14,905 decisions (12,368 to learn from, the rest to know when to stop).
+
+- Twice the lessons again (about 12,000 in each training) gave +0.1 (−0.5 to +0.8): that has levelled off. Over all 14,905 decisions, ten trainings: model 33.1%, today's expert 33.2% (−0.2, −0.9 to +0.6).
+- Tried and dropped, both worse on the same games: every decision counting equally, and learning the pick itself as well as how much better each move was.
+- Dice noise is not the limit: even with one play-out a move, a perfect chooser would match the harder thinking far more often than either does. Neither the network nor today's expert comes close.
+
