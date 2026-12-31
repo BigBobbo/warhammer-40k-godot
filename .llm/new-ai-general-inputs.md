@@ -134,6 +134,8 @@ Trained on 2,585 practice games (random lists, 30 moments a game). Exam: 435 gam
 | Surprise at who won (lower is better) | **0.383** | 0.567 |
 | Names the winner | **82%** | 67% |
 
+On 256 of those games also against the hand-written judge, in the game's own code: hand-written 0.531, general **0.394**, half and half 0.423. The difference is largest in round 1 (0.743 against 0.501) and gone by round 5.
+
 Matches (both seats of every game played, 2026-12-31; `mix:0.5` = half general judge, half hand-written):
 
 | Lists | Version | Against | Games | Wins (95% range) | Points |
