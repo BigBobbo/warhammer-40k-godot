@@ -405,7 +405,7 @@ export class Referee {
         this.ok('11.02 not engaged', this.engagedWith(before, was, -E).length === 0, a, () => 'is engaged');
         this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
         const may = this.gives(before);
-        const rush = may.rush || before.parts.some((u) => u.flags?.effect_advance_and_charge);
+        const rush = may.rush || before.parts.some((u) => u.flags?.effect_advance_and_charge || u.flags?.cus11e_sally_forth); // Sally Forth (Solar Watch): the unit chosen at the start of the Charge phase
         this.ok('11.02 no charge after advancing', !r.advanced || rush || this.doctrine(before, 'assault'), a, () => 'advanced');
         this.ok('11.02 no charge after falling back', !r.fellBack || may.backCharge || this.doctrine(before, 'tactical'), a, () => 'fell back');
         this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
@@ -513,12 +513,12 @@ export class Referee {
     const now = is.get(id);
     const paths = (a.payload?.per_model_paths ?? {}) as Dict;
     if (!q || !now || Object.keys(paths).length === 0) return;
-    // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6
+    // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6, as does Selfless Service (Emissaries Imperatus: "if the result is greater than 6 (after modifiers), change it to 6")
     const hero = a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' ? before : null;
     const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge + this.cheered(q, was) : undefined;
     if (hero) {
       const sum = (hero.dice_rolls as number[]).reduce((x, y) => x + y, 0);
-      this.ok('15.11 the roll', roll === (hero.mode === 'into_the_fray' ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
+      this.ok('15.11 the roll', roll === (/into_the_fray|selfless_service/.test(String(hero.mode)) ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
     }
     this.ok('11.02 charge roll is 2D6', roll !== undefined && roll >= 2, a, () => `roll ${roll}`);
     const targets = [...new Set(((a.payload.target_unit_ids ?? hero?.targets ?? []) as string[]).map((t) => this.rootOf(t)))];
@@ -571,8 +571,10 @@ export class Referee {
       else {
         const pool = start.length > 0 ? foes.filter((f) => start.includes(f.id)) : foes;
         const gapOf = (s: Shape, f: Squad): number => Math.min(...f.men.map((x) => gap(s, x.s)));
-        const closest = [...pool].sort((x, y) => gapOf(old.s, x) - gapOf(old.s, y))[0];
-        if (closest) this.ok(`${name}: ends closer to the closest enemy`, gapOf(m.s, closest) < gapOf(old.s, closest) + 0.001, a, () => m.id);
+        const least = Math.min(...pool.map((f) => gapOf(old.s, f)));
+        // two enemies as close as each other: either will do
+        const closest = pool.filter((f) => gapOf(old.s, f) <= least + 0.005);
+        if (closest.length > 0) this.ok(`${name}: ends closer to the closest enemy`, closest.some((f) => gapOf(m.s, f) < gapOf(old.s, f) + 0.001), a, () => m.id);
       }
       for (const f of start) {
         const e = was.get(f)!;
