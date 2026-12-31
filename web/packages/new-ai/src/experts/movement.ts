@@ -60,7 +60,11 @@ export function createMovementExpert(o: MovementOptions = {}): Expert {
     const h = how(look);
     const prices = new Prices(look);
     const foes = enemies(look);
-    const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => !m.completed && !flag(look.world.bodies.get(id) ?? ({ flags: { moved: true } } as unknown as Body), 'moved'));
+    const started = Object.entries(((look.rules.state.phase_state as Dict)?.movement?.active_moves ?? {}) as Dict).find(([id, m]) => {
+      const b = look.world.bodies.get(id);
+      // a move in the other player's turn (is_reactive_move): the unit may well have moved in its own turn
+      return !m.completed && b !== undefined && b.owner === look.seat && (Boolean(m.is_reactive_move) || !flag(b, 'moved'));
+    });
     if (started) return finishMove(look, prices, foes, started[0], started[1] as Dict, h);
     const out: Option[] = [];
     const seen = new Set<string>();
@@ -149,6 +153,7 @@ function lateReserves(look: Look): World {
 export function doing(look: Look, b: Body, kind: Kind | 'STAY' | 'ARRIVE'): Doing {
   const lets = (k: string): boolean => flag(b, k);
   const can = !flag(b, 'cannot_charge');
+  if (look.world.turn !== b.owner) return { guns: 'none', charge: false }; // a move in the enemy's turn: nothing follows it now
   switch (kind) {
     case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') };
     case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') };

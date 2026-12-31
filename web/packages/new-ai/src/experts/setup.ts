@@ -55,6 +55,10 @@ function formations(look: Look): Option[] {
   // a character joins the unit that makes most of it (fights best beside it), nearly always
   const joins = offers.filter((a) => a.type === 'DECLARE_LEADER_ATTACHMENT');
   if (joins.length > 0) for (const a of joins) say('join', a, 10 + (body(String(a.bodyguard_id))?.stats.points ?? 0) / 100 + vary());
+  // one CHARACTER is the Warlord; some have to be (Supreme Commander), and then the game offers only that one
+  const warlord = offers.filter((a) => a.type === 'DESIGNATE_WARLORD');
+  const confirm = offers.find((a) => a.type === 'CONFIRM_FORMATIONS');
+  if (warlord.length > 0 && confirm && /warlord/i.test(look.rules.refusal({ ...clean(confirm), player: seat }) ?? '')) for (const a of warlord) say('Warlord', a, 5 + (body(String(a.unit_id))?.stats.points ?? 0) / 1000);
   for (const a of offers) {
     if (a.type === 'DECLARE_RESERVES') {
       const b = body(String(a.unit_id));
