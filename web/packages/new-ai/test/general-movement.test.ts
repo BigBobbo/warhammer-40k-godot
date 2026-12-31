@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createGeneralJudge, createGeneralMoveModel, redact } from '../src/index.ts';
-import type { GeneralMoveWeights, Judge } from '../src/index.ts';
+import type { GeneralMoveWeights, Judge, MoveModel } from '../src/index.ts';
 import { cardsOf, dealer } from '../src/cards/build.ts';
 import type { Kind, SideCards, UnitCard } from '../src/cards/build.ts';
 import type { PackedLayer } from '../src/cards/net.ts';
@@ -33,28 +33,33 @@ const forward = (b: Body, inches: number): Body => { const c = centre(b); return
 cardsOf(now);
 new GeneralReader(now, ours[0]!).read(ours[0]!, 'STAY', false, everything);
 
-const trained = new URL('../weights/general-movement-1.json', import.meta.url);
-const weights = (): GeneralMoveWeights => (existsSync(trained) ? JSON.parse(readFileSync(trained, 'utf8')) as GeneralMoveWeights : madeUpMoves(3));
+const file = (name: string): URL => new URL(`../weights/${name}`, import.meta.url);
+/** The trained models; without them, one with made-up weights. */
+const trained = ['general-movement-1.json', 'general-movement-2.json'].filter((f) => existsSync(file(f)));
+const models = (): MoveModel[] => (trained.length === 0 ? [createGeneralMoveModel(madeUpMoves(3))] : trained.map((f) => {
+  const k = JSON.parse(readFileSync(file(f), 'utf8')) as GeneralMoveWeights;
+  return createGeneralMoveModel(k, k.judge ? createGeneralJudge(JSON.parse(readFileSync(file(k.judge.file), 'utf8')) as never) : null);
+}));
 
 test('check 1: the same move gets another score in another position', () => {
-  const model = createGeneralMoveModel(weights());
-  const b = ours[0]!;
-  const score = (w: World): number => model.scorer(w)!(w.bodies.get(b.id)!, forward(w.bodies.get(b.id)!, 4), 'NORMAL', false, everything);
-  const one = score(now);
-  assert.equal(score(world()), one, 'the same position: the same score');
-  const foe = [...now.bodies.values()].find((x) => x.owner === 2 && onTable(x))!;
-  const others: Record<string, (s: Dict) => void> = {
-    'an enemy unit is gone': (s) => { for (const m of s.units[foe.id].models) { m.alive = false; m.position = null; } },
-    'later in the battle': (s) => { s.meta.battle_round = 4; },
-    'another score': (s) => { s.players['1'].vp = 40; },
-    'a wounded enemy': (s) => { s.units[foe.id].models[0].current_wounds = 1; s.units[foe.id].models.slice(1).forEach((m: Dict) => { m.alive = false; }); },
-  };
-  for (const [what, change] of Object.entries(others)) assert.notEqual(score(world(change)), one, what);
+  for (const model of models()) {
+    const b = ours[0]!;
+    const score = (w: World): number => model.scorer(w)!(w.bodies.get(b.id)!, forward(w.bodies.get(b.id)!, 4), 'NORMAL', false, everything);
+    const one = score(now);
+    assert.equal(score(world()), one, 'the same position: the same score');
+    const foe = [...now.bodies.values()].find((x) => x.owner === 2 && onTable(x))!;
+    const others: Record<string, (s: Dict) => void> = {
+      'an enemy unit is gone': (s) => { for (const m of s.units[foe.id].models) { m.alive = false; m.position = null; } },
+      'later in the battle': (s) => { s.meta.battle_round = 4; },
+      'another score': (s) => { s.players['1'].vp = 40; },
+      'a wounded enemy': (s) => { s.units[foe.id].models[0].current_wounds = 1; s.units[foe.id].models.slice(1).forEach((m: Dict) => { m.alive = false; }); },
+    };
+    for (const [what, change] of Object.entries(others)) assert.notEqual(score(world(change)), one, `${model.name}: ${what}`);
+  }
 });
 
 test('every unit of any army gets a finite score for every kind of move, and moves are told apart', () => {
-  const model = createGeneralMoveModel(weights());
-  for (const seat of [1, 2] as const) for (const b of now.bodies.values()) {
+  for (const model of models()) for (const seat of [1, 2] as const) for (const b of now.bodies.values()) {
     if (b.owner !== seat || !onTable(b)) continue;
     const score = model.scorer(now)!;
     const s = [score(b, b, 'STAY', false, everything), score(b, forward(b, 3), 'NORMAL', false, everything), score(b, forward(b, 8), 'ADVANCE', false, { guns: 'assault', charge: false })];
