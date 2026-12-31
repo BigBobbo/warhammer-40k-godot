@@ -1,0 +1,13 @@
+{"seed":5080000,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[55,52],"asOrks":[46,62],"ended":true,"seconds":[77,110]}
+{"seed":5080001,"board":"C","first":"custodes","factions":["orks","orks"],"asCustodes":[37,77],"asOrks":[75,21],"ended":true,"seconds":[70,584]}
+{"seed":5080002,"board":"purge_the_foe_vs_priority_assets_a","first":"orks","factions":["custodes","marines"],"asCustodes":[42,80],"asOrks":[80,38],"ended":true,"seconds":[64,211]}
+{"seed":5082000,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[57,60],"asOrks":[61,56],"ended":true,"seconds":[344,152]}
+{"seed":5082001,"board":"B","first":"custodes","factions":["custodes","custodes"],"asCustodes":[38,77],"asOrks":[40,54],"ended":true,"seconds":[99,79]}
+{"seed":5084000,"board":"C","first":"custodes","factions":["custodes","custodes"],"asCustodes":[51,60],"asOrks":[41,29],"ended":true,"seconds":[20,34]}
+{"seed":5084001,"board":"A","first":"orks","factions":["marines","marines"],"asCustodes":[48,52],"asOrks":[69,57],"ended":true,"seconds":[276,167]}
+{"seed":5084002,"board":"B","first":"orks","factions":["custodes","marines"],"asCustodes":[78,35],"asOrks":[81,55],"ended":true,"seconds":[151,141]}
+{"seed":5084003,"board":"priority_assets_vs_reconnaissance_c","first":"custodes","factions":["orks","marines"],"asCustodes":[27,50],"asOrks":[73,29],"ended":true,"seconds":[36,105]}
+{"seed":5084004,"board":"A","first":"orks","factions":["custodes","custodes"],"asCustodes":[48,53],"asOrks":[26,77],"ended":true,"seconds":[183,68]}
+{"seed":5086000,"board":"disruption_vs_priority_assets_b","first":"custodes","factions":["orks","custodes"],"asCustodes":[28,54],"asOrks":[51,29],"ended":true,"seconds":[114,80]}
+{"seed":5086001,"board":"C","first":"orks","factions":["marines","orks"],"asCustodes":[72,49],"asOrks":[77,52],"ended":true,"seconds":[140,232]}
+{"seed":5086002,"board":"A","first":"custodes","factions":["marines","orks"],"asCustodes":[80,57],"asOrks":[67,55],"ended":true,"seconds":[368,206]}
