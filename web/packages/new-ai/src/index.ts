@@ -19,6 +19,8 @@ export { createThinker, worthALook } from './think.ts';
 export type { ThinkOptions } from './think.ts';
 export { bestParts } from './best.ts';
 export { createBlend } from './judge/blend.ts';
+export { createGeneralJudge } from './judge/general.ts';
+export type { CardWeights } from './cards/net.ts';
 export { createLearnedJudge } from './judge/learned.ts';
 export type { JudgeWeights } from './judge/learned.ts';
 export { redact } from './position.ts';

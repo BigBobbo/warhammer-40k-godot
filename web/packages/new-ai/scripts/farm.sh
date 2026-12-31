@@ -7,7 +7,7 @@
 #   scripts/farm.sh <job name> <minutes> lists <first seed>                         (legal games between random lists)
 #   scripts/farm.sh <job name> <minutes> practice <first seed> [--exam]             (practice games between random lists)
 #   scripts/farm.sh <job name> <minutes> tune <first seed> [tune options]
-#   scripts/farm.sh <job name> <minutes> match <first seed> <version> <version>     (see scripts/match.ts)
+#   scripts/farm.sh <job name> <minutes> match <first seed> <version> <version> [--lists=mixed|exam]     (see scripts/match.ts)
 # One process per core; process p uses seeds from <first seed> + p * 2000.
 set -u
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ run() {
     elif [ $kind = moves ]; then node --no-warnings scripts/moves.ts "$work" $s 5 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 5))
     elif [ $kind = practice ]; then node --no-warnings scripts/practice.ts "$work" $s 10 --stop="$work/STOP" "$@" >> "$work/log-$p.txt" 2>&1; s=$((s + 10))
     elif [ $kind = lists ]; then node --no-warnings scripts/lists.ts any any $s 2 >> "$work/lists-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2))
-    else node --no-warnings scripts/match.ts "$1" "$2" $s 2 >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2)); fi
+    else node --no-warnings scripts/match.ts "$1" "$2" $s 2 "${@:3}" >> "$work/match-$p.jsonl" 2>> "$work/log-$p.txt"; s=$((s + 2)); fi
   done
 }
 hand_in() {

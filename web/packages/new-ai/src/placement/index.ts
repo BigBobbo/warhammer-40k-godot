@@ -1,12 +1,12 @@
 // The shared placement tool (design section 3): given a unit and a purpose, where can its models stand?
 // It only returns legal set-ups as far as the engine's rules can tell; it never decides which is best.
-import { dist, gap, moveBase, PX } from '../facts/geometry.ts';
+import { beyondNine, dist, gap, moveBase, PX } from '../facts/geometry.ts';
 import type { Base, Pt } from '../facts/geometry.ts';
 import { ENGAGED, bodyGap } from '../facts/threat.ts';
 import { centre, has } from '../facts/world.ts';
 import type { Body, Model, World } from '../facts/world.ts';
 import type { Rules } from '../rules.ts';
-import { Ground, HAIR, near } from './ground.ts';
+import { Ground, HAIR } from './ground.ts';
 import type { Spot } from './ground.ts';
 import { reachable } from './routes.ts';
 import type { Reached } from './routes.ts';
@@ -311,7 +311,9 @@ class Placement implements PlacementTool {
     let moved = false;
     const order = body.models.map((m, i) => ({ m, i, d: closest(m.base) })).sort((a, b) => a.d - b.d);
     for (const { m, i, d } of order) {
-      if (d <= 0.05 * PX) continue; // 12.03: a model in base contact stays
+      // the engine reads up to 0.14" too much between ovals: contact, and how much closer a model gets, with that much to spare
+      const blur = m.base.round ? 0 : 0.15 * PX;
+      if (d <= 0.05 * PX + blur) continue; // 12.03: a model in base contact stays
       const rest = now.filter((_, k) => k !== i);
       // 12.03: closer to the closest target, and still engaged with every enemy this model was engaged with
       const first = targets.reduce((x, t) => (to(m.base, t) < to(m.base, x) ? t : x));
@@ -324,7 +326,7 @@ class Placement implements PlacementTool {
             const b = moveBase(m.base, s, s.rot);
             const far = dist(m.base, s);
             const c = far - (lean ? 3 * ((s.x - f.x) * lean.x + (s.y - f.y) * lean.y) : 0);
-            if (far / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
+            if (far / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 - blur || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
             if (!g.free(m, s, rest) || !g.clear(m, s, allow)) continue;
             if (body.models.length > 1 && !coherent([...rest, b])) continue;
             const p = this.path(g, m, s, inches - 0.02, false);
@@ -353,9 +355,8 @@ class Placement implements PlacementTool {
 function joins(b: Base, done: readonly Base[]): boolean {
   let close = false;
   for (const d of done) {
-    const g = near(b, d, 0) ? gap(b, d) : gap(b, d);
-    if (g > 9 * PX - 2) return false;
-    if (g <= 2 * PX - 2) close = true;
+    if (beyondNine(b, d, 2)) return false;
+    if (gap(b, d) <= 2 * PX - 2) close = true;
   }
   return close;
 }
@@ -369,7 +370,7 @@ export function coherent(all: readonly Base[]): boolean {
     for (let j = 0; j < all.length; j++) if (!seen.has(j) && gap(all[i], all[j]) <= 2 * PX - 1) { seen.add(j); queue.push(j); }
   }
   if (seen.size !== all.length) return false;
-  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (gap(all[i], all[j]) > 9 * PX - 1) return false;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (beyondNine(all[i], all[j], 1)) return false;
   return true;
 }
 
