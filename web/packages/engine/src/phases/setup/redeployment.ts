@@ -18,6 +18,7 @@
 
 import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
+import { groupIds } from '../../rules/reactive-move.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -222,11 +223,24 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
     case 'SEND_TO_STRATEGIC_RESERVES': {
       const unit = getUnit(state, unitId);
       const player = Number(unit.owner ?? 0);
-      const changes: Change[] = [{ op: 'set', path: `units.${unitId}.status`, value: UnitStatus.UNDEPLOYED }];
-      ((unit.models ?? []) as Dict[]).forEach((_m, i) => changes.push({ op: 'set', path: `units.${unitId}.models.${i}.position`, value: null }));
+      // GODOT DEFECT REDEPLOY-RESERVES (copied): the unit is only taken off the table ("undeployed", without its leaders) and never
+      // arrives; and once the three are used up nothing is offered for the units left, so the game stops. Fixed: the whole
+      // attached unit is in strategic reserves (20.02), and with no slot left the units that had one offered are done.
+      const fixed = !godotDefect(ctx, 'REDEPLOY-RESERVES');
+      const group = fixed ? groupIds(unitId, state as Dict) : [unitId];
+      const changes: Change[] = [];
+      for (const id of group) {
+        changes.push({ op: 'set', path: `units.${id}.status`, value: fixed ? UnitStatus.IN_RESERVES : UnitStatus.UNDEPLOYED });
+        if (fixed) changes.push({ op: 'set', path: `units.${id}.reserve_type`, value: 'strategic_reserves' });
+        ((getUnit(state, id).models ?? []) as Dict[]).forEach((_m, i) => changes.push({ op: 'set', path: `units.${id}.models.${i}.position`, value: null }));
+      }
       midApply(tx, changes);
       tx.apply('mid_action', servicesOf(ctx).FactionAbilityManager.mark_razgit_redeploy_used(ctx, state, player));
       tx.apply('phase_local', markComplete(state, unitId));
+      if (fixed) {
+        const out = servicesOf(ctx).FactionAbilityManager.get_razgit_redeploys_remaining(ctx, state, player) <= 0;
+        for (const id of [...pendingOf(state, player)]) if (group.includes(id) || (out && !unitHasRedeploy(state, id))) tx.apply('phase_local', markComplete(state, id));
+      }
       checkProgression(state, tx);
       return createResult(true, changes);
     }

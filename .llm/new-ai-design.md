@@ -12,7 +12,7 @@ How to read it:
 | | |
 |---|---|
 | Target | Beat the best possible human player |
-| Armies | Only the two default lists: Custodes (`custodes_moritoi.json`, 2 Telemons) and Orks (`multiple_orkasms.json`, 2 Gunwagons) |
+| Armies | **Any army and any list the game has data for** (changed by the user on 2026-12-31; until then only the two default lists, `custodes_moritoi.json` and `multiple_orkasms.json`). See `new-ai-general-inputs.md` |
 | Runs on | Ideally on the player's device, in a laptop or Mac browser. A server is allowed. |
 | Main limit | Training time. Thinking time against a human matters much less. |
 
