@@ -28,7 +28,9 @@ gameOf = deck.momentOf[deck.decisionOf[:, 0], 0]; seeds = np.array([g['seed'] fo
 exam_seeds = set()
 for f in a.exam:
     raw = np.memmap(f, dtype=np.uint8, mode='r'); n = int(np.frombuffer(raw[:4].tobytes(), '<u4')[0]); exam_seeds |= {g['seed'] for g in json.loads(raw[4:4 + n].tobytes())['games']}
-te = np.isin(seeds, list(exam_seeds)); va = ((seeds * 7919 // 7) % 10 == 2) & ~te; tr = ~(te | va)
+te = np.isin(seeds, list(exam_seeds)); va = ((seeds * 7919 // 7) % 10 == 2) & ~te
+if not va.any(): va = ~te  # a trial run on a handful of games
+tr = ~te & (~va | (va.sum() == (~te).sum()))
 print(f'{len(D)} decisions from {len(deck.games)} games, {len(of)} moves; to learn from {tr.sum()}, to know when to stop {va.sum()}, exam {te.sum()}', flush=True)
 
 
