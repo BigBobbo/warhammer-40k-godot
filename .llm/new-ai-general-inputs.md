@@ -193,3 +193,22 @@ Check 3, matches where the movement expert is the only difference, both seats of
 - Lessons and exam games were played by the engine from before COHERENCY-LEADER-MOVE, except the last exam games.
 - Not switched on for players.
 - Time per movement choice on the same positions (busy machine): player version 0.18 s, with the model 0.40 s; with the general judge 1.71 s without and 0.45 s with the model.
+
+#### The trained judge's estimate as an input (approved by the user on 2026-12-31; under way)
+
+- **What it is:** one more number for each move: the trained general judge's win chance with the unit standing there, less its win chance as things stand.
+  The answer starts as half of that number, and the network learns when to depart from it. Weights name the judge they were trained with; another judge is refused.
+- **So far**, mixed lists, ten trainings that each leave a tenth of the games out, 9,003 decisions, same choice as the harder thinking:
+
+| | Same choice | Against today's expert (95% range) |
+|---|---|---|
+| Today's expert | 33.1% | |
+| The trained judge alone | 31.4% | −1.7 |
+| Model without the estimate | 32.3% | −0.8 (−1.8 to +0.3) |
+| Model with the estimate | 32.9% | −0.2 (−1.1 to +0.7) |
+
+- With the estimate against without: +0.6 (−0.3 to +1.4). Not shown to help by itself.
+- **More lessons do help now:** all of them (about 7,500 in each training) against the first 3,500: +1.1 (+0.4 to +1.9). So another round is being made.
+- More nets (8 for 3) or slower learning of the parts taken from the judge: no difference.
+- **Cost:** a movement choice takes about four times as long as with the first model (1.6 s against 0.4 s on average, busy machine): the judge reads about 40 new cards for each move.
+

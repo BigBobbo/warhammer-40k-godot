@@ -1,6 +1,6 @@
 # Agreement: a trained model for each phase
 
-**Status: approved by the user on 2026-12-30. Step 1 is done. Step 2, **movement**: a model is trained; its status is **failed** (check 2 not met, the other three passed). That was the model for the two default lists. The **general** movement model for any list (2026-12-31, `new-ai-general-inputs.md`, Step 3): checks 1, 3 and 4 passed, check 2 not on mixed lists, so its status is **failed** too, for now; the same model is being trained on more lessons. No other phase is started.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
+**Status: approved by the user on 2026-12-30. Step 1 is done. Step 2, **movement**: a model is trained; its status is **failed** (check 2 not met, the other three passed). That was the model for the two default lists. The **general** movement model for any list (2026-12-31, `new-ai-general-inputs.md`, Step 3): checks 1, 3 and 4 passed, check 2 not on mixed lists, so its status is **failed** too, for now; it now also sees the trained judge's estimate (addition 5) and is being trained on more lessons. No other phase is started.** Only the user changes the rules below. Read this at the start of every session that works on the new AI. It carries out step 7 of `new-ai-design.md`.
 
 ## What we are building
 
