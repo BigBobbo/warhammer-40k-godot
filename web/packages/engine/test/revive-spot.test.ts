@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { heal } from '../src/codex/heal.ts';
 import { healDiffs } from '../src/codex/orks/abilities.ts';
+import { healUnitDiffs } from '../src/codex/orks/stratagems/movement.ts';
 import { autoFallBackDiffs } from '../src/codex/space_marines/abilities-b-effects.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { applyStateChanges } from '../src/core/index.ts';
@@ -82,3 +83,29 @@ function back(fixed: boolean) {
 }
 test('GODOT DEFECT RULE-MOVE-END (faithful): Tactical Fluidity falls back onto a friend', () => assert.deepEqual(back(false), { moved: 6, clash: true }));
 test('RULE-MOVE-END fixed (new games): it stops short of the friend', () => { const b = back(true); assert.equal(b.clash, false); });
+
+/** One of two men fell in the middle of a wall (he stood there or fought there), the other stands clear beside it. Where does the fallen one come back? */
+function wakeInWall(fixed: boolean): boolean {
+  const t = table(fixed ? 'RULE-MOVE-END' : null);
+  const u = t.units.find((x) => x.models.length > 1 && x.status === 2 && x.models[0].position && x.meta.keywords.includes('INFANTRY') && !x.meta.keywords.includes('CHARACTER'))!;
+  for (const x of t.units) for (const m of x.models) m.position = null;
+  const [up, down] = u.models as Dict[];
+  u.models.forEach((m: Dict, i: number) => { m.alive = i === 0; });
+  const walled = (m: Dict, p: Dict): boolean => modelOverlapsAnyWall(t.ctx, t.st as never, m, p as never, 0, []);
+  let found = false;
+  for (let x = 200; x < 1560 && !found; x += 10) for (let y = 200; y < 2200 && !found; y += 10) {
+    if (walled(down, { x, y }) && !modelOverlapsAnyWall(t.ctx, t.st as never, down, { x, y }, 0, u.meta.keywords) && !walled(up, { x: x + 80, y })) {
+      Object.assign(down, { position: { x, y }, current_wounds: 0 });
+      up.position = { x: x + 80, y };
+      found = true;
+    }
+  }
+  assert.ok(found, 'a wall with room beside it');
+  up.current_wounds = up.wounds;
+  const h = healUnitDiffs(t.env, u.id, 1);
+  assert.equal(h.revived, 1);
+  applyStateChanges(t.st as never, h.diffs);
+  return walled(down, down.position);
+}
+test('GODOT DEFECT RULE-MOVE-END (faithful): INFANTRY may come back in a wall', () => assert.equal(wakeInWall(false), true));
+test('RULE-MOVE-END fixed (new games): they come back beside it', () => assert.equal(wakeInWall(true), false));
