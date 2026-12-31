@@ -7,6 +7,12 @@ import type { Ride } from '../src/rules/ride-along.ts';
 import { chargeAttachedCharacterChanges } from '../src/phases/charge/index.ts';
 import { godotDefectsWithout } from '../src/engine/index.ts';
 import { createContext } from '../src/core/registry.ts';
+import { createEngineContext } from '../src/replay/context.ts';
+import { nodeEngineData } from '../src/replay/node-data.ts';
+import { SeedSource } from '../src/rng/seeds.ts';
+import { Tx } from '../src/core/index.ts';
+import { mctx } from '../src/phases/movement/context.ts';
+import { processConfirmUnitMove } from '../src/phases/movement/moves.ts';
 
 type Obj = { [k: string]: any };
 const man = (id: string, x: number, y: number, mm = 32): Obj => ({ id, alive: true, current_wounds: 1, base_mm: mm, position: { x, y } });
@@ -56,4 +62,26 @@ test('rideAlong: not over the table edge (03.01)', () => assert.ok(ride({ ideal:
 test('rideAlong: not in engagement range of an enemy it did not charge (03.04)', () => {
   const at = ride({ avoid: [man('e', 100, 800)] });
   assert.ok(Math.hypot(at.x - 100, at.y - 800) > 2 * 40 + R40 + 25);
+});
+
+// the other way round: only the leader was given a place, and its unit goes along by the same step
+function drag(fixed: boolean): Obj[] {
+  const s = table();
+  const ctx = createEngineContext(nodeEngineData(), { initialState: s, actions: [] } as never, { seeds: new SeedSource({ testModeSeed: 1n, counter: 0 }) }) as any;
+  if (fixed) ctx.settings = { ...ctx.settings, godotDefects: godotDefectsWithout('ATTACHED-RIDE') };
+  s.meta = { phase: 7, active_player: 1, battle_round: 2 };
+  s.phase_state = { movement: { active_moves: { SQUAD: {
+    mode: 'NORMAL', completed: false, move_cap_inches: 6, model_moves: [], model_distances: {}, accumulated_distance: 0,
+    staged_moves: [{ model_id: 'm1', model_source_unit_id: 'LEADER', from: { x: 600, y: 670 }, dest: { x: 600, y: 470 }, rotation: 0 }],
+  } } } };
+  const res = processConfirmUnitMove(mctx(ctx, s, new Tx(s)), { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'SQUAD', player: 1 } as never) as Obj;
+  const now = new Map<string, Obj>(res.changes.map((c: Obj) => [c.path, c.value]));
+  return s.units.SQUAD.models.map((m: Obj, i: number) => now.get(`units.SQUAD.models.${i}.position`) ?? m.position);
+}
+test('a unit taken along by its leader: Godot-faithful into the wall, fixed clear of it, within its move and off the others', () => {
+  assert.ok(drag(false).some((p) => inWall(p, 25)));
+  const at = drag(true);
+  assert.ok(!at.some((p) => inWall(p, 25)), JSON.stringify(at));
+  assert.ok(Math.hypot(at[0].x - 600, at[0].y - 600) <= 240.5 && Math.hypot(at[1].x - 660, at[1].y - 600) <= 240.5);
+  assert.ok(Math.hypot(at[0].x - at[1].x, at[0].y - at[1].y) >= 50);
 });

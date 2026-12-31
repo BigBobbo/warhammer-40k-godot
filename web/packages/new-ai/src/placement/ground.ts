@@ -74,8 +74,8 @@ export class Ground {
   clear(m: Model, at: Spot, allow: ReadonlySet<string> = new Set(), dist = ENGAGED): boolean {
     const b = moveBase(m.base, at, at.rot);
     for (const f of this.foes) {
-      // the engine measures an oval base from points along its rim and reads up to 0.14" too much
-      const far = dist + HAIR + (b.round && f.base.round ? 0 : 0.15 * PX);
+      // the engine measures an oval base from points along its rim and reads up to 0.14" too much, twice that between two of them
+      const far = dist + HAIR + ((b.round ? 0 : 0.15) + (f.base.round ? 0 : 0.15)) * PX;
       if (!allow.has(f.body.id) && near(b, f.base, far) && gap(b, f.base) <= far) return false;
     }
     return true;

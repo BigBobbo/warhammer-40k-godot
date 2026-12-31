@@ -25,6 +25,7 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { heal } from '../heal.ts';
 import { diceFixes } from '../../engine/defects.ts';
 import { gameLog } from '../../core/game-log.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
@@ -1771,7 +1772,7 @@ function applyAbility(env: HookEnv, slug: string, player: number, uid: string, h
     case 'narthecium': {
       const d3 = rollDice(env, 1, 3)[0];
       const amount = d3 + 1;
-      const h = healDiffs(env, uid, amount);
+      const h = heal(env, env.state, uid, amount, () => healDiffs(env, uid, amount));
       const diffs = h.diffs;
       diffs.push(phaseUseDiff(env, holder, slug));
       return { diffs, log: `Narthecium: ${name} heals D3+1 = ${d3}+1 = ${amount} wound(s) (${h.healed} wound(s) restored, ${h.revived} model(s) returned)` };
