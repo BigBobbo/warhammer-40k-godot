@@ -1,5 +1,5 @@
 // Full games between any two lists, under the referee: does the AI play them to the end, legally? One line of JSON per game.
-//   node scripts/lists.ts <list> <list> [<first seed> [<games>]]
+//   node scripts/lists.ts <list> <list> [<first seed> [<games>]] [--as=<version>]
 // A list: a file of 40k/armies without .json, or orks / custodes / marines / wolves for a random one, another each game
 // (orks#7 for always the seventh, marines@1000 for 1000 points), or `any`: an army picked by the seed, one game in six at 1000 points.
 import { writeFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ import type { BoardId } from '../test/support/game.ts';
 import type { ListOf } from '../test/support/game.ts';
 import { playGame } from '../test/support/play.ts';
 import { Referee } from '../test/support/referee.ts';
+import { version } from './match.ts';
 import { dice, FACTIONS, randomRoster } from '../test/support/roster.ts';
 import type { Faction } from '../test/support/roster.ts';
 
@@ -17,6 +18,7 @@ type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const [one, two, from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const dig = process.argv.find((a) => a.startsWith('--dig='))?.slice(6);
 const follow = process.argv.find((a) => a.startsWith('--follow='))?.slice(9); // prints everything done with this unit
+const as = process.argv.find((a) => a.startsWith('--as='))?.slice(5); // the version that plays, as scripts/match.ts names it; without it the player's
 if (!one || !two) throw new Error('two lists, please');
 const listFor = (what: string, seed: number): ListOf => {
   if (what === 'any') { const r = dice(seed * 31 + 7); const f = Object.keys(FACTIONS)[Math.floor(r() * 4)] as Faction; return randomRoster(f, seed, { points: seed % 500000 % 6 === 5 ? 1000 : 2000 }); }
@@ -37,7 +39,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   try {
     const r = playGame({ board, first: 'custodes', seed, lists }, {
       limit: 2500,
-      brain: () => bestParts(),
+      brain: (seat, data) => (as ? version(as, data, seed * 10 + seat) : bestParts()),
       onSend: (seat, action, before, room, ok, reason) => {
         referee ??= new Referee(before);
         if (follow && JSON.stringify(action).includes(follow)) {
