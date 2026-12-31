@@ -245,7 +245,7 @@ Check 3, movement expert the only difference, movement nudges off in the new ver
 |---|---|---|---|---|---|---|
 | Mixed | the player version's | the version players have now | 366 | **56.8%** (53.6 to 60.2) | +5.9 (+4.2 to +7.7) | Better |
 | The two default lists | the player version's | the version players have now, with all its nudges | 408 | **54.5%** (51.6 to 57.5) | +4.0 (+2.6 to +5.4) | Better |
-| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 116 | 50.4% (45.3 to 56.0) | +1.6 (−1.1 to +4.3) | Can't tell |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 120 | 50.4% (45.0 to 55.8) | +1.3 (−1.4 to +4.0) | Can't tell |
 
 - The first version, without the estimate: mixed lists 56.5% (254 games), default lists 48.8% (45.1 to 52.3, 284 games). So on the default lists the new version did
   better, by 5.7 points (about +1 to +10); on mixed lists the two are the same. Other games, not played against each other.
