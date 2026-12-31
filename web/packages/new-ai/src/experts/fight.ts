@@ -10,6 +10,7 @@ import { asTarget, centre, placed, withBodies } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Layout } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
+import { extraMove } from './extra.ts';
 import { enemies, outcomesOf, Prices, step } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
@@ -20,6 +21,8 @@ const CARRY_ON = ['ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'CONTINUE_TO_WOUNDS', '
 export const fightExpert: Expert = {
   name: NAME,
   suggest(look) {
+    const extra = extraMove(look, NAME);
+    if (extra) return extra;
     const out: Option[] = [];
     const say = (a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? look.seat }; };
     for (const t of CARRY_ON) {

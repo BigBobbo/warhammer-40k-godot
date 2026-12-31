@@ -87,6 +87,16 @@ export function unitMove(env: HookEnv, unit: Dict): number {
   return movement;
 }
 
+/**
+ * 03.01.01: "if different models in the moving unit have different M characteristics, the maximum distance for that move
+ * will be different for those models". Inches the models of `part` (a leader) may go further than `unit`'s, or less.
+ */
+export function ownMoveDifference(env: HookEnv, unit: Dict, part: Dict): number {
+  if (unit === part || Object.keys(unit).length === 0 || Object.keys(part).length === 0) return 0.0;
+  const own = (u: Dict): number => Number(get(get(get(u, 'meta', {}), 'stats', {}), 'move', 6)) + env.ctx.codex.sum('move_bonus_inches', env, u);
+  return own(part) - own(unit);
+}
+
 /** MovementPhase.get_pivot_value_for_unit at 11e: rotating is free for every base (the 2" rule is 10e only). */
 export function pivotValueForUnit(_unit: Dict): number {
   return 0.0;

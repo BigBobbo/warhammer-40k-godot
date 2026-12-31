@@ -111,7 +111,7 @@ function validateSetupOverlaps(m: MCtx, groups: ArrivalGroup[]): Dict {
       // on for the attached CHARACTERS only (check_board_bounds), and the 11e ingress template (IngressMove.validate_setup)
       // has none, so a Deep Strike bodyguard set up partly or wholly off the battlefield is accepted (Godot live check:
       // .llm/evidence/z1-arrival-clicks/godot/result-ds-offboard.json). Fixed: every arriving model is tested.
-      if ((g.check_board_bounds || !godotDefect(m.ctx, 'Z3-8')) && modelOutsideBoard(pv, check)) errors.push(`Model ${label} cannot be set up off the battlefield`);
+      if ((g.check_board_bounds || !godotDefect(m.ctx, 'Z3-8')) && modelOutsideBoard(pv, check, m.state)) errors.push(`Model ${label} cannot be set up off the battlefield`);
       placed.push(check);
     }
   }
@@ -263,7 +263,7 @@ function autoSpotClear(m: MCtx, candidate: Dict, footprint: readonly Dict[], key
   }
   const pos = posToVec(candidate.position)!;
   if (overlapsWallAt(m.ctx, m.state, candidate, pos, keywords.map(String))) return false;
-  if (modelOutsideBoard(pos, candidate)) return false;
+  if (modelOutsideBoard(pos, candidate, m.state)) return false;
   return true;
 }
 

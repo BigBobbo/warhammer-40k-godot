@@ -33,7 +33,8 @@ import type { V } from '../compat/f32.ts';
 import { add, dist, divS, length, mulS, sub, vec } from '../compat/f32.ts';
 import { inchesToPx, pxToInches } from '../geometry/bases.ts';
 import { isWithinCoherency, modelDistance as modelToModelDistanceInches } from '../geometry/measure.ts';
-import { movementDragBudget, unitMove } from '../rules/movement.ts';
+import { godotDefect } from '../engine/defects.ts';
+import { movementDragBudget, ownMoveDifference, unitMove } from '../rules/movement.ts';
 import type { DragBudget } from '../rules/movement.ts';
 import { oneGroup } from '../rules/coherency.ts';
 import { checkUnitCoherency, geomModel } from '../phases/setup/placement.ts';
@@ -197,12 +198,15 @@ export function modelMoveSpent(state: State, unitId: string, modelId: string, so
  * MovementController._get_effective_move_cap with the cap synced from the
  * phase (_sync_move_cap_from_phase): the active move's move_cap_inches, minus
  * the pivot cost once it is paid (pivot_cost_applied). null when the unit has
- * no active move.
+ * no active move. `lead`: for the models of a leader, which have their own M
+ * (03.01.01; GODOT DEFECT MIXED-MOVE: the unit's).
  */
-export function effectiveMoveCap(state: State, unitId: string): number | null {
+export function effectiveMoveCap(state: State, unitId: string, lead?: { readonly ctx: EngineContext; readonly sourceUnitId: string }): number | null {
   const md = moveDataOf(state, unitId);
   if (isEmpty(md)) return null;
-  const cap = Number(md.move_cap_inches ?? 0);
+  const own = lead && lead.sourceUnitId !== '' && !md.is_reactive_move && String(md.mode) !== 'SURGE' && !godotDefect(lead.ctx, 'MIXED-MOVE')
+    ? ownMoveDifference({ ctx: lead.ctx, state }, unitOf(state, unitId), unitOf(state, lead.sourceUnitId)) : 0;
+  const cap = Number(md.move_cap_inches ?? 0) + own;
   return md.pivot_cost_applied ? cap - Number(md.pivot_value ?? 0) : cap;
 }
 
@@ -235,7 +239,7 @@ export function moveCost(ctx: EngineContext, state: State, unitId: string, drag:
  * board edge stay the caller's). The cursor unchanged when the unit has no active move.
  */
 export function clampMoveToBudget(ctx: EngineContext, state: State, unitId: string, modelId: string, drag: DragPath, cursor: V, sourceUnitId = ''): V {
-  const cap = effectiveMoveCap(state, unitId);
+  const cap = effectiveMoveCap(state, unitId, { ctx, sourceUnitId });
   if (cap === null) return cursor;
   const wps = drag.waypoints ?? [];
   const legStart = wps.length > 0 ? wps[wps.length - 1] : drag.pickup;
@@ -259,7 +263,7 @@ export function moveRejection(ctx: EngineContext, state: State, unitId: string, 
   const owner = sourceUnitId !== '' ? sourceUnitId : unitId;
   const model = (((unitOf(state, owner).models ?? []) as Dict[]).find((m) => String(m.id ?? '') === modelId) ?? {}) as Dict;
   const total = modelMoveSpent(state, unitId, modelId, sourceUnitId) + moveCost(ctx, state, unitId, drag, dest);
-  const cap = effectiveMoveCap(state, unitId) ?? 0.0;
+  const cap = effectiveMoveCap(state, unitId, { ctx, sourceUnitId }) ?? 0.0;
   if (total > cap + MOVEMENT_CAP_EPSILON) return `Movement exceeds ${cap.toFixed(1)}" cap (would be ${total.toFixed(1)}")`;
   if (!isEmpty(model) && positionOutsideBoardBounds(state, dest, model)) return 'Cannot place model beyond the board edge';
   if (!isEmpty(model)) {

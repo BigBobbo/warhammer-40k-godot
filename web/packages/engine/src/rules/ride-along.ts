@@ -47,7 +47,7 @@ export function rideAlong(ctx: EngineContext, state: State, r: Ride): V {
   const legal = (p: V): boolean => {
     const there = at(p);
     return dist(from, p) <= r.inches * PX + 0.5
-      && !modelOutsideBoard(p, there)
+      && !modelOutsideBoard(p, there, state)
       && !r.others.some((o) => modelsOverlapPx(there, o))
       && !(whole && r.mates.length > 0 && !checkUnitCoherency({ models: [...r.mates, there] }, true).coherent)
       && !r.avoid.some((o) => gap(there, o) <= ER_INCHES)

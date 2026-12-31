@@ -307,7 +307,7 @@ export function engineMeasurement(engine: EngineContext, state: State): Measurem
     // = placement.modelOverlapsAnyWall, the terrain conversion reused per (tracked state, epoch).
     modelOverlapsAnyWall: (model, pos, rotation, keywords) => modelOverlapsAnyWallMemo(engine, state, model, pos, rotation, keywords),
     shapeWhollyInPolygon: (center, model, rotation, poly) => placement.shapeWhollyInPolygon(center, model, rotation, poly),
-    modelOutsideBoard: (pos, model) => placement.modelOutsideBoard(pos, model),
+    modelOutsideBoard: (pos, model) => placement.modelOutsideBoard(pos, model, null), // the AI sets models down unturned
     shapesOverlap: (posA, modelA, rotA, posB, modelB, rotB) =>
       shapesOverlapPx(makeShape(modelA as GeomModel), posA, rotA, makeShape(modelB as GeomModel), posB, rotB),
     checkUnitCoherency: (models) => placement.checkUnitCoherency(models, oneGroup(state)),
