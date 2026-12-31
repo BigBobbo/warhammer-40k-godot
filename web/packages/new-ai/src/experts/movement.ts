@@ -9,6 +9,7 @@ import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } 
 import type { Body, World } from '../facts/world.ts';
 import type { MoveKind, MoveModel, MoveScorer } from '../models/movement.ts';
 import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
+import { coherent } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
 import { guides } from './guides.ts';
 import { best, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
@@ -165,14 +166,15 @@ export function worth(look: Look, prices: Prices, foes: readonly Body[], b: Body
   return look.judge.winChance(with1(look, b, moved), look.seat) + followUp(look, prices, moved, can, foes);
 }
 
-function flight(b: Body): MoveOptions[] {
-  // 21.03: FLY units may take to the skies: 2" less, over everything
-  return has(b, 'FLY') ? [{}, { flying: true }] : [{}];
+function flight(look: Look, b: Body): MoveOptions[] {
+  // 21.03: FLY units may take to the skies: 2" less, over everything, unless something keeps them on the ground (Madcap Artillery)
+  const { ctx, state } = look.rules;
+  return has(b, 'FLY') && !ctx.codex.any('cannot_take_to_skies', { ctx, state }, b.id) ? [{}, { flying: true }] : [{}];
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
 /** Every place on the list for one kind of move: the whole grid, and the guides when asked for. */
-export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
+export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(look, b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
   const flags = kind === 'ADVANCE' ? { advanced: true, moved: true } : kind === 'FALL_BACK' ? { fell_back: true, moved: true } : { moved: true };
@@ -209,7 +211,7 @@ export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: 
   return out;
 }
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(b), keep = how.keep): Option[] {
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(look, b), keep = how.keep): Option[] {
   const out: Option[] = [];
   const can = doing(look, b, 'STAY');
   const stay = how.score ? how.score(b, b, 'STAY', false, can) : look.judge.winChance(look.world, look.seat) + followUp(look, prices, b, can, foes);
@@ -289,10 +291,11 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   else out.push(...moves(look, prices, foes, b, kind, cap, null, how, [{ flying: Boolean(m.took_to_skies) }], how.keep * 3));
   // the move was announced, but a stratagem since then has changed how far it goes and no place fits: it is called off
   if (kind === 'FALL_BACK' && !staged) out.push(step(look, NAME, `${b.name} stays after all`, [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }, { type: 'REMAIN_STATIONARY', actor_unit_id: id, player: look.seat }], look.world, -0.02));
-  // 09.05: having advanced, the unit may still stay where it is
+  // 09.05: having advanced, the unit may still stay where it is, but 03.03: a move ends in coherency, if that can be done at all
   if (kind !== 'FALL_BACK' && !staged) {
+    const apart = coherent(b.models.map((x) => x.base)) ? 0 : 1;
     const still = { ...b, flags: { ...b.flags, moved: true, advanced: kind === 'ADVANCE' } };
-    out.push(step(look, NAME, `${b.name} stays`, [{ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, player: look.seat }], with1(look, b, still), followUp(look, prices, b, doing(look, b, kind), foes) - followUp(look, prices, b, doing(look, b, 'STAY'), foes)));
+    out.push(step(look, NAME, `${b.name} stays`, [{ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, player: look.seat }], with1(look, b, still), followUp(look, prices, b, doing(look, b, kind), foes) - followUp(look, prices, b, doing(look, b, 'STAY'), foes) - apart));
   }
   return out;
 }
