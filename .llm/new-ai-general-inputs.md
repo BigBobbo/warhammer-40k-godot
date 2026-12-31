@@ -218,3 +218,133 @@ Check 3, matches where the movement expert is the only difference, both seats of
 - Tried and dropped, both worse on the same games: every decision counting equally, and learning the pick itself as well as how much better each move was.
 - Dice noise is not the limit: even with one play-out a move, a perfect chooser would match the harder thinking far more often than either does. Neither the network nor today's expert comes close.
 
+##### Result (2026-12-31): failed, on check 2. Check 3 passed on both groups
+
+| Check | Result | |
+|---|---|---|
+| 1. Real model | Same move, other position: other score (`test/general-movement.test.ts`, both versions) | Passed |
+| 2. Has learned | See below | **Not passed** |
+| 3. Plays better | See below | Passed |
+| 4. Legal | 42 full games between random lists, all clean under the referee; new-AI tests 131, web unit tests 756, types, lint and build pass. The browser tests were not run again: the player's AI does not use the model | Passed |
+
+Check 2, on games made after the model was fixed or never used for training. "First" is `general-movement-1.json`, without the estimate:
+
+| Lists | Decisions | With the estimate | Today's expert | Difference (95% range) | First |
+|---|---|---|---|---|---|
+| Mixed, one play-out a move | 6,705 | 32.4% | 32.7% | −0.3 (−1.4 to +0.8) | 33.3% |
+| Mixed, four play-outs | 744 | 29.8% | 28.5% | +1.3 (−1.0 to +3.7) | 30.2% |
+| The two default lists, four | 739 | 30.0% | 31.4% | −1.4 (−3.9 to +1.2) | 33.4% |
+| Unseen units and Space Wolves, four | 219 | 29.2% | 28.3% | +0.9 (−3.6 to +5.5) | 32.0% |
+
+- On the 6,705 decisions the version with the estimate is 0.9 behind the first (−1.7 to −0.1), although it had twice the lessons. In the trials with ten trainings it was 0.6 ahead (−0.3 to +1.4). Together: no gain to speak of.
+- The first version is not clearly ahead of today's expert on them either: +0.6 (−0.5 to +1.7).
+
+Check 3, movement expert the only difference, movement nudges off in the new version:
+
+| Lists | Judge on both sides | Against | Games | Wins (95% range) | Points per game | |
+|---|---|---|---|---|---|---|
+| Mixed | the player version's | the version players have now | 366 | **56.8%** (53.6 to 60.2) | +5.9 (+4.2 to +7.7) | Better |
+| The two default lists | the player version's | the version players have now, with all its nudges | 408 | **54.5%** (51.6 to 57.5) | +4.0 (+2.6 to +5.4) | Better |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 120 | 50.4% (45.0 to 55.8) | +1.3 (−1.4 to +4.0) | Can't tell |
+
+- The first version, without the estimate: mixed lists 56.5% (254 games), default lists 48.8% (45.1 to 52.3, 284 games). So on the default lists the new version did
+  better, by 5.7 points (about +1 to +10); on mixed lists the two are the same. Other games, not played against each other.
+- A few games per helper were still running when its time was up and are not counted.
+
+- The harder thinking ends each play-out with a judge that is half hand-written, and so is the judge of today's expert. That probably favours today's expert in check 2; not measured.
+
+#### Third round on check 2 (asked for by the user on 2026-12-31: "keep going until all four checks are done"; finished: all four checks passed)
+
+Same method, input and lessons; only the training setup and the amount of training may change.
+
+**Rules of the last exam, written down before it was played:**
+
+- The exam is every finished game of the helpers' jobs `mv4-*` (mixed lists, one play-out a move, about 20,000 decisions). It is only read once one candidate is fixed.
+- One candidate, chosen on the 21,610 older mixed-list decisions with ten trainings that each leave a tenth of the games out. One look at the exam.
+- Check 2 is passed if the 95% range of "same choice as the harder thinking" against today's expert is above 0 on mixed lists. The default lists and the unseen units are reported from the older exam games.
+- A new candidate also has to take checks 1, 3 and 4 again.
+- Changed on 2026-12-31, 15:00 UTC, before any exam game was read: helpers 1 to 6 play two more jobs each (`mv4-*c`, `mv4-*d`), about 32,000 decisions in all. In the
+  trials the best candidates are only about 0.6 points ahead, and 20,000 decisions can only just show that. The size is final; nothing is added after the look.
+- The official number is taken as in all earlier reports, with the model seeing the places as listed. The number at the exact places is reported beside it.
+
+Known before it: the first model on all 14,402 decisions it never saw: 33.8% against 33.1%, +0.65 (−0.08 to +1.39). The second on 6,705: 32.4% against 32.7%.
+
+Trials on the 21,610 older decisions (each setting: ten trainings; today's expert 33.1%):
+
+| Setting | Same choice | Against today's expert (95% range) |
+|---|---|---|
+| One net, any of twelve settings (speed, batch, damping, weighing, with or without the estimate) | 32.6 to 33.3% | −0.5 to +0.3 |
+| Two nets, both with the estimate | 32.9% | −0.2 (−0.8 to +0.4) |
+| Four nets without the estimate, averaged | 33.7% | +0.6 (0.0 to +1.2) |
+| Six nets, half of them with the estimate | 33.7% | +0.65 (0.0 to +1.3) |
+
+- The estimate makes no difference with this many lessons. More lessons (21,610 for 14,905) hardly do either. Averaging nets that were trained differently does.
+- These numbers flatter a little: the best of many mixes was picked on the same decisions.
+
+**The candidate (fixed 2026-12-31, 15:25 UTC, before any exam game was read):** `weights/general-movement-3.json`: nine nets averaged, all without the estimate, trained on the 21,610
+decisions, each with another setting, start and tenth of the games to know when to stop. In the trials 33.8% against 33.1%, +0.7 (+0.1 to +1.4).
+What its picks are worth in win chance was not higher than today's expert's: 0.0121 against 0.0125 (−0.0016 to +0.0008).
+Settings: `--lr 1e-3`; `--batch 256`; `--seed 1`; `--seed 2`; `--even 0.5`; `--own 3`; `--batch 256 --seed 2`; `--batch 512`; `--batch 256 --lr 2e-3`, joined by `training/join.py`.
+A game against the player version with it takes 124 s, with the first model 87 s (one game each, same lists and dice). Game and training compute the same scores (at most 0.004 apart over 888 moves).
+
+**Its matches (check 3), also fixed before they are played:** every finished game of the jobs `gm3-*`, once all of them are in; rule D36. Mixed and default lists against the version players have now;
+unseen units with the half general, half hand-written judge on both sides, with and without the model.
+
+**Result (2026-12-31, one look at the exam, after all games and matches were in): all four checks passed.** `weights/general-movement-3.json` is still not used by the player's AI.
+
+Check 2, same choice as the harder thinking, against today's expert with its nudges (on the default lists: without them):
+
+| Group | Decisions (games) | Model | Today | Difference (95% range) |
+|---|---|---|---|---|
+| Mixed lists, new exam games (**decides**) | 28,367 (508) | 34.4% | 33.7% | **+0.7 (+0.15 to +1.25)** |
+| Mixed lists, four play-outs a move (older games) | 744 (23) | 30.2% | 28.5% | +1.7 (−0.7 to +4.2) |
+| The two default lists (older games) | 739 (30) | 32.3% | 31.4% | +0.9 (−1.8 to +3.7) |
+| Units it never saw (older games) | 219 (10) | 32.9% | 28.3% | +4.6 (+0.2 to +8.9) |
+
+- At the places where models really end, mixed lists: 35.1% against 33.7%, +1.4 (+0.9 to +2.0). Any-move chance: 26.3%.
+- What its picks are worth in win chance on mixed lists: 0.0120 against 0.0112, +0.0009 (−0.0001 to +0.0018): a small lead, not certain.
+- None of the 571 exam games was in the training games.
+
+Check 3, matches in which the movement expert is the only difference:
+
+| Group | Against | Games | Wins (95% range) | Points a game |
+|---|---|---|---|---|
+| Mixed lists | the version players have now | 854 | **57.8% (55.5 to 60.1)** | +6.4 (+5.2 to +7.5) |
+| The two default lists | the version players have now | 532 | 51.6% (49.2 to 54.0) | **+2.2 (+1.0 to +3.5)** |
+| Units it never saw | the same AI without the model | 146 | 56.2% (49.7 to 62.7) | **+4.0 (+1.4 to +6.6)** |
+
+Default lists and unseen units pass by the points half of D36, not by wins alone. On the default lists it wins by less than version 2 did (54.5%); the ranges overlap.
+One of the 854 games (seed 9564005) stopped in round 3 and was counted as it stood; without that pair it is 57.9% (55.6 to 60.2), +6.4 points.
+
+Check 4: 42 full games under the referee, 41 clean. The other, and the match game that stopped, were two bugs of the game itself, not of the model: a healed model set up inside a wall
+(RULE-MOVE-END) and Wind-Swift Evasion in the other player's turn (the room waited on the wrong player). Both are fixed with tests, both games were played again to the end, and 11 more games
+of new seeds were clean.
+
+### The movement model in the web game (approved by the user on 2026-12-31)
+
+- **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
+- **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
+  (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
+
+## The setup model (deployment) (started 2026-12-31, approved by the user the same day)
+
+Written down before any result.
+
+| | |
+|---|---|
+| What it scores | One unit at one place in the deployment zone, for every unit still to go down |
+| Input | The same cards as the movement model: the position, the unit before and after, the card of the move (kind: "arrive"). **No new inputs.** |
+| Output | One score |
+| Use | Code lists every unit at every place of a 2" grid, plus guides. The model scores all of them. For the best few, the rest of the army is filled in by the hand-written layouts, and the judge picks |
+| Learns from | Deployments played out to the end of both players' first turns, so an enemy that moves and then shoots is part of the lesson |
+| Weights | Its own file, `general-setup-1.json` |
+
+- **Not covered:** the secret choices before deployment (reserves, transports, who leads what, the Warlord), choosing who deploys first, and Scout moves stay with the hand-written expert.
+  The agreement names "deployment"; the report must say this.
+- **Left out on purpose:** the cards show the danger from enemy units that are already on the table. Where a unit that is still to be deployed could go is not on them. That would be a new
+  input, so it needs the user's approval first. Only a guide looks at it (guides may only suggest).
+- **"Today's expert"** in check 2 is the deployment it really picks, with its nudges, out of its own list.
+- **Teacher:** `scripts/moves.ts --setup`. The practice game stops when the battle begins. Judge at the end of a play-out: the same as for movement (`mix:0.5:weights/general-judge-2.json`).
+- **"What's missing" check first:** 4 of today's best, 4 guides, 8 random legal places, 4 throws each; compared as for movement (chosen on half of the throws, measured on the other half).
+  The list is fixed first if the best random place beats the best listed one (95% range above 0).
+

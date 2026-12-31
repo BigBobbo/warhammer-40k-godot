@@ -31,6 +31,7 @@ import {
   units,
   withinInches,
 } from '../../common.ts';
+import { godotDefect } from '../../../engine/defects.ts';
 import { roundi } from '../../../compat/math.ts';
 import { add, distSq, f, mulS, vec } from '../../../compat/f32.ts';
 import type { V } from '../../../compat/f32.ts';
@@ -723,7 +724,8 @@ const withPos = (m: Dict, p: V): Dict => ({ ...m, position: { x: p.x, y: p.y } }
 function revivePosition(env: HookEnv, group: readonly string[], uid: string, idx: number, placedRevives: ReadonlyArray<{ uid: string; idx: number; pos: V }>): V | null {
   const all = units(env.state);
   const model = cloneValue(dictOr(arrOr(dictOr(all[uid]).models)[idx])) as Dict;
-  const kws = arrOr(dictOr(dictOr(all[uid]).meta).keywords);
+  // GODOT DEFECT RULE-MOVE-END (copied): INFANTRY and the like may move through walls, so Godot sets them up in one. 13.06.01: no model may stand there.
+  const kws = godotDefect(env.ctx, 'RULE-MOVE-END') ? arrOr(dictOr(dictOr(all[uid]).meta).keywords) : [];
   const anchors: Dict[] = [];
   for (const gid of group) {
     const gu = dictOr(all[gid]);
