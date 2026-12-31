@@ -1884,8 +1884,8 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 
 #### RULE-MOVE-END — moves a rule makes end in walls or on other models
 - **Rule**: 11e 13.06.01: no model may end a move in an enclosed part of a terrain feature; 03.01: nor on another model.
-- **Class**: `rules bug`. `ReactiveMove.validate` asks about walls with the unit's keywords, which lets INFANTRY through; the fall-back of Tactical Fluidity asks whether a distance is below zero, which it never is.
-- **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
+- **Class**: `rules bug`. `ReactiveMove.validate` asks about walls with the unit's keywords, which lets INFANTRY through; the fall-back of Tactical Fluidity asks whether a distance is below zero, which it never is; a model that heals back is set up with the unit's keywords too (Healing Balms put an Assault Intercessor in a wall).
+- **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, `engine/codex/orks/stratagems/movement.ts` (`revivePosition`), behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
 #### EMERGENCY-IN-WALL — passengers of a destroyed transport are set up inside walls
