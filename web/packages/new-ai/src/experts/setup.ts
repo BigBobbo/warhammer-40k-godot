@@ -53,12 +53,12 @@ function formations(look: Look): Option[] {
   const total = mine(look).reduce((a, b) => a + b.stats.points, 0);
   const held = mine(look).filter((b) => reserved.has(b.id)).reduce((a, b) => a + b.stats.points, 0);
   // a character joins the unit that makes most of it (fights best beside it), nearly always
-  const joins = offers.filter((a) => a.type === 'DECLARE_LEADER_ATTACHMENT');
+  const joins = offers.filter((a) => a.type === 'DECLARE_LEADER_ATTACHMENT' && look.rules.refusal({ ...clean(a), player: seat }) === null);
   if (joins.length > 0) for (const a of joins) say('join', a, 10 + (body(String(a.bodyguard_id))?.stats.points ?? 0) / 100 + vary());
   // one CHARACTER is the Warlord; some have to be (Supreme Commander), and then the game offers only that one
   const warlord = offers.filter((a) => a.type === 'DESIGNATE_WARLORD');
   const confirm = offers.find((a) => a.type === 'CONFIRM_FORMATIONS');
-  if (warlord.length > 0 && confirm && /warlord/i.test(look.rules.refusal({ ...clean(confirm), player: seat }) ?? '')) for (const a of warlord) say('Warlord', a, 5 + (body(String(a.unit_id))?.stats.points ?? 0) / 1000);
+  if (warlord.length > 0 && confirm && /warlord/i.test(look.rules.refusal({ ...clean(confirm), player: seat }) ?? '')) for (const a of warlord) say('Warlord', a, 5 + vary()); // not everyone may be (Anathema Psykana): another one the next time
   for (const a of offers) {
     if (a.type === 'DECLARE_RESERVES') {
       const b = body(String(a.unit_id));
@@ -108,11 +108,15 @@ function deployment(look: Look): Option[] {
   const zone = look.world.table.zones[seat];
   const spots = new Map<string, Pt[]>();
   for (const b of units) spots.set(b.id, look.place.setupSpots(b, { zone }, 2));
-  // the least telling units go down first, the ones that matter most last
-  const telling = [...units].sort((a, b) => a.stats.points - b.stats.points);
+  // the least telling units go down first, the ones that matter most last. A model that needs a lot of room, or has few places
+  // left to stand, does not wait until the small ones have taken it
+  const least = Math.min(...units.map((b) => spots.get(b.id)!.length));
+  const tight = units.reduce((n, b) => n + size(b) ** 2, 0) * Math.PI > 0.3 * area(zone) || least < 40;
+  const wide = (b: Body): boolean => tight && (b.models[0].base.r > 1.4 * PX || spots.get(b.id)!.length < 40);
+  const telling = [...units].sort((a, b) => Number(wide(b)) - Number(wide(a)) || (wide(a) ? b.models[0].base.r - a.models[0].base.r : a.stats.points - b.stats.points));
   const plans = layouts(look, telling, spots);
   // … unless the zone is getting full: then the biggest go down while there is room
-  if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => size(b) - size(a)), spots));
+  if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => b.models[0].base.r - a.models[0].base.r || size(b) - size(a)), spots));
   plans.sort((a, b) => b.value - a.value);
   const room = squeeze(look, units, zone);
   return [...plans.slice(0, 6 * look.wide).map((p): Option => ({
@@ -194,6 +198,7 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
   return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01, left: order.length - placedNow.length };
 }
 
+const area = (zone: readonly Pt[]): number => Math.abs(zone.reduce((n, p, i) => { const q = zone[(i + 1) % zone.length]; return n + p.x * q.y - q.x * p.y; }, 0)) / 2;
 const size = (b: Body): number => (b.models.length === 1 ? b.models[0].base.r + 0.4 * PX : Math.sqrt(b.models.length) * (b.models[0].base.r + 8) * 1.15);
 const gunScore = (b: Body): number => b.stats.ranged.reduce((s, c) => s + c.models.length * c.weapon.s * (c.weapon.range > 18 ? 1 : 0.4), 0);
 const brawlScore = (b: Body): number => b.stats.melee.reduce((s, c) => Math.max(s, c.models.length * c.weapon.s), 0) * 1.6;

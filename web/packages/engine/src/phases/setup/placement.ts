@@ -9,7 +9,7 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import { UnitStatus } from '../../state/schema.ts';
-import { makeShape, shapesOverlapPx } from '../../geometry/bases.ts';
+import { makeShape, shapeBounds, shapesOverlapPx } from '../../geometry/bases.ts';
 import type { GeomModel, PxModel } from '../../geometry/bases.ts';
 import { clamp, dist, f, toIn, vec, ZERO } from '../../compat/f32.ts';
 import type { Point, V } from '../../compat/f32.ts';
@@ -20,6 +20,7 @@ import { overlapsAnyWall } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { unitCoherency } from '../../geometry/coherency.ts';
 import { baseRadiusPx } from '../../geometry/bases.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import type { Dict } from '../base.ts';
 import { keywordsSkipCollision, unitSkipsCollision } from './queries.ts';
 
@@ -104,8 +105,17 @@ export function modelOverlapsAnyWall(ctx: EngineContext, state: State, model: Di
 }
 
 /** Measurement.model_outside_board(pos, model): SettingsService board size (44" x 60" default), not state.board. */
-export function modelOutsideBoard(pos: V, model: Dict): boolean {
-  return outsideBoard(pxToPoint(pos), model as GeomModel, DEFAULT_BOARD);
+export function modelOutsideBoard(pos: V, model: Dict, state: unknown, rotation = Number(model.rotation ?? 0)): boolean {
+  // GODOT DEFECT BOARD-EDGE-TURNED (copied): the base is measured as if it were never turned. Fixed: as it stands.
+  const turned = rotation !== 0 && (model.base_type === 'oval' || model.base_type === 'rectangular') && !godotDefectOn(state, 'BOARD-EDGE-TURNED');
+  if (!turned) return outsideBoard(pxToPoint(pos), model as GeomModel, DEFAULT_BOARD);
+  const [, , w, h] = shapeBounds(makeShape(model as GeomModel));
+  const c = Math.abs(Math.cos(rotation));
+  const s = Math.abs(Math.sin(rotation));
+  const oval = model.base_type === 'oval';
+  const x = (oval ? Math.hypot(w * c, h * s) : w * c + h * s) / 2;
+  const y = (oval ? Math.hypot(w * s, h * c) : w * s + h * c) / 2;
+  return pos.x - x < 0 || pos.y - y < 0 || pos.x + x > DEFAULT_BOARD.width * 40 || pos.y + y > DEFAULT_BOARD.height * 40;
 }
 
 /** Measurement.models_overlap(m1, m2) for state model dicts (px positions). */

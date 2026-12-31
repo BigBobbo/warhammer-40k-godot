@@ -1,5 +1,6 @@
 // The movement expert: which unit moves next, how and where to; arrivals from reserve, getting out of
 // transports, and Rapid Ingress. Units move one after another and the plan is made afresh each time.
+import { ownMoveDifference } from '@w40k/engine/rules/movement';
 import type { Decision } from '@w40k/net';
 import { dist, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
@@ -270,7 +271,10 @@ function finishMove(look: Look, prices: Prices, foes: readonly Body[], id: strin
   const b = look.world.bodies.get(id);
   if (!b) return [];
   const kind = String(m.mode) as Kind;
-  const cap = Number(m.move_cap_inches ?? 0);
+  // the game keeps the distance of the unit's own models; a slower leader goes less far (03.01.01)
+  const units = look.rules.state.units as Dict;
+  const slower = m.is_reactive_move ? 0 : Math.max(0, ...b.parts.slice(1).map((p) => -ownMoveDifference({ ctx: look.rules.ctx, state: look.rules.state } as never, units[id], units[p])));
+  const cap = Math.max(0, Number(m.move_cap_inches ?? 0) - slower);
   const out: Option[] = [];
   const staged = ((m.staged_moves ?? []) as unknown[]).length > 0;
   if (staged) out.push(step(look, NAME, 'start the move again', [{ type: 'RESET_UNIT_MOVE', actor_unit_id: id, player: look.seat }], look.world, 0.5));

@@ -3,6 +3,8 @@
 // own record of who did what, and uses its own geometry (shapes.ts). It never asks the engine whether something is legal.
 import { dist, gap, inside, overlaps, shapeOf, sweeps, toSegment, polygonGap } from './shapes.ts';
 import type { P, Shape } from './shapes.ts';
+import { ALWAYS, ALWAYS_TACTICAL, DOCTRINES, EARLY, OWN_LEGS, PLAYS, printed, UPGRADES } from './allowances.ts';
+import type { Gives } from './allowances.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 type Seat = 1 | 2;
@@ -19,9 +21,9 @@ interface Man { readonly unit: string; readonly id: string; readonly model: Dict
 /** A unit as the rules see it: an Attached unit (19.01) is one unit. */
 interface Squad { readonly id: string; readonly parts: Dict[]; readonly owner: Seat; readonly men: Man[]; readonly words: ReadonlySet<string> }
 
-interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number; spears?: boolean; onslaught?: boolean; endurance?: boolean }
+interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arrived?: boolean; out?: string; charged?: boolean; shot?: number; noCharge?: boolean; roll?: number; /** Stratagems used on it this turn. */ plays?: Gives[] }
 interface Leg extends P { readonly rot?: number }
-interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; calistus?: boolean; /** 21.03 */ skies?: boolean; /** Inches a rule or stratagem adds to every model's M. */ plus?: number }
+interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; calistus?: boolean; /** 21.03 */ skies?: boolean; }
 
 const at = (p: Dict): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
 
@@ -29,6 +31,7 @@ export class Referee {
   readonly breaches: string[] = [];
   readonly checked: Record<string, number> = {};
   private units: Dict = {};
+  private doctrines: Record<Seat, { key: string; used: Record<string, number> }> = { 1: { key: '', used: {} }, 2: { key: '', used: {} } };
   private turn = '';
   private phase = -1;
   private did = new Map<string, Record_>();
@@ -157,7 +160,7 @@ export class Referee {
   }
 
   /** One model's path: length, enemy models and walls in the way. */
-  private path(a: Dict, q: Squad, unit: string, model: Dict, pts: readonly Leg[], end: number, max: number, was: Map<string, Squad>, o: { past?: 'light' | 'all'; move: string }): void {
+  private path(a: Dict, q: Squad, unit: string, model: Dict, pts: readonly Leg[], end: number, max: number, was: Map<string, Squad>, o: { past?: 'light' | 'all'; /** 21.03: over walls too */ over?: boolean; move: string }): void {
     const key = `${unit} ${model.id}`;
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += dist(pts[i - 1], pts[i]);
@@ -175,17 +178,48 @@ export class Referee {
           this.ok('03.01 not through enemies', clear || !blocked(m.s.pts), a, () => `${key} went through ${f.id}`);
         }
       }
-      if (this.walker(q.words)) continue;
+      if (o.over || this.walker(q.words) || this.gives(q).mobile) continue;
       this.ok('13.06 not through walls', !this.walls.some((w) => !w.low && blocked(w.pts)), a, () => `${key} went through a wall`);
     }
+  }
+
+  private bears(u: Dict, name: RegExp): boolean {
+    return ((u.meta.enhancements ?? []) as unknown[]).some((e) => name.test(typeof e === 'string' ? e : String((e as Dict)?.name)));
+  }
+
+  /** What rules in force all game and the stratagems used on it this turn give the unit. */
+  private gives(q: Squad): Required<Gives> {
+    const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, plus: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
+    const add = (g: Gives): void => {
+      for (const k of ['mobile', 'rush', 'assault', 'backShoot', 'backCharge', 'six'] as const) out[k] ||= g[k] ?? false;
+      for (const k of ['plus', 'advance', 'charge'] as const) out[k] += g[k] ?? 0;
+      for (const k of ['pile', 'consolidate'] as const) out[k] = Math.max(out[k], g[k] ?? 0);
+    };
+    // a unit with a leader has the keywords of both (02.05.01, 19.03)
+    for (const g of ALWAYS) if (this.fits(q, g)) add(g);
+    for (const g of UPGRADES) if (q.parts.some((u) => this.bears(u, g.name))) add(g);
+    for (const g of this.log(q.id).plays ?? []) add(g);
+    for (const g of this.sheet(q)) add(g);
+    // Blitz Brigade and Brute Bosses, Blitzboss: the TRANSPORT (not a WALKER) the WARBOSS is embarked in has "+2" M."
+    if (!q.words.has('WALKER') && (Object.values(this.units) as Dict[]).some((u) => u.embarked_in === q.id && this.bears(u, /^blitzboss$/i))) add({ plus: 2 });
+    // Encircling Jaws (Saga of the Great Wolf): with the assault doctrine, not MONSTER/VEHICLE: "+1 to advance rolls and charge rolls"
+    if (this.detachments[q.owner].includes('Saga of the Great Wolf') && !this.big(q.words) && this.doctrine(q, 'assault')) add({ advance: 1, charge: 1 });
+    return out;
+  }
+
+  /** What the abilities on the datasheets of the unit's models say. */
+  private sheet(q: Squad): ReturnType<typeof printed>[] {
+    return q.parts.flatMap((u) => ((u.meta.abilities ?? []) as unknown[]).filter((x) => typeof x === 'object' && x !== null).map((x) => printed(String((x as Dict).name), String((x as Dict).description ?? ''))));
+  }
+
+  private fits(q: Squad, g: { in: string; who?: readonly string[] }): boolean {
+    return this.detachments[q.owner].includes(g.in) && (!g.who || g.who.some((k) => q.words.has(k)));
   }
 
   /** 03.01.01: "if different models in the moving unit have different M characteristics, the maximum distance for that move will be different for those models". */
   private moveOf(q: Squad, unit: string): number {
     const u = q.parts.find((x) => x.id === unit)!;
-    // Wolf-Touched (Saga of the Beastslayer): "ADEPTUS ASTARTES INFANTRY model only. This model has: WULFEN. +2" M."
-    const wolf = u.meta.keywords.includes('INFANTRY') && ((u.meta.enhancements ?? []) as unknown[]).some((e) => /wolf-touched/i.test(typeof e === 'string' ? e : String((e as Dict)?.name))) ? 2 : 0;
-    return Number(u.meta.stats.move) + wolf;
+    return Number(u.meta.stats.move) + (this.bears(u, OWN_LEGS) ? 2 : 0);
   }
 
   private check(a: Dict, state: Dict, was: Map<string, Squad>, is: Map<string, Squad>): void {
@@ -201,7 +235,7 @@ export class Referee {
     };
     switch (a.type) {
       case 'DEPLOY_UNIT':
-        if (after) this.ok('deploy in own zone', after.men.every((m) => m.s.pts.every((x) => this.inZone(x, after.owner))), a, () => 'outside the zone');
+        if (after) this.ok('deploy in own zone', this.infiltrates(after, is) || after.men.every((m) => m.s.pts.every((x) => this.inZone(x, after.owner))), a, () => 'outside the zone');
         settle('deploy', after);
         aloof('03.02 set up unengaged', after, ENGAGED);
         break;
@@ -234,28 +268,26 @@ export class Referee {
         r.moved = type;
         if (type === 'advance') r.advanced = true;
         if (type === 'fall_back') r.fellBack = true;
-        // Stormlance Task Force, Lightning-fast Strike: "Friendly ADEPTUS ASTARTES MOUNTED/SPEEDER units have +2" M." (a unit with a mounted
-        // leader is a MOUNTED unit: 02.05.01, 19.03)
-        const plus = this.detachments[before.owner].includes('Stormlance Task Force') && before.words.has('ADEPTUS ASTARTES') && (before.words.has('MOUNTED') || before.words.has('SPEEDER')) ? 2 : 0;
-        this.going.set(id, { type, engaged: held.length > 0, plus, skies: Boolean(p.take_to_skies), from: new Map(before.men.map((m) => [`${m.unit}:${m.id}`, [{ ...m.s.c, rot: Number(m.model.rotation ?? 0) }]])) });
+        this.going.set(id, { type, engaged: held.length > 0, skies: Boolean(p.take_to_skies), from: new Map(before.men.map((m) => [`${m.unit}:${m.id}`, [{ ...m.s.c, rot: Number(m.model.rotation ?? 0) }]])) });
         break;
       }
+      case 'SELECT_COMBAT_DOCTRINE': {
+        const seat = Number(a.player ?? this.turn.split(':')[1]) as Seat;
+        const d = this.doctrines[seat];
+        const key = String(a.doctrine_key);
+        d.used[key] = (d.used[key] ?? 0) + 1;
+        d.key = key;
+        const more = DOCTRINES.filter((x) => this.detachments[seat].includes(x.in) && (!x.key || x.key === key)).length;
+        this.ok('Combat Doctrines: each once per battle', d.used[key] <= 1 + more, a, () => `${key} for the ${d.used[key]}. time`);
+        break;
+      }
+      case 'SKIP_COMBAT_DOCTRINE': this.doctrines[Number(a.player ?? this.turn.split(':')[1]) as Seat].key = ''; break;
       case 'USE_WINDOW_STRATAGEM': {
         // Martial Ka'tah (Adeptus Custodes army rule), CALISTUS: "Your Movement phase, when a friendly readied unit is selected
         // to move": that move goes through all types of model. A unit without the ability cannot use it
         const to = this.rootOf(String(a.target_unit_id ?? ''));
         const [g, u] = [this.going.get(to), was.get(to)];
-        // At Spear's Length (Solar Watch, 1CP): "when a friendly ADEPTUS CUSTODES unit is selected to make a fall-back move:
-        // that fall-back move does not prevent your unit from being eligible to shoot"
-        if (/at_spears_length$/.test(String(a.stratagem_id)) && u && g?.type === 'fall_back' && u.words.has('ADEPTUS CUSTODES') && this.detachments[u.owner].includes('Solar Watch')) this.log(to).spears = true;
-        // Unceasing Onslaught (Might of the Moritoi, 1CP): "when a friendly Adeptus Custodes Dreadnought unit ends an advance move:
-        // its ranged attacks have [Assault] until the end of the turn; that move does not prevent it from declaring a charge"
-        if (/unceasing_onslaught$/.test(String(a.stratagem_id)) && u && this.phase === 7 && this.log(to).advanced && u.words.has('ADEPTUS CUSTODES') && u.words.has('DREADNOUGHT') && this.detachments[u.owner].includes('Might of the Moritoi')) this.log(to).onslaught = true;
-        // Fungus-fuel Injection (War Horde, 1CP): "Your Movement phase, when a friendly ORKS MOUNTED/VEHICLE unit is selected to move": "Your unit has +2" M."
-        if (/fungus.fuel.injection/.test(String(a.stratagem_id)) && u && g && u.words.has('ORKS') && (u.words.has('MOUNTED') || u.words.has('VEHICLE')) && this.detachments[u.owner].includes('War Horde')) g.plus = (g.plus ?? 0) + 2;
-        // Unlimited Endurance (Guardians of the Throne, 1CP): "Your Movement phase, when a friendly ADEPTUS CUSTODES unit ends an advance move":
-        // "That advance move does not prevent your unit from being eligible to declare a charge."
-        if (/unlimited.endurance/.test(String(a.stratagem_id)) && u && this.phase === 7 && this.log(to).advanced && u.words.has('ADEPTUS CUSTODES') && this.detachments[u.owner].includes('Guardians of the Throne')) this.log(to).endurance = true;
+        for (const g of PLAYS) if (g.id.test(String(a.stratagem_id)) && u && this.fits(u, g)) (this.log(to).plays ??= []).push(g);
         if (!/katah_calistus$/.test(String(a.stratagem_id)) || !u) break;
         const able = u.words.has('ADEPTUS CUSTODES') && u.parts.every((x) => ((x.meta.abilities ?? []) as Dict[]).some((y) => y.name === "Martial Ka'tah"));
         this.ok("Martial Ka'tah: CALISTUS", able && g !== undefined && !g.calistus && this.phase === 7 && u.owner === Number(state.meta.active_player), a, () => `${to}: not a unit that can use it now`);
@@ -291,12 +323,15 @@ export class Referee {
         const d6 = Number(active.advance_roll ?? 0);
         if (g.type === 'advance') this.ok('09.06 one D6', d6 >= 1 && d6 <= 6, a, () => `rolled ${d6}`);
         const skies = Boolean(active.took_to_skies ?? g.skies); // the game forgets the move once it is done, unless a stratagem follows
+        // 24.17 HOVER: "Each time this unit takes to the skies (21.03), do not subtract 2" from the maximum distance."
+        const hovers = after.parts.every((u) => /"hover"/i.test(JSON.stringify([u.meta.abilities ?? [], u.meta.keywords ?? []])));
+        const plus = this.gives(after);
         // Solar Watch, Talon Sortie: "Favoured ka'tah: Calistus. Additional Effect: Your unit has +2" M."
         const swift = g.calistus && this.detachments[after.owner].includes('Solar Watch') ? 2 : 0;
-        const more = (g.plus ?? 0) + swift + (g.type === 'advance' ? d6 : 0) - (skies ? 2 : 0);
+        const more = plus.plus + swift + (g.type === 'advance' ? (plus.six ? 6 : d6) + plus.advance : 0) - (skies && !hovers ? 2 : 0);
         for (const m of after.men) {
           const pts = g.from.get(`${m.unit}:${m.id}`);
-          if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), this.moveOf(after, m.unit) + more, was, { move: `09 ${g.type}`, past: skies || g.calistus || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
+          if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), this.moveOf(after, m.unit) + more, was, { move: `09 ${g.type}`, over: skies, past: skies || g.calistus || this.sheet(after).some((x) => x.through) || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
         }
         settle(g.type, after);
         aloof('09 ends unengaged', after, ENGAGED);
@@ -308,7 +343,7 @@ export class Referee {
         if (!after) break;
         const deep = a.placement_type === 'deep_strike';
         const has = (re: RegExp): boolean => after.parts.every((u) => re.test(JSON.stringify([u.meta.abilities ?? [], u.meta.enhancements ?? []])));
-        this.ok('20.03 from the second round', round >= 2 || has(/Impulsive Recon/), a, () => `arrived in round ${round}`);
+        this.ok('20.03 from the second round', round >= 2 || after.parts.some((u) => this.bears(u, EARLY)) || this.sheet(after).some((g) => g.early), a, () => `arrived in round ${round}`);
         if (deep) this.ok('24.09 every model has Deep Strike', has(/Deep Strike/), a, () => 'no Deep Strike');
         else {
           this.ok('20.04 within 6" of an edge', this.byEdge(after), a, () => 'not by one edge');
@@ -347,12 +382,10 @@ export class Referee {
         const r = this.log(id);
         this.ok('11.02 not engaged', this.engagedWith(before, was, -E).length === 0, a, () => 'is engaged');
         this.ok('11.02 within 12" of an enemy', this.foes(before, was).some((f) => this.gapTo(before, f) <= 12 + E), a, () => 'no enemy within 12"');
-        const rush = before.parts.some((u) => u.flags?.effect_advance_and_charge);
-        const junkies = this.junkies(before);
-        this.ok('11.02 no charge after advancing', !r.advanced || rush || junkies || r.onslaught === true || r.endurance === true, a, () => 'advanced');
-        // the Solar Watch detachment's Talon Sortie lets ADEPTUS CUSTODES charge after falling back
-        const talon = this.detachments[before.owner].includes('Solar Watch') && before.words.has('ADEPTUS CUSTODES');
-        this.ok('11.02 no charge after falling back', !r.fellBack || talon || junkies, a, () => 'fell back');
+        const may = this.gives(before);
+        const rush = may.rush || before.parts.some((u) => u.flags?.effect_advance_and_charge);
+        this.ok('11.02 no charge after advancing', !r.advanced || rush || this.doctrine(before, 'assault'), a, () => 'advanced');
+        this.ok('11.02 no charge after falling back', !r.fellBack || may.backCharge || this.doctrine(before, 'tactical'), a, () => 'fell back');
         this.ok('18.04 no charge after a rapid or combat disembark', !r.noCharge, a, () => `disembarked (${r.out})`);
         this.ok('23.04 AIRCRAFT do not charge', !before.words.has('AIRCRAFT'), a, () => 'AIRCRAFT');
         this.ok('11.02 one charge a phase', !r.charged, a, () => 'already charged');
@@ -367,13 +400,22 @@ export class Referee {
     }
   }
 
-  /** Kult of Speed, Adrenaline Junkies: a friendly SPEED FREEKS unit's advance or fall-back move does not prevent a charge, and gives its ranged attacks [ASSAULT]. */
-  private junkies(q: Squad): boolean { return this.detachments[q.owner].includes('Kult of Speed') && q.words.has('SPEED FREEKS'); }
+  /** Combat Doctrines (Space Marines army rule): "At the start of your Command phase, you can select one"; each once per battle. */
+  private doctrine(q: Squad, which: 'assault' | 'devastator' | 'tactical'): boolean {
+    return (this.doctrines[q.owner].key === which || (which === 'tactical' && q.parts.some((u) => this.bears(u, ALWAYS_TACTICAL)))) && q.parts.some((u) => ((u.meta.abilities ?? []) as unknown[]).some((x) => /combat doctrines/i.test(typeof x === 'string' ? x : String((x as Dict)?.name))));
+  }
 
   private inZone(p: P, seat: Seat, slack = E): boolean {
     const z = this.zones[seat];
     const near = Math.min(...z.map((q, i) => toSegment(p, q, z[(i + 1) % z.length])));
     return inside(p, z) ? slack >= 0 || near > -slack : slack > 0 && near <= slack;
+  }
+
+  /** 24.20: "if every model in a unit has this ability, it can be set up anywhere on the battlefield that is more than 8" horizontally from your opponent's deployment zone and all enemy units." */
+  private infiltrates(q: Squad, is: Map<string, Squad>): boolean {
+    const theirs = this.zones[q.owner === 1 ? 2 : 1];
+    return q.parts.every((u) => /infiltrators/i.test(JSON.stringify([u.meta.abilities ?? [], u.meta.enhancements ?? []])) || this.bears(u, /^blackwing shroud$/i))
+      && q.men.every((m) => polygonGap(m.s.pts, theirs) > 8 - E) && this.foes(q, is).every((f) => this.gapTo(q, f) > 8 - E);
   }
 
   private byEdge(q: Squad): boolean {
@@ -389,8 +431,9 @@ export class Referee {
     if (!q) return;
     const r = this.log(id);
     this.ok('10.02 one shooting a phase', !r.shot, a, () => 'already shot');
+    const may = this.gives(q);
     r.shot = 1;
-    this.ok('09.07 no shooting after falling back', !r.fellBack || r.spears === true, a, () => 'fell back');
+    this.ok('09.07 no shooting after falling back', !r.fellBack || may.backShoot || this.doctrine(q, 'tactical'), a, () => 'fell back');
     // measuring slack: what forbids counts only when surely engaged, what allows also when engaged by a hair
     const held = this.engagedWith(q, was, -E);
     const reached = this.engagedWith(q, was, E);
@@ -415,7 +458,7 @@ export class Referee {
         this.ok('04.01 a weapon shoots once, with one of its profiles', !used.has(k), a, () => `${k} ${x.weapon_id}`);
         used.add(k);
       }
-      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || this.junkies(q) || r.onslaught === true;
+      const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || may.assault || (r.advanced && this.fits(q, { in: 'Kult of Speed', who: ['SPEED FREEKS'] })) || this.doctrine(q, 'devastator');
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
       if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && reached.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);
@@ -431,7 +474,7 @@ export class Referee {
     if (!q || !now || Object.keys(paths).length === 0) return;
     // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6
     const hero = a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' ? before : null;
-    const roll = hero ? Number(hero.distance) : this.rolls.get(id);
+    const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge : undefined;
     if (hero) {
       const sum = (hero.dice_rolls as number[]).reduce((x, y) => x + y, 0);
       this.ok('15.11 the roll', roll === (hero.mode === 'into_the_fray' ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
@@ -464,7 +507,8 @@ export class Referee {
     const name = a.type === 'PILE_IN' ? '12.03 pile-in' : '12.08 consolidation';
     const foes = this.foes(q, was).filter((f) => !f.words.has('AIRCRAFT') || q.words.has('FLY'));
     const start = this.engagedWith(q, was, -E);
-    const max = 3;
+    const may = this.gives(q);
+    const max = a.type === 'PILE_IN' ? may.pile : may.consolidate;
     let moved = 0;
     const goal = String(a.chosen_mode ?? '').toUpperCase() === 'OBJECTIVE' ? this.goals[String(a.chosen_objective)] : undefined;
     const off = (x: Shape): number => Math.min(...goal!.areas.map((g) => polygonGap(x.pts, g)));
