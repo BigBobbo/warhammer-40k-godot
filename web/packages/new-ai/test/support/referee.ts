@@ -254,7 +254,9 @@ export class Referee {
         for (const m of after.men) {
           // by its own name, by a line on the datasheet ("This unit has Scouts 6"."), or given to a unit by Caanok Var (Cerebrex Logic Engine)
           const given = after.words.has('INFANTRY') && (Object.values(this.units) as Dict[]).some((u) => u.owner === after.owner && ((u.meta.abilities ?? []) as Dict[]).some((k) => /^cerebrex logic engine$/i.test(String(k?.name)))) ? 6 : 0;
-          const x = Math.max(given, Math.min(...after.parts.map((u) => Math.max(0, ...((u.meta.abilities ?? []) as Dict[]).map((k) => Number(/Scouts (\d+)/.exec(String(k?.name))?.[1] ?? /has Scouts (\d+)/.exec(String(k?.description))?.[1] ?? 0))))));
+          // enhancements that say "This unit has Scouts X": for the whole unit
+          const gift = after.parts.some((u) => this.bears(u, /^(minefield detail|spearpoint war leader|zealous vanguard|prescient flash)$/i)) ? 6 : after.parts.some((u) => this.bears(u, /^relentless advance$/i)) ? 5 : 0;
+          const x = Math.max(given, gift, Math.min(...after.parts.map((u) => Math.max(0, ...((u.meta.abilities ?? []) as Dict[]).map((k) => Number(/Scouts (\d+)/.exec(String(k?.name))?.[1] ?? /has Scouts (\d+)/.exec(String(k?.description))?.[1] ?? 0))))));
           const from = this.going.get(id)?.from.get(`${m.unit}:${m.id}`)?.[0];
           if (from) this.ok('24.32 scout distance', dist(from, m.s.c) <= x + E, a, () => `${m.id} went ${dist(from, m.s.c).toFixed(2)}"`);
         }

@@ -529,7 +529,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **ATTACHED-RIDE** (switch: `godotDefect(ctx,'ATTACHED-RIDE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   When a move or charge names no place for an attached leader, Godot takes the leader along by the same step and only nudges it
   off other models, so it can end in a wall, off the table, too far away or next to an enemy it did not charge. Faithful
-  profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays.
+  profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays. The same the other way
+  round: when only the leader is given a place, its unit goes along by the same step.
 - **MISSION-CARDS** (switch: `godotDefectOn(state,'MISSION-CARDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Sixteen primary missions and Forward Position score differently from the published cards: ten pay without the card's action
   or ask at the end of the turn, one has no action at all, the others misread a scoring line; "destroyed this turn" is the round. Faithful profile = Godot's; fixed profile (new games) plays the cards.

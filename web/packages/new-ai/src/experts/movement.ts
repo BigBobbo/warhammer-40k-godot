@@ -204,12 +204,14 @@ export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: 
         const acts: Dict[] = first ? [o.flying ? { ...first, payload: { ...first.payload, take_to_skies: true } } : first] : [];
         const order = marching(b, at.spots);
         if (!order) return null;
+        const still = (i: number): boolean => dist(b.models[i].base, at.spots[i]) < 1 && Math.abs(at.spots[i].rot - b.models[i].base.rot) < 1e-6;
+        const alone = b.models.every((m, i) => m.unit !== b.id || still(i));
         for (const i of order) {
           const m = b.models[i];
           const p = at.spots[i];
-          const stays = dist(m.base, p) < 1 && Math.abs(p.rot - m.base.rot) < 1e-6;
-          // the engine moves a leader along with its unit unless it is told where to stand
-          if (stays && m.unit !== b.id) acts.push(...stage(look, b, m.unit, m.id, [m.base], m.base.rot));
+          const stays = still(i);
+          // the engine moves a leader along with its unit, or a unit along with its leader, unless it is told where to stand
+          if (stays && (m.unit !== b.id || alone)) acts.push(...stage(look, b, m.unit, m.id, [m.base], m.base.rot));
           else if (!stays) acts.push(...stage(look, b, m.unit, m.id, at.paths[i].slice(1), p.rot));
         }
         return make(placed(b, at.spots, flags), [...acts, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: b.id, player: look.seat }]);
