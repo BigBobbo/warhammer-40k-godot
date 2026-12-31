@@ -3,6 +3,9 @@ class_name PileInDialog
 
 signal pile_in_confirmed(movements: Dictionary)
 signal pile_in_skipped()
+# The player closed the popup (Escape / window-X) without confirming or skipping:
+# nothing is submitted, so the unit still has its move.
+signal pile_in_dismissed()
 
 # Shared muted tones so the neutral status line and the legend read the same
 # way the other White Dwarf menus do (readable, but subordinate to the gold).
@@ -19,6 +22,9 @@ var model_rotations: Dictionary = {}  # model_id -> rotation (radians) for pivot
 # UI elements
 var status_label: Label = null
 var reset_button: Button = null
+
+# True once confirmed, skipped or dismissed — only the first one counts.
+var _resolved: bool = false
 
 func setup(fighter_id: String, max_dist: float, phase, controller = null) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
@@ -136,6 +142,10 @@ func _build_ui() -> void:
 	add_child(container)
 
 	confirmed.connect(_on_confirmed)
+	# Deferred: pad B is also the Skip shortcut (_pad_handle_input) and must win
+	# over the `canceled` the same press makes AcceptDialog emit.
+	canceled.connect(_on_dismissed, CONNECT_DEFERRED)
+	close_requested.connect(_on_dismissed, CONNECT_DEFERRED)
 
 	# Redundant with the explicit "Confirm Move" button and out of keeping with
 	# the menu-style action row — hide the built-in AcceptDialog OK button.
@@ -272,9 +282,23 @@ func _on_reset_pressed() -> void:
 		_update_status()
 
 func _on_skip_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	hide()
 	emit_signal("pile_in_skipped")
 	await get_tree().create_timer(0.1).timeout
+	queue_free()
+
+# Escape / window-X: back out without spending the move. AcceptDialog alone would
+# only hide itself, leaving move mode armed on the board with no popup to end it.
+func _on_dismissed() -> void:
+	if _resolved:
+		return
+	_resolved = true
+	print("[PileInDialog] Dismissed without a move for %s" % unit_id)
+	hide()
+	emit_signal("pile_in_dismissed")
 	queue_free()
 
 func _on_confirmed() -> void:
@@ -293,6 +317,9 @@ func _on_confirmed() -> void:
 			ToastManager.show_error("Pile-in rejected: %s" % error_text)
 			return  # Don't dismiss — let the player fix the movement
 
+	if _resolved:
+		return
+	_resolved = true
 	print("[PileInDialog] Emitting pile_in_confirmed signal")
 	hide()
 	emit_signal("pile_in_confirmed", model_movements)

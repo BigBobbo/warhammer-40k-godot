@@ -1,0 +1,87 @@
+{
+  "id": "popup_escape_acrobatic_escape_11e",
+  "description": "Escape on the ACROBATIC ESCAPE popup declines it.",
+  "covers": [
+    "dialogs.AcrobaticEscapeDialog.dismissed"
+  ],
+  "fixture": "audit_370_bgnt_shoot",
+  "edition": 11,
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 10
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\""
+    },
+    {
+      "act": "execute_script",
+      "script": "main._sync_all_token_positions()"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "execute_script",
+      "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+      "equals": true
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var p = PhaseManager.get_current_phase_instance()\np.game_state_snapshot = GameState.create_snapshot()\nvar u = p.game_state_snapshot.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"]\nif not u.meta.has(\"abilities\"):\n\tu.meta[\"abilities\"] = []\nu.meta.abilities.append({\"name\": \"Acrobatic Escape\"})\nvar r = p._check_acrobatic_escape_or_complete([])\nreturn r != null",
+      "equals": true,
+      "comment": "setup privilege: give the engaged unit the ability and run the phase's own end-of-fight check"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"AcrobaticEscapeDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_offer_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"AcrobaticEscapeDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p.get(\"awaiting_acrobatic_escape\") == true",
+      "equals": false,
+      "comment": "answered at once instead of when the 20-odd second timer runs out"
+    },
+    {
+      "act": "screenshot",
+      "label": "02_after"
+    }
+  ]
+}

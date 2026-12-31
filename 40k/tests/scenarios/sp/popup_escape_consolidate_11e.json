@@ -1,0 +1,195 @@
+{
+  "id": "popup_escape_consolidate_11e",
+  "description": "Escape on the Consolidate popup backs out: preview undone, move not spent, the unit can be picked again.",
+  "covers": [
+    "dialogs.ConsolidateDialog.dismissed",
+    "scripts.FightController.dismissed"
+  ],
+  "fixture": "audit_370_bgnt_shoot",
+  "rng_seed": 42,
+  "edition": 11,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 10
+    },
+    {
+      "act": "execute_script",
+      "script": "GameState.state.players[\"1\"].merge({\"cp\": 0}, true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "SettingsService.set(\"auto_allocate_wounds\", true)"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "END_PILE_IN",
+        "player": 1
+      }
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "END_PILE_IN",
+        "player": 2
+      }
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "# Setup privilege: this scenario is about the Consolidate step, so the\n# Fight step's owed fights are marked resolved (no attacks) instead of\n# being fought. END_FIGHT can no longer skip them (12.04).\nvar fp = PhaseManager.get_current_phase_instance()\nfor uid in GameState.state.units:\n\tif fp.sequencer_11e.eligible_to_fight(uid, GameState.state):\n\t\tfp.sequencer_11e.mark_fought(uid, GameState.state)\nreturn fp.get_end_fight_status().step_over",
+      "equals": true
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "END_FIGHT",
+        "player": 1
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel",
+      "timeout_s": 5.0
+    },
+    {
+      "act": "expect_phase_property",
+      "property": "consolidation_step_11e",
+      "equals": 1
+    },
+    {
+      "act": "expect_phase_property",
+      "property": "consolidating_player_11e",
+      "equals": 1
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\""
+    },
+    {
+      "act": "execute_script",
+      "script": "main._sync_all_token_positions()"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "execute_script",
+      "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_consolidate_step_dread_engaged_with_a_gap"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/ConsolidateDialog",
+      "timeout_s": 5.0
+    },
+    {
+      "act": "execute_script",
+      "script": "main.fight_controller.consolidate_active",
+      "equals": true
+    },
+    {
+      "act": "click_node",
+      "node": "/root/ConsolidateDialog/Content/Buttons/AutoButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.4
+    },
+    {
+      "act": "screenshot",
+      "label": "01_preview_move_made"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var d = tree.root.get_node_or_null(\"ConsolidateDialog\")\nreturn d != null and d.visible",
+      "equals": false,
+      "comment": "Escape closed the popup"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.current_scene.fight_controller.consolidate_active",
+      "equals": false,
+      "comment": "board drags no longer move the unit"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var m = GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position\nreturn \"%d,%d\" % [int(m.x), int(m.y)]",
+      "equals": "400,400",
+      "comment": "nothing was submitted"
+    },
+    {
+      "act": "screenshot",
+      "label": "02_back_to_the_unit_list"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/ConsolidateDialog",
+      "timeout_s": 3.0,
+      "comment": "the unit's move was not used up: its row opens the popup again"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return tree.current_scene.fight_controller.consolidate_active",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "03_reopened"
+    }
+  ]
+}

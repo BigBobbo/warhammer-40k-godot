@@ -2298,6 +2298,7 @@ func _on_pile_in_required(unit_id: String, max_distance: float) -> void:
 	dialog.setup(unit_id, max_distance, current_phase, self)  # Pass controller reference
 	dialog.pile_in_confirmed.connect(_on_pile_in_confirmed.bind(unit_id, dialog))
 	dialog.pile_in_skipped.connect(_on_pile_in_skipped.bind(unit_id, dialog))
+	dialog.pile_in_dismissed.connect(_on_move_dialog_dismissed.bind(unit_id, dialog))
 	dialog.tree_exiting.connect(_on_pile_in_dialog_closed.bind(dialog))
 	get_tree().root.add_child(dialog)
 	# Dock to the bottom of the screen so it doesn't cover the battlefield the
@@ -2364,6 +2365,21 @@ func _on_pile_in_confirmed(movements: Dictionary, unit_id: String, dialog: Node 
 func _on_pile_in_skipped(unit_id: String, dialog: Node = null) -> void:
 	"""Submit PILE_IN action with no movements"""
 	_on_pile_in_confirmed({}, unit_id, dialog)
+
+func _on_move_dialog_dismissed(unit_id: String, dialog: Node = null) -> void:
+	"""The player closed the Pile In / Consolidate popup without confirming or
+	skipping. Put any dragged models back; nothing was submitted, so in the Pile In
+	and Consolidate steps the unit's row can simply be clicked again (the dialog's
+	tree_exiting ends move mode and re-enables the rows)."""
+	if _is_superseded_move_dialog(dialog):
+		return
+	print("[FightController] Move dialog dismissed for %s — nothing submitted" % unit_id)
+	reset_pile_in_movements()
+	# 12.06: an Overrun fight's additional pile-in opens in the middle of an
+	# activation, when there are no unit rows to go back to. Undo the selection,
+	# as Escape on the attack dialog does; the unit keeps its additional move.
+	if current_phase and str(current_phase.get("overrun_pile_in_unit_11e")) == unit_id:
+		_on_attack_dialog_selection_cancelled(unit_id)
 
 func _on_attack_assignment_required(unit_id: String, targets: Dictionary) -> void:
 	"""Show attack assignment dialog"""
@@ -2655,6 +2671,7 @@ func _on_consolidate_required(unit_id: String, max_distance: float) -> void:
 	dialog.setup(unit_id, max_distance, current_phase, self)  # Pass controller reference
 	dialog.consolidate_confirmed.connect(_on_consolidate_confirmed.bind(unit_id, dialog))
 	dialog.consolidate_skipped.connect(_on_consolidate_skipped.bind(unit_id, dialog))
+	dialog.consolidate_dismissed.connect(_on_move_dialog_dismissed.bind(unit_id, dialog))
 	dialog.tree_exiting.connect(_on_consolidate_dialog_closed.bind(dialog))
 	get_tree().root.add_child(dialog)
 	# Dock to the bottom of the screen so it doesn't cover the battlefield the

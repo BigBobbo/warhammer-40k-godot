@@ -1,0 +1,252 @@
+{
+  "id": "popup_escape_tank_shock_11e",
+  "description": "Escape on the TANK SHOCK popup declines it. It used to hide the popup unanswered and leave the Charge phase waiting.",
+  "covers": [
+    "dialogs.TankShockDialog.dismissed",
+    "phases.ChargePhase.dismissed"
+  ],
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 42,
+  "edition": 11,
+  "transition_to_phase": 9,
+  "disable_ai": true,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_phase",
+      "equals": 9
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.active_player",
+      "equals": 1
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "comment": "setup privileges (see description)",
+      "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Dread Mob\"\nStratagemManager.load_faction_stratagems_for_player(1)\nGameState.state.players[\"1\"][\"cp\"] = 1\nGameState.state.players[\"2\"][\"cp\"] = 0\nvar xs = [37.0, 39.6, 42.2]\nvar ms = GameState.get_unit(\"U_KILLA_KANS_A\").models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i] * 40.0, \"y\": 46.6 * 40.0}\nvar wall := {\"id\": \"ork11e_test_charge_wall\", \"type\": \"ruins\", \"category\": \"dense\", \"height_category\": \"tall\", \"height\": 6.0, \"height_inches\": 6.0, \"piece_class\": \"feature\", \"position\": Vector2(1560, 1786), \"size\": Vector2(480, 20), \"rotation\": 0.0, \"traits\": [], \"polygon\": PackedVector2Array([Vector2(1320, 1776), Vector2(1800, 1776), Vector2(1800, 1796), Vector2(1320, 1796)])}\nTerrainManager.terrain_features.append(wall)\nTerrainManager.terrain_loaded.emit(TerrainManager.terrain_features)\nvar ph = PhaseManager.get_current_phase_instance()\nph.game_state_snapshot = GameState.create_snapshot()\ntree.root.get_node(\"Main\")._recreate_unit_visuals()\nreturn RulesEngine.is_unit_engaged(\"U_KILLA_KANS_A\", GameState.state)",
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var kw = GameState.get_unit(\"U_KILLA_KANS_A\").meta.keywords\nvar a = Vector2(37.0 * 40.0, 46.6 * 40.0)\nvar b = Vector2(36.9 * 40.0, 40.6 * 40.0)\nvar plain = TerrainManager.calculate_charge_terrain_penalty(a, b, false, kw)\nvar mobile = TerrainManager.calculate_charge_terrain_penalty(a, b, false, kw + [\"MOBILE\"])\nreturn \"%.1f|%.1f\" % [plain, mobile]",
+      "equals": "12.0|0.0",
+      "comment": "the tall (6\") dense wall costs a non-MOBILE walker 12\" of charge distance (climb up + down, 13.06); a MOBILE one passes through for free"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var cc = tree.root.get_node(\"Main\").charge_controller\nvar out = []\nfor i in range(cc.unit_selector.get_item_count()):\n\tout.append(str(cc.unit_selector.get_item_metadata(i)))\nreturn out.find(\"U_KILLA_KANS_A\")",
+      "equals": 5
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var cc = tree.root.get_node(\"Main\").charge_controller\nvar sb = cc.unit_selector.get_v_scroll_bar()\nsb.value = 60\nreturn true",
+      "equals": true
+    },
+    {
+      "act": "wait_frames",
+      "frames": 3
+    },
+    {
+      "act": "click_item_list",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+      "index": 5
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "execute_script",
+      "script": "main.charge_controller.active_unit_id",
+      "equals": "U_KILLA_KANS_A"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var cc = tree.root.get_node(\"Main\").charge_controller\nvar out = []\nfor i in range(cc.target_list.get_item_count()):\n\tout.append(str(cc.target_list.get_item_metadata(i)))\nreturn \",\".join(out)",
+      "equals": "U_BLADE_CHAMPION_C,U_CUSTODIAN_GUARD_E,U_CUSTODIAN_GUARD_F"
+    },
+    {
+      "act": "click_item_list",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+      "index": 1,
+      "comment": "Custodian Guard E"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.3
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/StratagemDialog",
+      "timeout_s": 3.0
+    },
+    {
+      "act": "execute_script",
+      "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+      "equals": "unit_declares_charge"
+    },
+    {
+      "act": "expect_node_property",
+      "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_stomping_juggernaut/Buttons/Use_faction_ork_dread_mob_stomping_juggernaut_U_KILLA_KANS_A",
+      "property": "disabled",
+      "equals": false
+    },
+    {
+      "act": "click_node",
+      "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_stomping_juggernaut/Buttons/Use_faction_ork_dread_mob_stomping_juggernaut_U_KILLA_KANS_A"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_cp",
+      "player": 1,
+      "equals": 0
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_KILLA_KANS_A.flags.ork11e_mobile",
+      "equals": true
+    },
+    {
+      "act": "execute_script",
+      "script": "PhaseManager.get_current_phase_instance()._charge_terrain_keywords(\"U_KILLA_KANS_A\").has(\"MOBILE\")",
+      "equals": true,
+      "comment": "r2:F2: the charge phase's terrain checks now see the stratagem's MOBILE"
+    },
+    {
+      "act": "execute_script",
+      "script": "main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled",
+      "equals": true
+    },
+    {
+      "act": "execute_script",
+      "script": "RulesEngine.set_test_seed(17)",
+      "comment": "deterministic dice for the charge roll"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 1.2
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "var ph = PhaseManager.get_current_phase_instance()\nvar pc = ph.pending_charges.get(\"U_KILLA_KANS_A\", {})\nvar cc = tree.root.get_node(\"Main\").charge_controller\nprint(\"[ork11e SJ charge] pending charge after roll: \", pc, \" awaiting_movement=\", cc.awaiting_movement)\nif not pc.has(\"distance\"):\n\treturn \"FAILED_CHARGE:\" + str(pc)\nreturn int(pc[\"distance\"]) == 9 and pc.get(\"targets\", []) == [\"U_CUSTODIAN_GUARD_E\"] and cc.awaiting_movement",
+      "equals": true,
+      "comment": "r2:F2: the roll is checked without the 12\" climb penalty — a 9 is enough (before the fix the ~3\" gap + 12\" climb made every roll fail)"
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+      "timeout_s": 2.0
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_node_property",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+      "property": "disabled",
+      "equals": false
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "GameState.state.players[\"1\"][\"cp\"] = 1\nreturn true",
+      "equals": true,
+      "comment": "1 CP so Tank Shock can be offered"
+    },
+    {
+      "act": "click_node",
+      "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+      "emit_pressed": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 1.0
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/TankShockDialog",
+      "timeout_s": 3.0
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return PhaseManager.get_current_phase_instance().awaiting_tank_shock",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_offer_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "for n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"TankShockDialog.gd\") and n is Window and n.visible:\n\t\treturn true\nreturn false",
+      "equals": false,
+      "comment": "Escape closed the popup"
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "script": "return PhaseManager.get_current_phase_instance().awaiting_tank_shock",
+      "equals": false,
+      "comment": "and it was answered: before the fix the charge phase kept waiting with no popup left to answer"
+    },
+    {
+      "act": "expect_cp",
+      "player": 1,
+      "equals": 1
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_KILLA_KANS_A.flags.charged_this_turn",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "02_declined_phase_goes_on"
+    }
+  ]
+}

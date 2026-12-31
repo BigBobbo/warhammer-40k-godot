@@ -98951,6 +98951,1511 @@
   "reason": "no fixture (Main.initialize_default_state game set-up)"
  },
  {
+  "id": "popup_escape_acrobatic_escape_11e",
+  "file": "popup_escape_acrobatic_escape_11e.json",
+  "fixture": "audit_370_bgnt_shoot",
+  "totalSteps": 15,
+  "options": {
+   "fixture": "audit_370_bgnt_shoot",
+   "rng_seed": 42,
+   "transition_to_phase": 10,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 10,
+  "status": "converted",
+  "keptSteps": 10,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 3,
+    "act": "execute_script",
+    "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\"",
+    "_i": 2
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+    "equals": true,
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\np.game_state_snapshot = GameState.create_snapshot()\nvar u = p.game_state_snapshot.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"]\nif not u.meta.has(\"abilities\"):\n\tu.meta[\"abilities\"] = []\nu.meta.abilities.append({\"name\": \"Acrobatic Escape\"})\nvar r = p._check_acrobatic_escape_or_complete([])\nreturn r != null",
+    "equals": true,
+    "comment": "setup privilege: give the engaged unit the ability and run the phase's own end-of-fight check",
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "key_escape",
+    "_i": 10
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p.get(\"awaiting_acrobatic_escape\") == true",
+    "equals": false,
+    "comment": "answered at once instead of when the 20-odd second timer runs out",
+    "_i": 13
+   }
+  ]
+ },
+ {
+  "id": "popup_escape_consolidate_11e",
+  "file": "popup_escape_consolidate_11e.json",
+  "fixture": "audit_370_bgnt_shoot",
+  "totalSteps": 36,
+  "options": {
+   "fixture": "audit_370_bgnt_shoot",
+   "rng_seed": 42,
+   "transition_to_phase": 10,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 10,
+  "status": "prefix",
+  "keptSteps": 22,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.players[\"1\"].merge({\"cp\": 0}, true)",
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SettingsService.set(\"auto_allocate_wounds\", true)",
+    "_i": 4
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 1
+    },
+    "_i": 5
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 2
+    },
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "# Setup privilege: this scenario is about the Consolidate step, so the\n# Fight step's owed fights are marked resolved (no attacks) instead of\n# being fought. END_FIGHT can no longer skip them (12.04).\nvar fp = PhaseManager.get_current_phase_instance()\nfor uid in GameState.state.units:\n\tif fp.sequencer_11e.eligible_to_fight(uid, GameState.state):\n\t\tfp.sequencer_11e.mark_fought(uid, GameState.state)\nreturn fp.get_end_fight_status().step_over",
+    "equals": true,
+    "_i": 7
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT",
+     "player": 1
+    },
+    "_i": 8
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 1,
+    "_i": 11
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidating_player_11e",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\"",
+    "_i": 13
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 19
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 21,
+    "read": "consolidate_active",
+    "equals": true
+   },
+   {
+    "act": "consolidate_dialog_auto",
+    "_i": 22,
+    "node": "/root/ConsolidateDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "key_escape",
+    "_i": 25
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   }
+  ],
+  "cut": {
+   "index": 28,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
+  }
+ },
+ {
+  "id": "popup_escape_grenade_11e",
+  "file": "popup_escape_grenade_11e.json",
+  "fixture": "grenade_dupes",
+  "totalSteps": 32,
+  "options": {
+   "fixture": "grenade_dupes",
+   "rng_seed": 42,
+   "transition_to_phase": 8,
+   "disable_ai": true
+  },
+  "phase": 8,
+  "status": "prefix",
+  "keptSteps": 3,
+  "asserts": 2,
+  "dropped": [
+   {
+    "index": 3,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.get_grenade_eligible_units(1).size()",
+    "equals": 4,
+    "_i": 2
+   }
+  ],
+  "cut": {
+   "index": 4,
+   "act": "click_node",
+   "why": "click_node"
+  }
+ },
+ {
+  "id": "popup_escape_marked_for_death_11e",
+  "file": "popup_escape_marked_for_death_11e.json",
+  "fixture": "audit_374_kunnin",
+  "totalSteps": 23,
+  "options": {
+   "fixture": "audit_374_kunnin",
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 7,
+  "asserts": 2,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.initialize_for_game()",
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 4
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 8
+   }
+  ],
+  "cut": {
+   "index": 9,
+   "act": "execute_script",
+   "why": "UI script (reaches SceneRefs), no expectation (side effect)"
+  }
+ },
+ {
+  "id": "popup_escape_overrun_pile_in_11e",
+  "file": "popup_escape_overrun_pile_in_11e.json",
+  "fixture": "charged_unengaged_piles_in_11e",
+  "totalSteps": 28,
+  "options": {
+   "fixture": "charged_unengaged_piles_in_11e",
+   "rng_seed": 42,
+   "transition_to_phase": 10,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 10,
+  "status": "prefix",
+  "keptSteps": 13,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 4,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 8,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_attached_unit_engaged(\"U_CUSTODIAN_GUARD_B\", GameState.state)",
+    "equals": false,
+    "comment": "the Attached unit starts the phase unengaged",
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.players[\"1\"].merge({\"cp\": 0}, true)",
+    "_i": 3
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 5,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 6
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "pile_in_step_11e",
+    "equals": 2,
+    "_i": 7
+   },
+   {
+    "act": "select_fighter",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "overrun_pile_in_unit_11e",
+    "equals": "U_CUSTODIAN_GUARD_B",
+    "_i": 12
+   },
+   {
+    "act": "key_escape",
+    "_i": 14
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return PhaseManager.get_current_phase_instance().active_fighter_id",
+    "equals": "",
+    "comment": "the activation was undone — before the fix the unit stayed selected with no popup and no unit list, and the Fight step could not go on",
+    "_i": 17
+   }
+  ],
+  "cut": {
+   "index": 18,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
+  }
+ },
+ {
+  "id": "popup_escape_pile_in_11e",
+  "file": "popup_escape_pile_in_11e.json",
+  "fixture": "audit_370_bgnt_shoot",
+  "totalSteps": 32,
+  "options": {
+   "fixture": "audit_370_bgnt_shoot",
+   "rng_seed": 42,
+   "transition_to_phase": 10,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 10,
+  "status": "prefix",
+  "keptSteps": 14,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 2,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "_i": 1
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "pile_in_step_11e",
+    "equals": 1,
+    "_i": 3
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "piling_in_player_11e",
+    "equals": 1,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var st = GameState.state\nst.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position = {\"x\": 400.0, \"y\": 400.0}\nvar k = st.units[\"U_BOYZ_K\"]\nfor i in range(k.models.size()):\n\tk.models[i].position = {\"x\": 1500.0 + (i % 5) * 40.0, \"y\": 2100.0 + (i / 5) * 40.0}\nk.models[0].position = {\"x\": 400.0, \"y\": 504.0}\nreturn \"repositioned\"",
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+    "equals": true,
+    "_i": 8
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 11
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 13,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 14,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 15
+   },
+   {
+    "act": "key_escape",
+    "_i": 17
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 18
+   }
+  ],
+  "cut": {
+   "index": 20,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
+  }
+ },
+ {
+  "id": "popup_escape_reactive_moves_11e",
+  "file": "popup_escape_reactive_moves_11e.json",
+  "fixture": "ork11e_orks_reactive",
+  "totalSteps": 19,
+  "options": {
+   "fixture": "ork11e_orks_reactive",
+   "rng_seed": 42,
+   "transition_to_phase": 7,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 9,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 4,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var u = \"\"\nfor id in GameState.state.units:\n\tif int(GameState.state.units[id].owner) != GameState.get_active_player():\n\t\tu = id\n\t\tbreak\nvar pl = 3 - GameState.get_active_player()\nvar p = PhaseManager.get_current_phase_instance()\nvar e = [{\"unit_id\": u, \"unit_name\": GameState.get_unit_display_name(u)}]\np._awaiting_krump_and_run = true\np._krump_and_run_player = pl\np._krump_and_run_eligible_units = e\np.krump_and_run_opportunity.emit(pl, e, u)\nreturn true",
+    "equals": true,
+    "comment": "setup privilege: raise the offer the way the phase does (sets its waiting flag, emits its signal)",
+    "_i": 2
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 3
+   },
+   {
+    "act": "key_escape",
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return PhaseManager.get_current_phase_instance()._awaiting_krump_and_run",
+    "equals": false,
+    "comment": "answered as Decline — it used to stay true, which also holds back the opponent's later reactions",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var u = \"\"\nfor id in GameState.state.units:\n\tif int(GameState.state.units[id].owner) != GameState.get_active_player():\n\t\tu = id\n\t\tbreak\nvar pl = 3 - GameState.get_active_player()\nvar p = PhaseManager.get_current_phase_instance()\nvar e = [{\"unit_id\": u, \"unit_name\": GameState.get_unit_display_name(u)}]\np._awaiting_scatter = true\np._scatter_player = pl\np._scatter_eligible_units = e\np.scatter_opportunity.emit(pl, e, u)\nreturn true",
+    "equals": true,
+    "comment": "setup privilege: raise the offer the way the phase does (sets its waiting flag, emits its signal)",
+    "_i": 10
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   }
+  ],
+  "cut": {
+   "index": 14,
+   "act": "simulate_joy_button",
+   "why": "simulate_joy_button"
+  }
+ },
+ {
+  "id": "popup_escape_sweeping_advance_11e",
+  "file": "popup_escape_sweeping_advance_11e.json",
+  "fixture": "cus11e_c7_fight",
+  "totalSteps": 72,
+  "options": {
+   "fixture": "cus11e_c7_fight",
+   "rng_seed": 7,
+   "transition_to_phase": 10,
+   "disable_ai": true,
+   "custodes_abilities": true,
+   "edition": 11
+  },
+  "phase": 10,
+  "status": "converted",
+  "keptSteps": 63,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 64,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 68,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 70,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_phase",
+    "equals": 10,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nGameState.state.players[\"2\"][\"cp\"] = 0\nfor m in GameState.state.units[\"U_BOYZ_B\"].models:\n\tm[\"alive\"] = false\n\tm[\"current_wounds\"] = 0\nvar gd = GameState.state.units[\"U_GRETCHIN_D\"].models\nfor i in range(gd.size()):\n\tif i != 2:\n\t\tgd[i][\"alive\"] = false\n\t\tgd[i][\"current_wounds\"] = 0\nreturn true",
+    "multiline": true,
+    "comment": "setup privilege: auto wound allocation; player(s) 2 CP 0 (no paid stratagem competes with the abilities under test) (see description)",
+    "equals": true,
+    "_i": 3
+   },
+   {
+    "act": "recreate_unit_visuals",
+    "_i": 4
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "phase_start",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 11,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 13,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 17
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "select_fighter",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_SC_JETBIKE_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 22
+   },
+   {
+    "act": "decline_epic_challenge",
+    "_i": 23,
+    "returns": "word"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "decline_epic_challenge",
+    "_i": 27,
+    "returns": "word"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 30
+   },
+   {
+    "act": "decline_epic_challenge",
+    "_i": 31,
+    "returns": "word"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 32
+   },
+   {
+    "act": "aad_all",
+    "_i": 34,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 35,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 36
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock",
+    "_i": 41,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "fight_dock",
+    "_i": 45,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_SC_JETBIKE_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "script": "var n := 0\nfor m in GameState.get_unit(\"U_GRETCHIN_D\").models:\n\tif m.get(\"alive\", true):\n\t\tn += 1\nreturn n",
+    "multiline": true,
+    "comment": "the last Gretchin is destroyed: the Shield-Captain is unengaged",
+    "equals": 0,
+    "_i": 48
+   },
+   {
+    "act": "phase_action",
+    "_i": 49,
+    "node": "/root/Main/PhaseActionButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 50
+   },
+   {
+    "act": "confirm_end_fight",
+    "_i": 51,
+    "node": "/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 52
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 53,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 54
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 56
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 57,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 58
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 59,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 60
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 61,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 62
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_sweeping_advance",
+    "comment": "the end-of-phase Sweeping Advance offer is up",
+    "equals": true,
+    "_i": 63
+   },
+   {
+    "act": "key_escape",
+    "_i": 66
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 67
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn bool(p.get(\"awaiting_sweeping_advance\"))",
+    "equals": false,
+    "comment": "answered: the end of the Fight phase is no longer held",
+    "_i": 69
+   }
+  ]
+ },
+ {
+  "id": "popup_escape_tank_shock_11e",
+  "file": "popup_escape_tank_shock_11e.json",
+  "fixture": "ork11e_orks_active",
+  "totalSteps": 47,
+  "options": {
+   "fixture": "ork11e_orks_active",
+   "rng_seed": 42,
+   "transition_to_phase": 9,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 9,
+  "status": "converted",
+  "keptSteps": 38,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 4,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 37,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "expect_phase",
+    "equals": 9,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Dread Mob\"\nStratagemManager.load_faction_stratagems_for_player(1)\nGameState.state.players[\"1\"][\"cp\"] = 1\nGameState.state.players[\"2\"][\"cp\"] = 0\nvar xs = [37.0, 39.6, 42.2]\nvar ms = GameState.get_unit(\"U_KILLA_KANS_A\").models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i] * 40.0, \"y\": 46.6 * 40.0}\nvar wall := {\"id\": \"ork11e_test_charge_wall\", \"type\": \"ruins\", \"category\": \"dense\", \"height_category\": \"tall\", \"height\": 6.0, \"height_inches\": 6.0, \"piece_class\": \"feature\", \"position\": Vector2(1560, 1786), \"size\": Vector2(480, 20), \"rotation\": 0.0, \"traits\": [], \"polygon\": PackedVector2Array([Vector2(1320, 1776), Vector2(1800, 1776), Vector2(1800, 1796), Vector2(1320, 1796)])}\nTerrainManager.terrain_features.append(wall)\nTerrainManager.terrain_loaded.emit(TerrainManager.terrain_features)\nvar ph = PhaseManager.get_current_phase_instance()\nph.game_state_snapshot = GameState.create_snapshot()\ntree.root.get_node(\"Main\")._recreate_unit_visuals()\nreturn RulesEngine.is_unit_engaged(\"U_KILLA_KANS_A\", GameState.state)",
+    "equals": false,
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "read_units",
+    "find": "U_KILLA_KANS_A",
+    "bool": false,
+    "equals": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "scroll",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "read_active",
+    "equals": "U_KILLA_KANS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "read_targets",
+    "equals": "U_BLADE_CHAMPION_C,U_CUSTODIAN_GUARD_E,U_CUSTODIAN_GUARD_F"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 1,
+    "ctrl": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 14
+   },
+   {
+    "act": "charge_panel",
+    "_i": 15,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "unit_declares_charge",
+    "_i": 18
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_stomping_juggernaut/Buttons/Use_faction_ork_dread_mob_stomping_juggernaut_U_KILLA_KANS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 0,
+    "_i": 22
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KILLA_KANS_A.flags.ork11e_mobile",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._charge_terrain_keywords(\"U_KILLA_KANS_A\").has(\"MOBILE\")",
+    "equals": true,
+    "comment": "r2:F2: the charge phase's terrain checks now see the stratagem's MOBILE",
+    "_i": 24
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "read_can_roll",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(17)",
+    "comment": "deterministic dice for the charge roll",
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 28
+   },
+   {
+    "act": "charge_panel",
+    "_i": 29,
+    "op": "pending_check",
+    "unit_id": "U_KILLA_KANS_A",
+    "distance": 9,
+    "targets": [
+     "U_CUSTODIAN_GUARD_E"
+    ],
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.players[\"1\"][\"cp\"] = 1\nreturn true",
+    "equals": true,
+    "comment": "1 CP so Tank Shock can be offered",
+    "_i": 34
+   },
+   {
+    "act": "charge_panel",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return PhaseManager.get_current_phase_instance().awaiting_tank_shock",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "key_escape",
+    "_i": 40
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return PhaseManager.get_current_phase_instance().awaiting_tank_shock",
+    "equals": false,
+    "comment": "and it was answered: before the fix the charge phase kept waiting with no popup left to answer",
+    "_i": 43
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 1,
+    "_i": 44
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KILLA_KANS_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 45
+   }
+  ]
+ },
+ {
+  "id": "popup_escape_tempting_target_11e",
+  "file": "popup_escape_tempting_target_11e.json",
+  "fixture": "audit_374_kunnin",
+  "totalSteps": 29,
+  "options": {
+   "fixture": "audit_374_kunnin",
+   "rng_seed": 42,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "needs_ai",
+  "keptSteps": 9,
+  "asserts": 3,
+  "dropped": [],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.initialize_for_game()",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"a_tempting_target\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"deck\"].size()",
+    "equals": 1,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"meta\"][\"game_config\"].merge({\"player2_type\": \"AI\"}, true)",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "AIPlayer.ai_players.merge({2: true}, true)",
+    "_i": 8
+   }
+  ],
+  "cut": {
+   "index": 9,
+   "act": "execute_script",
+   "why": "UI script (reaches AIPlayer), no expectation (side effect)"
+  },
+  "reason": "AIPlayer plays seat(s)  during the steps"
+ },
+ {
+  "id": "popup_escape_weapon_sequence_11e",
+  "file": "popup_escape_weapon_sequence_11e.json",
+  "fixture": "shooting_phase",
+  "totalSteps": 18,
+  "options": {
+   "fixture": "shooting_phase",
+   "rng_seed": 42,
+   "transition_to_phase": 8,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 8,
+  "status": "ui_only",
+  "keptSteps": 1,
+  "asserts": 0,
+  "dropped": [],
+  "steps": [],
+  "cut": {
+   "index": 1,
+   "act": "execute_script",
+   "why": "UI script (reaches load, tree), mutates"
+  }
+ },
+ {
   "id": "rapid_ingress_arrive_11e",
   "file": "rapid_ingress_arrive_11e.json",
   "fixture": "ri_pretrigger",

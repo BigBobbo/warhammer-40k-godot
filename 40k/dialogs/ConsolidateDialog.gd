@@ -3,6 +3,9 @@ class_name ConsolidateDialog
 
 signal consolidate_confirmed(movements: Dictionary)
 signal consolidate_skipped()
+# The player closed the popup (Escape / window-X) without confirming or skipping:
+# nothing is submitted, so the unit still has its move.
+signal consolidate_dismissed()
 
 # Shared muted tones so the neutral status line and the legend read the same
 # way the other White Dwarf menus do (readable, but subordinate to the gold).
@@ -19,6 +22,9 @@ var model_rotations: Dictionary = {}  # model_id -> rotation (radians) for pivot
 # UI elements
 var status_label: Label = null
 var reset_button: Button = null
+
+# True once confirmed, skipped or dismissed — only the first one counts.
+var _resolved: bool = false
 # 12.08 Objective mode: the "Consolidate toward:" picker and the objective ids
 # behind its items (closest first), so the player can select any objective their
 # unit is within 3" of — not just the one the phase defaulted to.
@@ -159,6 +165,10 @@ func _build_ui() -> void:
 	add_child(container)
 
 	confirmed.connect(_on_confirmed)
+	# Deferred: pad B is also the Skip shortcut (_pad_handle_input) and must win
+	# over the `canceled` the same press makes AcceptDialog emit.
+	canceled.connect(_on_dismissed, CONNECT_DEFERRED)
+	close_requested.connect(_on_dismissed, CONNECT_DEFERRED)
 
 	# Redundant with the explicit "Confirm Move" button and out of keeping with
 	# the menu-style action row — hide the built-in AcceptDialog OK button.
@@ -297,6 +307,9 @@ func _on_reset_pressed() -> void:
 		_update_status()
 
 func _on_skip_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	hide()
 	emit_signal("consolidate_skipped")
 	await get_tree().create_timer(0.1).timeout
@@ -503,6 +516,17 @@ func _is_unit_in_engagement_range(unit: Dictionary) -> bool:
 	var enemies = phase_reference._find_enemies_in_engagement_range(unit)
 	return not enemies.is_empty()
 
+# Escape / window-X: back out without spending the move. AcceptDialog alone would
+# only hide itself, leaving move mode armed on the board with no popup to end it.
+func _on_dismissed() -> void:
+	if _resolved:
+		return
+	_resolved = true
+	print("[ConsolidateDialog] Dismissed without a move for %s" % unit_id)
+	hide()
+	emit_signal("consolidate_dismissed")
+	queue_free()
+
 func _on_confirmed() -> void:
 	"""Confirm consolidate movements - validate before submitting"""
 	print("[ConsolidateDialog] Confirm button pressed")
@@ -519,6 +543,9 @@ func _on_confirmed() -> void:
 			ToastManager.show_error("Consolidate rejected: %s" % error_text)
 			return  # Don't dismiss — let the player fix the movement
 
+	if _resolved:
+		return
+	_resolved = true
 	print("[ConsolidateDialog] Emitting consolidate_confirmed signal")
 	hide()
 	emit_signal("consolidate_confirmed", model_movements)

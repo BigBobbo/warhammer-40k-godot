@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.240.6",
+      "date": "2026-12-31",
+      "summary": "Closing a popup with Escape no longer loses it or leaves the phase stuck",
+      "changes": [
+        "Closing the extra Pile In popup of an Overrun fight (Escape or the X) puts you back on the list of units to fight. It used to leave the Fight phase stuck, with no popup and no list.",
+        "Closing the Pile In or Consolidate popup with Escape or the X puts the models back and keeps the unit's move, so you can click the unit again. B on a controller still skips the move.",
+        "Escape, B or the X on Tank Shock, Krump and Run, Scatter!, Sweeping Advance and Acrobatic Escape now counts as Decline. The game used to keep waiting for an answer.",
+        "Marked for Death and A Tempting Target stay open until you choose, because the choice is mandatory.",
+        "Escape on the Grenade result counts as OK, and Escape on the Grenade picker cancels it without spending CP."
+      ]
+    },
+    {
       "version": "1.240.5",
       "date": "2026-12-31",
       "summary": "The tutorial lessons can be finished again",

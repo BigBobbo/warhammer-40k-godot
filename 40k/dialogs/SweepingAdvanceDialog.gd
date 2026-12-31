@@ -23,6 +23,9 @@ var model_movements: Dictionary = {}
 # UI elements
 var status_label: Label = null
 var reset_button: Button = null
+# True once answered. `canceled`, `close_requested` and the button can all fire
+# for one dismissal, so only the first answer counts.
+var _resolved: bool = false
 
 func setup(p_unit_id: String, p_in_engagement: bool, p_move_distance: float, phase, controller = null) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
@@ -43,6 +46,11 @@ func setup(p_unit_id: String, p_in_engagement: bool, p_move_distance: float, pha
 func _build_ui() -> void:
 	# Disable default OK button — we use custom buttons
 	get_ok_button().visible = false
+
+	# Escape / window-X / pad B = Decline. AcceptDialog would otherwise only hide
+	# itself: the phase keeps waiting for an answer that can no longer be given.
+	close_requested.connect(_on_decline_pressed)
+	canceled.connect(_on_decline_pressed)
 
 	var main_container = VBoxContainer.new()
 	main_container.add_theme_constant_override("separation", 8)
@@ -161,6 +169,9 @@ func _on_reset_pressed() -> void:
 		_update_status()
 
 func _on_confirm_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	print("[SweepingAdvanceDialog] Confirm pressed with movements: ", model_movements)
 	hide()
 	emit_signal("sweeping_advance_accepted", model_movements)
@@ -168,6 +179,9 @@ func _on_confirm_pressed() -> void:
 	queue_free()
 
 func _on_decline_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	print("[SweepingAdvanceDialog] Declined Sweeping Advance for %s" % unit_id)
 	hide()
 	emit_signal("sweeping_advance_declined")

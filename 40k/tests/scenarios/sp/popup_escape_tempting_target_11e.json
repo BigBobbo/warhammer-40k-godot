@@ -1,0 +1,145 @@
+{
+  "id": "popup_escape_tempting_target_11e",
+  "description": "A TEMPTING TARGET is a mandatory choice: Escape / pad B must not lose the popup.",
+  "covers": [
+    "dialogs.TemptingTargetDialog.dismissed"
+  ],
+  "fixture": "audit_374_kunnin",
+  "rng_seed": 42,
+  "edition": 11,
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.6
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 7
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.active_player",
+      "equals": 2
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager.initialize_for_game()"
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager.setup_tactical_deck(2)"
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"a_tempting_target\"], \"active\": []}, true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager._player_state[\"2\"][\"deck\"].size()",
+      "equals": 1
+    },
+    {
+      "act": "execute_script",
+      "script": "GameState.state[\"meta\"][\"game_config\"].merge({\"player2_type\": \"AI\"}, true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "AIPlayer.ai_players.merge({2: true}, true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "AIPlayer.set(\"enabled\", true)"
+    },
+    {
+      "act": "execute_script",
+      "script": "AIPlayer.is_ai_player(2)",
+      "equals": true
+    },
+    {
+      "act": "execute_script",
+      "script": "PhaseManager.transition_to_phase(6)"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 6
+    },
+    {
+      "act": "execute_script",
+      "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"pending_interaction\"]",
+      "equals": true
+    },
+    {
+      "act": "execute_script",
+      "script": "str(SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"tempting_target_id\", \"\"))",
+      "equals": ""
+    },
+    {
+      "act": "execute_script",
+      "script": "AIPlayer._human_secondary_interaction_pending()",
+      "equals": true
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/TemptingTargetDialog",
+      "timeout_s": 6.0
+    },
+    {
+      "act": "screenshot",
+      "label": "01_tempting_target_open"
+    },
+    {
+      "act": "simulate_key",
+      "keycode": "Escape"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/TemptingTargetDialog",
+      "timeout_s": 2.0,
+      "comment": "a mandatory choice: Escape leaves the popup up"
+    },
+    {
+      "act": "screenshot",
+      "label": "02_still_open_after_escape"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 1
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/TemptingTargetDialog",
+      "timeout_s": 2.0
+    },
+    {
+      "act": "execute_script",
+      "multiline": true,
+      "comment": "a real mouse click on the popup's title-bar X",
+      "script": "var d = null\nfor n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s != null and str(s.resource_path).ends_with(\"TemptingTargetDialog.gd\") and n is Window and n.visible:\n\t\td = n\nvar at = Vector2(d.position.x + d.size.x - d.get_theme_constant(\"close_h_offset\", \"Window\") + 8, d.position.y - d.get_theme_constant(\"close_v_offset\", \"Window\") + 8)\nfor pressed in [true, false]:\n\tvar e = InputEventMouseButton.new()\n\te.button_index = MOUSE_BUTTON_LEFT\n\te.pressed = pressed\n\te.position = at\n\te.global_position = at\n\ttree.root.push_input(e)\nreturn true",
+      "equals": true
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.8
+    },
+    {
+      "act": "expect_node_visible",
+      "node": "/root/TemptingTargetDialog",
+      "timeout_s": 2.0,
+      "comment": "closed by the X, back again"
+    }
+  ]
+}

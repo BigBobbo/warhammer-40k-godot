@@ -48,6 +48,11 @@ func _build_ui() -> void:
 	# Disable default OK button — we use custom buttons
 	get_ok_button().visible = false
 
+	# Escape / window-X / pad B = Decline. AcceptDialog would otherwise only hide
+	# itself: the phase keeps waiting for an answer that can no longer be given.
+	close_requested.connect(_on_decline_pressed)
+	canceled.connect(_on_decline_pressed)
+
 	var main_container = VBoxContainer.new()
 	main_container.add_theme_constant_override("separation", 8)
 	main_container.custom_minimum_size = Vector2(DialogConstants.MEDIUM.x - 20, 0)

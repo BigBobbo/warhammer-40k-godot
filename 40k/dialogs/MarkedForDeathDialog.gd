@@ -46,6 +46,7 @@ func setup(drawing: int, opponent: int, units: Array, details: Dictionary) -> vo
 
 	title = "Marked for Death"
 	get_ok_button().visible = false
+	_keep_open_until_chosen()
 
 	_build_ui()
 	_show_alpha_selection()
@@ -62,6 +63,7 @@ func setup_gamma_only(drawing: int, opponent: int, units: Array, pre_selected_al
 
 	title = "Marked for Death"
 	get_ok_button().visible = false
+	_keep_open_until_chosen()
 
 	_build_ui()
 	# Skip alpha selection — go straight to gamma
@@ -329,3 +331,12 @@ func _resolve(gamma_target: String) -> void:
 	emit_signal("marked_for_death_resolved", selected_alpha_targets.duplicate(), gamma_target)
 	hide()
 	queue_free()
+
+# This choice is mandatory, so there is nothing for Escape / pad B / the window's
+# X to mean. AcceptDialog would hide itself and leave the mission without a target
+# and no way to give it one, so ignore Escape / B and put the window back after X.
+func _keep_open_until_chosen() -> void:
+	dialog_close_on_escape = false
+	canceled.connect(func():
+		print("MarkedForDeathDialog: closed without a choice — reopening (the choice is mandatory)")
+		show.call_deferred())

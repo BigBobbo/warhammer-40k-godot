@@ -62,6 +62,7 @@ func _ready() -> void:
 
 	# Hide default OK button
 	get_ok_button().hide()
+	canceled.connect(_on_dismissed)
 
 	# Create main container
 	vbox = VBoxContainer.new()
@@ -562,6 +563,16 @@ func _on_continue_next_weapon_pressed() -> void:
 	emit_signal("weapon_order_confirmed", ordered_assignments, false)
 	hide()
 	queue_free()
+
+# Escape / window-X / pad B. While the sequence is waiting for this window (the
+# order not chosen yet, or paused between hit / wound / save) hiding it would
+# strand the shooting, so put it back. Once "Close" is offered, close.
+func _on_dismissed() -> void:
+	if close_button.visible:
+		_on_close_pressed()
+	elif not is_resolving or staged_continue_button.visible:
+		print("WeaponOrderDialog: closed while shooting waits on it — reopening")
+		show.call_deferred()
 
 func _on_close_pressed() -> void:
 	"""Close the dialog"""
