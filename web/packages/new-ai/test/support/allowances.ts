@@ -21,6 +21,10 @@ export interface Gives {
   charge?: number;
   /** The advance roll may be changed to a 6. */
   six?: boolean;
+  /** Inches on the range of its ranged weapons. */
+  range?: number;
+  /** Its guns (excluding [BLAST]) have [CLOSE-QUARTERS]. */
+  close?: boolean;
   /** Longest pile-in, longest consolidation move. */
   pile?: number;
   consolidate?: number;
@@ -52,6 +56,10 @@ export const PLAYS: readonly Play[] = [
   { id: /no_barrier/, in: 'Wrath of the Doomed', who: ['DREADNOUGHT'], mobile: true },
   { id: /knights_of_iron/, in: 'Wrath of the Rock', who: ['RAVENWING'], mobile: true },
   { id: /fenrisian_ferocity/, in: 'Saga of the Great Wolf', who: ['MOUNTED', 'WALKER'], mobile: true },
+  { id: /kraken_rounds/, in: 'Black Spear Task Force', who: ['KILL TEAM'], range: 6 }, // "Have +6" R."
+  { id: /kraken_rounds/, in: 'Deathwatch Support', who: ['KILL TEAM'], range: 6 },
+  { id: /point.blank_brutality/, in: 'Tacticus Firestorm Force', who: ['TACTICUS'], close: true }, // "Your unit's ranged attacks (excluding [Blast] attacks) have [Close-Quarters]"
+  { id: /forged_in_fire/, in: "Forgefather's Seekers", close: true }, // "Your unit's Torrent weapons: Do not have [Blast]. Have [Close-Quarters]."
   { id: /devout_push/, in: 'Vow-sworn Crusaders', who: ['INFANTRY'], pile: 6, consolidate: 6 },
 ];
 
@@ -73,6 +81,7 @@ export const UPGRADES: readonly (Gives & { readonly name: RegExp })[] = [
   { name: /^auric eagle$/i, advance: 1, charge: 1 }, // Solar Watch: "This unit has +1 to advance rolls and charge rolls."
   { name: /^anti-gravitic mobility$/i, backShoot: true }, // Grav-Assault Force
   { name: /^fervent exemplars$/i, charge: 1 }, // Marshal's Household
+  { name: /^targetin.? squigs$/i, range: 3 }, // Shoota Boyz: "This unit's ranged attacks (excluding [Torrent] attacks) have +3\" R."
   { name: /^singular will$/i, consolidate: 6 }, // Inner Circle Task Force: "this unit can move up to D3+3""
   { name: /^unstoppable destroyer$/i, pile: 4, consolidate: 4 }, // Shadowkeepers: "This unit can move up to 4""
 ];

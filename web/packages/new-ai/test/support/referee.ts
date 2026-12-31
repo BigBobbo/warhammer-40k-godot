@@ -189,10 +189,10 @@ export class Referee {
 
   /** What rules in force all game and the stratagems used on it this turn give the unit. */
   private gives(q: Squad): Required<Gives> {
-    const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, plus: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
+    const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, close: false, plus: 0, range: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
     const add = (g: Gives): void => {
-      for (const k of ['mobile', 'rush', 'assault', 'backShoot', 'backCharge', 'six'] as const) out[k] ||= g[k] ?? false;
-      for (const k of ['plus', 'advance', 'charge'] as const) out[k] += g[k] ?? 0;
+      for (const k of ['mobile', 'rush', 'assault', 'backShoot', 'backCharge', 'six', 'close'] as const) out[k] ||= g[k] ?? false;
+      for (const k of ['plus', 'advance', 'charge', 'range'] as const) out[k] += g[k] ?? 0;
       for (const k of ['pile', 'consolidate'] as const) out[k] = Math.max(out[k], g[k] ?? 0);
     };
     // a unit with a leader has the keywords of both (02.05.01, 19.03)
@@ -204,6 +204,10 @@ export class Referee {
     if (!q.words.has('WALKER') && (Object.values(this.units) as Dict[]).some((u) => u.embarked_in === q.id && this.bears(u, /^blitzboss$/i))) add({ plus: 2 });
     // Encircling Jaws (Saga of the Great Wolf): with the assault doctrine, not MONSTER/VEHICLE: "+1 to advance rolls and charge rolls"
     if (this.detachments[q.owner].includes('Saga of the Great Wolf') && !this.big(q.words) && this.doctrine(q, 'assault')) add({ advance: 1, charge: 1 });
+    // Dakka! Dakka! Dakka! (Shoota Boyz), ORKS INFANTRY: "While this unit is riled up, +3" R."
+    if (this.fits(q, { in: 'Shoota Boyz', who: ['INFANTRY'] }) && q.parts.some((u) => u.flags?.waaagh_active || this.bears(u, /^mekwaaagh! mastermind$/i))) add({ range: 3 });
+    // Salvus (Aquilan Shield), readied units: "Your unit's ranged attacks have +6" R."
+    if (this.detachments[q.owner].includes('Aquilan Shield') && q.words.has('ADEPTUS CUSTODES') && q.parts.some((u) => u.flags?.cus11e_katah_last === 'salvus')) add({ range: 6 });
     return out;
   }
 
@@ -361,8 +365,13 @@ export class Referee {
         const from = was.get(ship);
         if (!from) break;
         const t = this.log(ship);
-        const mode = t.moved || t.arrived ? 'rapid' : 'tactical';
-        this.ok('18.04 not after an advance or fall back', !t.advanced && !t.fellBack, a, () => `${ship} ${t.moved}`);
+        // 18.06, 18.07: out of a transport that has moved (assault: may still charge) or advanced (shock: may not)
+        const says = from.parts.flatMap((u) => ((u.meta.abilities ?? []) as Dict[]).map((x) => String(x?.description ?? ''))).join(' ');
+        const brawlers = this.fits(from, { in: 'Blitz Brigade', who: ['WAGON'] });
+        const assault = t.moved === 'normal' && (brawlers || /assault disembark move/i.test(says));
+        const shock = t.advanced === true && /shock disembark move/i.test(says);
+        const mode = assault ? 'assault' : t.moved || t.arrived ? 'rapid' : 'tactical';
+        this.ok('18.04 not after an advance or fall back', (!t.advanced || shock) && !t.fellBack, a, () => `${ship} ${t.moved}`);
         const combat = after.parts.some((u) => u.flags?.battle_shocked) && mode === 'tactical';
         const reach = combat ? 6 : 3;
         for (const m of after.men) {
@@ -373,7 +382,7 @@ export class Referee {
         if (!combat) aloof('03.02 set up unengaged', after, ENGAGED);
         const r = this.log(id);
         r.out = combat ? 'combat' : mode;
-        if (r.out !== 'tactical') r.noCharge = true;
+        if (r.out !== 'tactical' && r.out !== 'assault') r.noCharge = true;
         break;
       }
       case 'SHOOT': this.shoot(a, id, was, before); break;
@@ -402,8 +411,15 @@ export class Referee {
 
   /** Combat Doctrines (Space Marines army rule): "At the start of your Command phase, you can select one"; each once per battle. */
   private doctrine(q: Squad, which: 'assault' | 'devastator' | 'tactical'): boolean {
-    return (this.doctrines[q.owner].key === which || (which === 'tactical' && q.parts.some((u) => this.bears(u, ALWAYS_TACTICAL)))) && q.parts.some((u) => ((u.meta.abilities ?? []) as unknown[]).some((x) => /combat doctrines/i.test(typeof x === 'string' ? x : String((x as Dict)?.name))));
+    const texts = (u: Dict): string[] => ((u.meta.abilities ?? []) as Dict[]).filter((x) => x && typeof x === 'object' && !/^combat doctrines$/i.test(String(x.name))).map((x) => String(x.description ?? ''));
+    if (!q.parts.some((u) => ((u.meta.abilities ?? []) as unknown[]).some((x) => /combat doctrines/i.test(typeof x === 'string' ? x : String((x as Dict)?.name))))) return false;
+    if (this.doctrines[q.owner].key === which || (which === 'tactical' && q.parts.some((u) => this.bears(u, ALWAYS_TACTICAL)))) return true;
+    // Strategic Acumen (Captains): "select one combat doctrine to be active for this unit"; Codex Adept and the like: all of them
+    if (q.parts.some((u) => texts(u).some((t) => /doctrines?\b[^.]*\b(?:active|for this unit)/i.test(t)))) return true;
+    // Master Tactician, Author of the Codex, Damocles-class Uplink: another unit gives this one a doctrine
+    return (Object.values(this.units) as Dict[]).some((u) => u.owner === q.owner && DEPLOYED(u) && (this.bears(u, /^damocles-class uplink$/i) || texts(u).some((t) => /friendly[^•]*doctrine/i.test(t))));
   }
+
 
   private inZone(p: P, seat: Seat, slack = E): boolean {
     const z = this.zones[seat];
@@ -448,7 +464,7 @@ export class Referee {
       const gun = ((armed[0]?.meta.weapons ?? []) as Dict[]).find(isIt);
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
-      const reach = Number(gun.range);
+      const reach = Number(gun.range) + may.range;
       const shooters = q.men.filter((m) => armed.some((u) => u.id === m.unit) && ((x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`)));
       this.ok('04 the shooters are alive and there', shooters.length > 0, a, () => `${x.weapon_id}: ${x.model_ids}`);
       for (const m of shooters) {
@@ -460,7 +476,7 @@ export class Referee {
       }
       const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || may.assault || (r.advanced && this.fits(q, { in: 'Kult of Speed', who: ['SPEED FREEKS'] })) || this.doctrine(q, 'devastator');
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));
-      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', /close|pistol/.test(rules) && reached.includes(t.id), a, () => String(x.weapon_id));
+      if (held.length > 0 && !this.big(q.words)) this.ok('10.06 close-quarters only', (/close|pistol/.test(rules) || (may.close && !/blast/.test(rules))) && reached.includes(t.id), a, () => String(x.weapon_id));
       const busy = this.foes(t, was).some((f) => f.owner === q.owner && this.gapTo(f, t) <= ENGAGED - E);
       if (/blast/.test(rules)) this.ok('24.04 no [BLAST] into a melee', !busy, a, () => `${x.weapon_id} into ${t.id}`);
       if (busy && !reached.includes(t.id)) this.ok('17.03 only MONSTER / VEHICLE units can be shot while engaged', this.big(t.words), a, () => t.id);

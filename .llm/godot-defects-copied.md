@@ -549,6 +549,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot offers no other Warlord when just one CHARACTER may be it and the list names a forbidden one. Faithful profile = Godot's; fixed profile (new games) offers that one.
 - **REDEPLOY-RESERVES** (switch: `godotDefect(ctx,'REDEPLOY-RESERVES')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot takes a unit sent to strategic reserves by an enhancement off the table for good, and stops after the third. Faithful profile = Godot's; fixed profile (new games) puts the whole unit in strategic reserves and goes on.
+- **EMERGENCY-IN-WALL** (switch: `godotDefect(ctx,'EMERGENCY-IN-WALL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot sets INFANTRY from a destroyed transport up inside walls. Faithful profile = Godot's; fixed profile (new games) keeps them out (13.06.01).
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot charges a vehicle or monster +2" per "difficult ground" piece its move touches, plus the piece's height for ending
   (or charging) on its ground floor. 11e 13.06 has no such cost. Faithful profile = Godot's; fixed (new games) adds nothing.
@@ -668,6 +670,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
 | MIXED-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movement.ts`; `engine/phases/movement/moves.ts`; `engine/preview/movement.ts`; `engine/codex/space_wolves/detachments.ts` | `engine/test/mixed-move.test.ts` |
+| EMERGENCY-IN-WALL | fixed (FIXED_DEFECT_IDS) | `engine/damage/transport-destruction.ts` | `engine/test/emergency-in-wall.test.ts` |
 | REDEPLOY-RESERVES | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
 | WARLORD-BLOCKED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/warlord-blocked.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
