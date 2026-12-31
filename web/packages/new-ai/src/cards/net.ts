@@ -14,7 +14,8 @@ export interface CardWeights {
   readonly names: Readonly<Record<Kind, readonly string[]>>;
   /** mean, spread, and 0 for the numbers that are left out. */
   readonly scale: Readonly<Record<Kind, readonly [Packed, Packed, Packed]>>;
-  readonly members: readonly Readonly<Record<Exclude<Kind, 'battle'> | 'head', readonly PackedLayer[]>>[];
+  /** `points`: what 20 points more are worth to the answer in each round, past the networks. */
+  readonly members: readonly (Readonly<Record<Exclude<Kind, 'battle'> | 'head', readonly PackedLayer[]>> & { readonly points: readonly number[] })[];
 }
 
 function unpack(s: Packed): Float32Array {
@@ -73,14 +74,18 @@ export function readCards(k: CardWeights): readonly Member[] {
     for (let j = 0; j < x.length; j++) { const v = x[j] < r.lo[j] ? r.lo[j] : x[j] > r.hi[j] ? r.hi[j] : x[j]; if (v !== 0) add(out, l, r.from + j, v); }
   };
 
+  const [round, lead] = ['battle.round', 'battle.lead'].map((n) => k.names.battle.indexOf(n));
+
   return k.members.map((m) => {
     const small = (kind: Exclude<Kind, 'battle'>): ((x: Float32Array) => Float32Array) => {
       const r = reader(kind, m[kind]);
       const rest = r.layers.slice(1);
-      const known = new WeakMap<Float32Array, Float32Array>();
+      // kept on the card itself: looking it up in a WeakMap costs more than the network
+      const tag = Symbol(kind);
       return (x) => {
-        let v = known.get(x);
-        if (!v) { v = Float32Array.from(r.layers[0].b); read(v, r, x); v = through(rest, relu(v), true); known.set(x, v); }
+        const card = x as Float32Array & Record<symbol, Float32Array | undefined>;
+        let v = card[tag];
+        if (!v) { v = Float32Array.from(r.layers[0].b); read(v, r, x); v = through(rest, relu(v), true); card[tag] = v; }
         return v;
       };
     };
@@ -93,16 +98,45 @@ export function readCards(k: CardWeights): readonly Member[] {
     const unitRest = unit.layers.slice(1);
     const headRest = head.layers.slice(1);
 
-    /** Adds a pile of read cards to a layer: their sum divided by the usual number, and if asked the strongest of each. */
-    const pile = (out: Float32Array, l: Layer, from: number, cards: readonly Float32Array[], net: (x: Float32Array) => Float32Array, n: number, usual: number, strongest: boolean): number => {
-      const sum = new Float32Array(n);
-      const top = strongest ? new Float32Array(n) : sum;
-      for (const c of cards) { const v = net(c); for (let i = 0; i < n; i++) { sum[i] += v[i]; if (strongest && v[i] > top[i]) top[i] = v[i]; } }
-      for (let i = 0; i < n; i++) if (sum[i] !== 0) add(out, l, from + i, sum[i] / usual);
-      if (strongest) for (let i = 0; i < n; i++) if (top[i] !== 0) add(out, l, from + n + i, top[i]);
-      return from + (strongest ? 2 * n : n);
+    /** Writes a pile of read cards into `x`: their sum divided by the usual number, and if asked the strongest of each. */
+    const pile = (x: Float32Array, from: number, cards: readonly Float32Array[], n: number, usual: number, strongest: boolean): number => {
+      for (const v of cards) for (let i = 0; i < n; i++) x[from + i] += v[i];
+      for (let i = 0; i < n; i++) x[from + i] /= usual;
+      if (!strongest) return from + n;
+      for (const v of cards) for (let i = 0, q = from + n; i < n; i++, q++) if (v[i] > x[q]) x[q] = v[i];
+      return from + 2 * n;
     };
     const own = k.names.unit.length;
+    const firstLayer = unit.layers[0];
+    /** A unit as it was read before, by its name: an imagined move changes little about the units that stand still, so only the
+     *  numbers that differ are worked through again. Always from the same reading, so that rounding does not add up. */
+    interface Known { x: Float32Array; first: Float32Array; out: Float32Array; claims: readonly Float32Array[]; claimed: readonly Float32Array[] }
+    const known = new Map<string, Known>();
+    const same = (a: Float32Array, b: Float32Array): boolean => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+    const readUnit = (u: SideCards['units'][number]): Float32Array => {
+      const old = known.get(u.body.id);
+      const x = new Float32Array(firstLayer.ins);
+      const { lo, hi } = unit;
+      for (let j = 0; j < own; j++) { const v = u.card[j]; x[j] = v < lo[j] ? lo[j] : v > hi[j] ? hi[j] : v; }
+      let at = pile(x, own, u.weapons.map(nets.weapon), width('weapon'), 2, false);
+      at = pile(x, at, u.friends.map(nets.friend), width('friend'), 6, false);
+      at = pile(x, at, u.foes.map(nets.foe), width('foe'), 6, true);
+      const claimed = u.claims.map((c, i) => (old && i < old.claims.length && same(c, old.claims[i]) ? old.claimed[i] : nets.claim(c)));
+      pile(x, at, claimed, width('claim'), 4, true);
+      let changed = 0;
+      if (old) for (let j = 0; j < x.length; j++) if (x[j] !== old.x[j]) changed++;
+      if (old && changed === 0) return old.out;
+      if (old && changed < 40) {
+        const first = Float32Array.from(old.first);
+        for (let j = 0; j < x.length; j++) if (x[j] !== old.x[j]) add(first, firstLayer, j, x[j] - old.x[j]);
+        return through(unitRest, relu(first), true);
+      }
+      const first = Float32Array.from(firstLayer.b);
+      for (let j = 0; j < x.length; j++) if (x[j] !== 0) add(first, firstLayer, j, x[j]);
+      const out = through(unitRest, relu(Float32Array.from(first)), true);
+      known.set(u.body.id, { x, first, out, claims: u.claims, claimed });
+      return out;
+    };
     const readings = new WeakMap<SideCards, [Float32Array, Float32Array]>();
     /** All units of a side: added up, and the strongest of each. */
     const army = (s: SideCards): [Float32Array, Float32Array] => {
@@ -110,14 +144,7 @@ export function readCards(k: CardWeights): readonly Member[] {
       if (old) return old;
       const [sum, top] = [new Float32Array(units), new Float32Array(units)];
       for (const u of s.units) {
-        const l = unit.layers[0];
-        const first = Float32Array.from(l.b);
-        read(first, unit, u.card);
-        let at = pile(first, l, own, u.weapons, nets.weapon, width('weapon'), 2, false);
-        at = pile(first, l, at, u.friends, nets.friend, width('friend'), 6, false);
-        at = pile(first, l, at, u.foes, nets.foe, width('foe'), 6, true);
-        pile(first, l, at, u.claims, nets.claim, width('claim'), 4, true);
-        const v = through(unitRest, relu(first), true);
+        const v = readUnit(u);
         for (let i = 0; i < units; i++) { sum[i] += v[i] / 6; if (v[i] > top[i]) top[i] = v[i]; }
       }
       const got: [Float32Array, Float32Array] = [sum, top];
@@ -127,13 +154,15 @@ export function readCards(k: CardWeights): readonly Member[] {
     return {
       side(mine, theirs) {
         const l = head.layers[0];
-        const first = Float32Array.from(l.b);
+        const x = new Float32Array(inHead);
         let at = 0;
-        for (const v of [...army(mine), ...army(theirs)]) { for (let i = 0; i < units; i++) if (v[i] !== 0) add(first, l, at + i, v[i]); at += units; }
-        at = pile(first, l, at, mine.goals, nets.goal, width('goal'), 4, true);
-        pile(first, l, at, mine.areas, nets.area, width('area'), 6, false);
+        for (const v of [...army(mine), ...army(theirs)]) { x.set(v, at); at += units; }
+        at = pile(x, at, mine.goals.map(nets.goal), width('goal'), 4, true);
+        pile(x, at, mine.areas.map(nets.area), width('area'), 6, false);
+        const first = Float32Array.from(l.b);
+        for (let j = 0; j < inHead; j++) if (x[j] !== 0) add(first, l, j, x[j]);
         read(first, head, mine.battle);
-        return through(headRest, relu(first), false)[0];
+        return through(headRest, relu(first), false)[0] + m.points[Math.max(1, Math.min(5, Math.round(mine.battle[round] * 5))) - 1] * mine.battle[lead];
       },
     };
   });

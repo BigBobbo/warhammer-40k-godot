@@ -19,7 +19,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('files', nargs='+'); ap.add_argument('--out'); ap.add_argument('--epochs', type=int, default=12); ap.add_argument('--members', type=int, default=1)
 ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--minutes', type=float, default=1e9); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--limit', type=int, default=0)
 ap.add_argument('--lr', type=float, default=2e-3); ap.add_argument('--decay', type=float, default=0.02); ap.add_argument('--drop', type=float, default=0.15); ap.add_argument('--batch', type=int, default=256); ap.add_argument('--seed', type=int, default=1)
-ap.add_argument('--margin', type=float, default=0.5, help='how much learning the final lead counts beside who won'); ap.add_argument('--wide', type=float, default=1.0); ap.add_argument('--answers', help='write what the nets say of the first 300 moments, to compare with src/cards/net.ts'); ap.add_argument('--all', action='store_true', help='also learn from the exam games (for the weights that are used)')
+ap.add_argument('--average', type=float, default=0.995, help='what is handed in is a running average of the weights (0: the last ones)'); ap.add_argument('--smooth', type=float, default=0., help='how much of every answer is "could go either way"'); ap.add_argument('--margin', type=float, default=0.5, help='how much learning the final lead counts beside who won'); ap.add_argument('--wide', type=float, default=1.0); ap.add_argument('--answers', help='write what the nets say of the first 300 moments, to compare with src/cards/net.ts'); ap.add_argument('--all', action='store_true', help='also learn from the exam games (for the weights that are used)')
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 KINDS = ['weapon', 'unit', 'friend', 'foe', 'claim', 'goal', 'area', 'battle']
@@ -75,6 +75,9 @@ for k in KINDS: keep[k] *= (np.abs(getattr(deck, k)[:: max(1, len(getattr(deck, 
 if a.without: print('left out:', a.without, {k: int((keep[k] == 0).sum()) for k in KINDS})
 
 
+AT = {n: names['battle'].index('battle.' + n) for n in ('round', 'lead')}
+
+
 def small(n, *w): 
     out = []
     for i, m in enumerate(w): out += [nn.Linear(n, m), nn.ReLU()]; n = m
@@ -93,6 +96,8 @@ class General(nn.Module):
         self.unit = small(size['unit'] + e('weapon') + e('friend') + 2 * e('foe') + 2 * e('claim'), s(96), s(32))
         self.head = nn.Sequential(nn.Dropout(a.drop), nn.Linear(4 * s(32) + 2 * e('goal') + e('area') + size['battle'], s(64)), nn.ReLU(), nn.Dropout(a.drop), nn.Linear(s(64), 1))
         self.lead = nn.Linear(s(64), 1); self.n = s(32)
+        # a short cut from the points to the answer, one number per round: a lead late in the game settles it whatever the table says
+        self.points = nn.Parameter(torch.tensor([.2, .3, .5, .9, 1.8]))
 
     def norm(self, k, x): return ((x - getattr(self, k + '0')) / getattr(self, k + '1')).clamp(-5, 5) * getattr(self, k + 'K')
 
@@ -110,7 +115,7 @@ class General(nn.Module):
         go = read('goal'); own = torch.cat([add(go, b['goalOwn'], 2 * n) / 4, top(go, b['goalOwn'], 2 * n), add(read('area'), b['areaOwn'], 2 * n) / 6, self.norm('battle', b['battle'])], 1)
         o = torch.arange(2 * n) ^ 1
         x = self.head[:-1](torch.cat([s, t, s[o], t[o], own], 1))
-        v, l = self.head[-1](x)[:, 0], self.lead(x)[:, 0]
+        raw = b['battle']; v, l = self.head[-1](x)[:, 0] + self.points[(raw[:, AT['round']] * 5).round().long().clamp(1, 5) - 1] * raw[:, AT['lead']], self.lead(x)[:, 0]
         return v[0::2] - v[1::2], l[0::2] - l[1::2]
 
 
@@ -166,17 +171,26 @@ def simple(tr, ex):
 
 def train(seed):
     torch.manual_seed(seed); r = np.random.default_rng(seed); net = General(a.wide); opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.decay)
+    slow = {n: p.detach().clone() for n, p in net.named_parameters()}
     steps = max(1, len(tr) // a.batch) * a.epochs; t0 = time.time(); k = 0; print(f'net {seed}: {sum(p.numel() for p in net.parameters())} weights', flush=True)
     for e in range(a.epochs):
         net.train(); tot = 0; order = r.permutation(tr)
         for i in range(0, len(order) - a.batch + 1, a.batch):
             frac = max(k / steps, (time.time() - t0) / 60 / a.minutes); k += 1
             for g in opt.param_groups: g['lr'] = a.lr * min(1, k / 200) * max(0.02, 0.5 * (1 + np.cos(np.pi * min(1, frac))))
-            ms = order[i:i + a.batch]; z, l = net(batch(ms)); y = torch.from_numpy(deck.win[gameOf[ms]]); m = torch.from_numpy(deck.lead[gameOf[ms]] / sd)
+            ms = order[i:i + a.batch]; z, l = net(batch(ms)); y = torch.from_numpy(deck.win[gameOf[ms]]) * (1 - a.smooth) + a.smooth / 2; m = torch.from_numpy(deck.lead[gameOf[ms]] / sd)
             loss = F.binary_cross_entropy_with_logits(z, y) + a.margin * F.smooth_l1_loss(l, m)
             opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(net.parameters(), 1.0); opt.step(); tot += loss.item()
+            c = min(a.average, k / (k + 20))
+            with torch.no_grad():
+                for n, p in net.named_parameters(): slow[n].lerp_(p, 1 - c)
+        fast = {n: p.detach().clone() for n, p in net.named_parameters()}
+        with torch.no_grad():
+            for n, p in net.named_parameters(): p.copy_(slow[n])
         z = ask(net, ex); print(f'  epoch {e + 1}: learning {tot / max(1, len(order) // a.batch):.4f}  exam {loss_of(z, ex)[0]:.4f}  names the winner {loss_of(z, ex)[1]:.3f}  {(time.time() - t0) / 60:.1f} min', flush=True)
-        if (time.time() - t0) / 60 >= a.minutes: break
+        if (time.time() - t0) / 60 >= a.minutes or e == a.epochs - 1: break
+        with torch.no_grad():
+            for n, p in net.named_parameters(): p.copy_(fast[n])
     return net, z
 
 
@@ -193,6 +207,6 @@ if a.out:
     lay = lambda seq: [dict(n=m.out_features, w=pack(m.weight), b=pack(m.bias)) for m in seq if isinstance(m, nn.Linear)]
     json.dump(dict(kind='general judge', games=int(train_g.sum()), names=names, left={k: [n for n, q in zip(names[k], keep[k]) if q == 0] for k in KINDS},
         scale={k: [pack(scale[k][0]), pack(scale[k][1]), pack(keep[k])] for k in KINDS},
-        members=[{**{k: lay(getattr(n, k)) for k in ['weapon', 'friend', 'foe', 'claim', 'goal', 'area', 'unit', 'head']}} for n, _ in nets]), open(a.out, 'w'))
+        members=[{**{k: lay(getattr(n, k)) for k in ['weapon', 'friend', 'foe', 'claim', 'goal', 'area', 'unit', 'head']}, 'points': n.points.detach().tolist()} for n, _ in nets]), open(a.out, 'w'))
     print('written', a.out, os.path.getsize(a.out) // 1024, 'KB')
 if a.answers: json.dump([round(float(x), 5) for x in np.mean([ask(n, np.arange(min(300, len(gameOf)))) for n, _ in nets], 0)], open(a.answers, 'w'))
