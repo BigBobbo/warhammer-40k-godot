@@ -1,1 +1,6 @@
 {"seed":9640000,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[55,77],"asOrks":[71,36],"ended":true,"seconds":[430,536]}
+{"seed":9640001,"board":"purge_the_foe_vs_purge_the_foe_c","first":"custodes","factions":["custodes","marines"],"asCustodes":[65,80],"asOrks":[79,67],"ended":true,"seconds":[568,699]}
+{"seed":9642000,"board":"A","first":"orks","factions":["marines","orks"],"asCustodes":[76,73],"asOrks":[78,60],"ended":true,"seconds":[743,718]}
+{"seed":9642001,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[67,74],"asOrks":[82,23],"ended":true,"seconds":[271,225]}
+{"seed":9642002,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[86,13],"asOrks":[32,71],"ended":true,"seconds":[123,139]}
+{"seed":9646000,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[61,85],"asOrks":[84,72],"ended":true,"seconds":[1130,1112]}
