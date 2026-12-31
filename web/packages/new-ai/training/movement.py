@@ -16,7 +16,7 @@ from cards import Cards, Deck, KINDS, Average, layers, pack, packed_scales
 
 ap = argparse.ArgumentParser()
 ap.add_argument('files', nargs='+'); ap.add_argument('--exam', nargs='*', default=[]); ap.add_argument('--start'); ap.add_argument('--out'); ap.add_argument('--answers'); ap.add_argument('--check', action='store_true')
-ap.add_argument('--members', type=int, default=1); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--lr', type=float, default=1e-3); ap.add_argument('--slower', type=float, default=0.2, help='how fast the nets of --start go on learning')
+ap.add_argument('--fold', type=int, default=2, help='which tenth of the games says when to stop'); ap.add_argument('--wide', type=float, default=1.0, help='the size of the nets that read the cards (with --start: as the judge)'); ap.add_argument('--members', type=int, default=1); ap.add_argument('--epochs', type=int, default=30); ap.add_argument('--lr', type=float, default=1e-3); ap.add_argument('--slower', type=float, default=0.2, help='how fast the nets of --start go on learning')
 ap.add_argument('--decay', type=float, default=0.05); ap.add_argument('--drop', type=float, default=0.2); ap.add_argument('--own', type=float, default=0.3, help='how much the value at the end of the own turn counts beside the value after the enemy\'s')
 ap.add_argument('--batch', type=int, default=64); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--limit', type=int, default=0); ap.add_argument('--patience', type=int, default=5)
 a = ap.parse_args()
@@ -28,7 +28,7 @@ gameOf = deck.momentOf[deck.decisionOf[:, 0], 0]; seeds = np.array([g['seed'] fo
 exam_seeds = set()
 for f in a.exam:
     raw = np.memmap(f, dtype=np.uint8, mode='r'); n = int(np.frombuffer(raw[:4].tobytes(), '<u4')[0]); exam_seeds |= {g['seed'] for g in json.loads(raw[4:4 + n].tobytes())['games']}
-te = np.isin(seeds, list(exam_seeds)); va = ((seeds * 7919 // 7) % 10 == 2) & ~te
+te = np.isin(seeds, list(exam_seeds)); va = ((seeds * 7919 // 7) % 10 == a.fold) & ~te
 if not va.any(): va = ~te  # a trial run on a handful of games
 tr = ~te & (~va | (va.sum() == (~te).sum()))
 print(f'{len(D)} decisions from {len(deck.games)} games, {len(of)} moves; to learn from {tr.sum()}, to know when to stop {va.sum()}, exam {te.sum()}', flush=True)
@@ -50,7 +50,7 @@ if a.check:
         for n in ('stay', 'first', 'guide', 'grid', 'random'):
             q = np.array([s.startswith(n) for s in src])
             if q.any(): by.setdefault(n, []).append((d, V[q].mean() - V.mean()))
-        if len(rnd) < 2 or len(lst) < 2: continue
+        if len(rnd) < 2 or len(lst) < 2 or V.shape[1] < 2: continue
         k = V.shape[1] // 2; m = min(len(rnd), len(lst)); diffs = []
         for s, t in ((slice(0, k), slice(k, None)), (slice(k, None), slice(0, k))): br, bl = max(rnd[:m], key=lambda j: V[j, s].mean()), max(lst, key=lambda j: V[j, s].mean()); diffs.append(V[br, t].mean() - V[bl, t].mean())
         out.append((d, np.mean(diffs)))
@@ -61,7 +61,7 @@ if a.check:
     raise SystemExit
 
 if a.start:
-    begin = json.load(open(a.start)); un = lambda s: np.frombuffer(base64.b64decode(s), '<f4').copy(); assert begin['names'] == {k: deck.names[k] for k in KINDS}, 'the judge was trained on other cards'
+    begin = json.load(open(a.start)); a.wide = begin['members'][0]['unit'][-1]['n'] / 32; un = lambda s: np.frombuffer(base64.b64decode(s), '<f4').copy(); assert begin['names'] == {k: deck.names[k] for k in KINDS}, 'the judge was trained on other cards'
     scale = {k: tuple(un(x) for x in begin['scale'][k][:2]) for k in KINDS}; keep = {k: un(begin['scale'][k][2]) for k in KINDS}
 else: scale, keep = deck.scales(KINDS, a.without)
 move_scale, move_keep = deck.scales(['move'], a.without)
@@ -70,7 +70,7 @@ MS = [torch.tensor(x) for x in (*move_scale['move'], move_keep['move'])]
 
 class Movement(Cards):
     def __init__(self, member):
-        super().__init__(scale, keep); s = 32
+        super().__init__(scale, keep, a.wide); s = 32
         if a.start:
             b = begin['members'][member % len(begin['members'])]
             with torch.no_grad():
