@@ -253,3 +253,16 @@ Check 3, movement expert the only difference, movement nudges off in the new ver
 
 - The harder thinking ends each play-out with a judge that is half hand-written, and so is the judge of today's expert. That probably favours today's expert in check 2; not measured.
 
+#### Third round on check 2 (asked for by the user on 2026-12-31: "keep going until all four checks are done"; under way)
+
+Same method, input and lessons; only the training setup and the amount of training may change.
+
+**Rules of the last exam, written down before it was played:**
+
+- The exam is every finished game of the helpers' jobs `mv4-*` (mixed lists, one play-out a move, about 20,000 decisions). It is only read once one candidate is fixed.
+- One candidate, chosen on the 21,610 older mixed-list decisions with ten trainings that each leave a tenth of the games out. One look at the exam.
+- Check 2 is passed if the 95% range of "same choice as the harder thinking" against today's expert is above 0 on mixed lists. The default lists and the unseen units are reported from the older exam games.
+- A new candidate also has to take checks 1, 3 and 4 again.
+
+Known before it: the first model on all 14,402 decisions it never saw: 33.8% against 33.1%, +0.65 (−0.08 to +1.39). The second on 6,705: 32.4% against 32.7%.
+
