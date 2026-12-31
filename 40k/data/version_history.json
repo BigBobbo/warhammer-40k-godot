@@ -12,6 +12,8 @@
         "Moves made by a rule (reactive moves, falling back by an ability) can no longer end in a wall or on top of a model",
         "Units leaving a transport are no longer set up inside walls",
         "A unit put into reserve before the battle no longer stops the game at the redeployment step",
+        "A unit may no longer move off and leave its attached character behind, and long bases count as they are turned when coherency is checked. Before, some legal moves were refused",
+        "A character whose unit is destroyed outside an attack (a bomb run, hazard rolls) becomes a unit of its own",
         "Selfless Service asks the player whether to charge, instead of deciding for them"
       ]
     },
