@@ -1822,6 +1822,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/missions/primary/published.ts`. A game that plays the fix draws `publishedCard(card)` (so a saved game keeps its cards), offers the cards' actions with their targets (`START_ACTION` `payload.target_id`), completes them only when the card says so, notes who destroyed what from where, and cancels an action when its unit moves (`onActionApplied`). Forward Position: `holds_enemy_home_or_each_expansion`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/mission-cards-published.test.ts` (both profiles). **Risk**: M.
 
+#### BOARD-EDGE-TURNED — an oval or rectangular base near the board edge is measured as if it were never turned
+- **Rule**: 11e 03 Moving / setting up: a model is set up and ends its move wholly on the battlefield, with its base as it stands (it may be turned any amount).
+- **Class**: `rules bug`. Godot `Measurement.model_outside_board(pos, model)` takes the unturned bounds of the base. A bike turned along the board edge is refused although it is wholly on the board, and one turned across it may hang over.
+- **Fix (web)**: `modelOutsideBoard(pos, model, state, rotation)` (`engine/phases/setup/placement.ts`) measures the turned base behind `!godotDefectOn(state,'BOARD-EDGE-TURNED')`; every caller passes the state (deployment, reserves, leaders taken along, reactive moves, charge drops). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/board-edge-turned.test.ts` (both profiles). Found by the new AI deploying an Ork bike list. **Risk**: L.
+
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `AttackSequence.check_unit_coherency` only asks that each model has one mate within 2" and every other within 9", so two pairs 5" apart pass, and `attached_coherency_offenders` clears a leader left out of reach of its unit because a lone model is coherent on its own. Neither lost models at the End of Turn step.
@@ -1839,6 +1845,24 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
 - **Fix (web)**: `freeLeaders` in `engine/phases/scoring/turn-end.ts`, behind `!godotDefect(ctx,'LEADER-LEFT-BEHIND')`, called by both removals. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/leader-left-behind.test.ts` (both profiles). Found by a new AI match that could not end. **Risk**: L.
+
+#### MIXED-MOVE — every model of an attached unit moves its bodyguard's distance
+- **Rule**: 11e 03.01.01: "if different models in the moving unit have different M characteristics, the maximum distance for that move will be different for those models"; Wolf-Touched (Saga of the Beastslayer): "This model has: +2" M.", the bearer alone (both read 2026-12-31).
+- **Class**: `rules bug`. Godot keeps one `move_cap_inches` per move, from the bodyguard's M: a slower leader (Mega Armour, Gravis) goes too far, a faster one not far enough. Wolf-Touched's +2" went to the whole unit.
+- **Fix (web)**: `capFor` in `engine/phases/movement/moves.ts` adds `ownMoveDifference` (`engine/rules/movement.ts`: the leader's M and its own bonuses against the unit's) for staged moves and leaders taken along, behind `!godotDefect(ctx,'MIXED-MOVE')`; the drag preview reads the same; Wolf-Touched behind `godotDefectOn(state,'MIXED-MOVE')`. Moves of a set distance (reactive, surge) are the same for everyone. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/mixed-move.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
+
+#### WARLORD-BLOCKED — a list whose named Warlord may not be one cannot start the game
+- **Rule**: 11e: one CHARACTER is the Warlord; Anathema Psykana: "cannot be your WARLORD" (Force of Untamed Destruction the same).
+- **Class**: `rules bug`. Another Warlord is only offered when at least two CHARACTERS may be it, so with one allowed CHARACTER and a forbidden one named in the list, Confirm Battle Formations is refused for ever.
+- **Fix (web)**: `getAvailableActions` in `engine/phases/setup/formations.ts` offers the one that may, behind `!godotDefect(ctx,'WARLORD-BLOCKED')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/warlord-blocked.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
+#### REDEPLOY-RESERVES — units sent to strategic reserves before the battle are lost, and the game stops after the third
+- **Rule**: 11e Chariots of the Storm, Hunter's Guile, Defensive Mastery, Cyber-familiar: "you can set those units up in strategic reserves, regardless of how many units are already in strategic reserves" (up to three units); 20.02: the whole attached unit.
+- **Class**: `rules bug`. `RedeploymentPhase._process_send_to_strategic_reserves` sets UNDEPLOYED (no reserve type, leaders stay on the table), so the unit never arrives; with the three used up `get_available_actions` offers nothing for the units still pending, and the phase never ends.
+- **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
 #### TERRAIN-FLAT-COST — crossing terrain on the ground costs vehicles and monsters extra inches
 - **Rule**: 11e 13.06 Terrain and Movement: exposed and light terrain features are moved through freely; a dense feature a model cannot cross must be gone round (or climbed). 13.06.01 adds only the distance moved vertically. There is no "difficult ground".
