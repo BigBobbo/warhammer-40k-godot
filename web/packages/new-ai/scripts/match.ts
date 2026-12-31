@@ -20,8 +20,8 @@
 //   +code:<folder>          as another checkout of web/packages/new-ai plays it (its engine must be this one: link its node_modules here)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
-import { createJudge, createLeaning, createMovementExpert, createMoveModel, createThinker, withoutNudges, worthALook } from '../src/index.ts';
-import type { BrainOptions, Judge, Leanings, Seat } from '../src/index.ts';
+import { createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createThinker, withoutNudges, worthALook } from '../src/index.ts';
+import type { BrainOptions, Judge, Leanings, MoveModel, Seat } from '../src/index.ts';
 import { createBlend } from '../src/judge/blend.ts';
 import { createGeneralJudge } from '../src/judge/general.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
@@ -43,6 +43,14 @@ export function judgeOf(name: string): Judge {
   return j;
 }
 
+const models = new Map<string, MoveModel>();
+/** The weights say which kind of model they belong to. */
+export function moveModel(file: string): MoveModel {
+  let m = models.get(file);
+  if (!m) { const k = JSON.parse(readFileSync(file, 'utf8')) as { kind: string }; models.set(file, (m = k.kind === 'general movement' ? createGeneralMoveModel(k as never) : createMoveModel(k as never))); }
+  return m;
+}
+
 /** The long looks of the game being played: how many, how many steps they compared, how often another step than the first impression won. */
 export const looks = { taken: 0, changed: 0, steps: 0 };
 
@@ -62,7 +70,7 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
     return { judge, ...lean, wide: { expert: expert as 'movement', times: Number(times) }, think: { steps, within: Number(opt.get('within') ?? 0.15), // when moving, re-rolls and stratagem questions are many and come to the same (worthALook)
     choose: (c) => (c.steps[0]!.by !== expert || (expert === 'movement' && c.question !== null && c.question.kind !== 'rapid_ingress') ? 0 : look(c)) } };
   }
-  if (!think && moves) return { judge, ...lean, experts: { movement: createMovementExpert({ model: createMoveModel(JSON.parse(readFileSync(moves, 'utf8')) as never), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
+  if (!think && moves) return { judge, ...lean, experts: { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
   if (!think) return { judge, ...lean, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
   const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...lean } });

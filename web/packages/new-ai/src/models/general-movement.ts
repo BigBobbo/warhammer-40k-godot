@@ -99,6 +99,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
     const head = scaledReader(m.head, k.moveScale, width + 3 * cards.units);
     return { cards, position, head };
   });
+  let known = false;
   return {
     name: `general movement model, ${k.decisions} decisions`,
     scorer(w) {
@@ -128,6 +129,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights): MoveModel {
           readers.set(b.id, (r = { reader, starts, before }));
         }
         const c = r.reader.read(at, kind, flying, can);
+        if (!known) { if (MOVE_NAMES.join() !== k.moveNames.join()) throw new Error('the network was trained on other cards of moves'); known = true; }
         let total = 0;
         nets.forEach((n, i) => {
           const [h, ...rest] = n.head.layers;

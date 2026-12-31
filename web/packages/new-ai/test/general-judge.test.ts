@@ -2,9 +2,8 @@
 // That the network says here what it said while it was trained is checked against training/general.py by scripts/deal.ts --check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Phase } from '@w40k/engine/state';
-import { createBrain, createGeneralJudge, NewAiSeat } from '../src/index.ts';
-import type { CardWeights, Seat } from '../src/index.ts';
+import { createGeneralJudge } from '../src/index.ts';
+import type { CardWeights } from '../src/index.ts';
 import { cardsOf, NAMES } from '../src/cards/build.ts';
 import type { Cards, Kind, SideCards } from '../src/cards/build.ts';
 import { readCards } from '../src/cards/net.ts';
@@ -12,39 +11,13 @@ import type { PackedLayer } from '../src/cards/net.ts';
 import { centre, onTable, shifted, withBodies } from '../src/facts/world.ts';
 import type { World } from '../src/facts/world.ts';
 import { lookAt } from '../scripts/selfplay.ts';
-import { newRoom } from './support/game.ts';
-import { roomHost } from './support/play.ts';
-import { dice, randomRoster } from './support/roster.ts';
+import { madeUp, plain } from './support/card-weights.ts';
+import { atMovement } from './support/start.ts';
 
-/** Two random lists at the first Movement phase. */
-function start(seed: number): World {
-  const room = newRoom({ board: 'B', first: 'custodes', seed, lists: [randomRoster('marines', seed), randomRoster('orks', seed)] }, true);
-  room.start();
-  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat })), host: roomHost(room, seat) }));
-  while (Number(room.state.meta.phase) !== Phase.MOVEMENT || room.openDecisions().length > 0) assert.ok(seats.some((s) => s.ai.act(s.host)));
-  return lookAt(room);
-}
-const world = start(5);
+const world = lookAt(atMovement(5));
 const cards = cardsOf(world);
 
 // ── networks with made-up weights, and the same networks written out in the plainest way ──
-const pack = (v: Float32Array): string => Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64');
-const plain = (s: string): Float32Array => new Float32Array(new Uint8Array(Buffer.from(s, 'base64')).buffer);
-function madeUp(seed: number): CardWeights {
-  const r = dice(seed);
-  const layer = (ins: number, n: number): PackedLayer => ({ n, w: pack(Float32Array.from({ length: ins * n }, () => (r() - 0.5) / Math.sqrt(ins) * 2)), b: pack(Float32Array.from({ length: n }, () => (r() - 0.5) / 4)) });
-  const sizes = Object.fromEntries((Object.keys(NAMES) as Kind[]).map((k) => [k, NAMES[k].length])) as Record<Kind, number>;
-  const net = (ins: number, ...ns: number[]): PackedLayer[] => ns.map((n, i) => layer(i ? ns[i - 1]! : ins, n));
-  return {
-    kind: 'general', games: 1, names: NAMES as CardWeights['names'],
-    scale: Object.fromEntries((Object.keys(sizes) as Kind[]).map((k) => [k, [Float32Array.from({ length: sizes[k] }, () => r() / 3), Float32Array.from({ length: sizes[k] }, () => 0.2 + r()), Float32Array.from({ length: sizes[k] }, () => (r() < 0.1 ? 0 : 1))].map(pack)])) as never,
-    members: [{
-      weapon: net(sizes.weapon, 6, 4), friend: net(sizes.friend, 6, 4), foe: net(sizes.foe, 8, 5), claim: net(sizes.claim, 5, 3), goal: net(sizes.goal, 5, 3), area: net(sizes.area, 5, 3),
-      unit: net(sizes.unit + 4 + 4 + 10 + 6, 12, 7), head: net(4 * 7 + 6 + 3 + sizes.battle, 9, 1),
-      points: [0.1, 0.2, 0.3, 0.4, 0.5],
-    }],
-  };
-}
 function plainly(k: CardWeights, mine: SideCards, theirs: SideCards): number {
   const m = k.members[0]!;
   const tidy = (kind: Kind, x: Float32Array): number[] => { const [mean, spread, keep] = k.scale[kind].map(plain) as [Float32Array, Float32Array, Float32Array]; return [...x].map((v, j) => Math.max(-5, Math.min(5, (v - mean[j]!) / spread[j]!)) * keep[j]!); };
