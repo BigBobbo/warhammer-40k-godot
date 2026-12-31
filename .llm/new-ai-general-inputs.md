@@ -280,3 +280,9 @@ Trials on the 21,610 older decisions (each setting: ten trainings; today's exper
 
 - The estimate makes no difference with this many lessons. More lessons (21,610 for 14,905) hardly do either. Averaging nets that were trained differently does.
 - These numbers flatter a little: the best of many mixes was picked on the same decisions.
+
+**The candidate (fixed 2026-12-31, 15:25 UTC, before any exam game was read):** `weights/general-movement-3.json`: nine nets averaged, all without the estimate, trained on the 21,610
+decisions, each with another setting, start and tenth of the games to know when to stop. In the trials 33.8% against 33.1%, +0.7 (+0.1 to +1.4).
+What its picks are worth in win chance was not higher than today's expert's: 0.0121 against 0.0125 (−0.0016 to +0.0008).
+Settings: `--lr 1e-3`; `--batch 256`; `--seed 1`; `--seed 2`; `--even 0.5`; `--own 3`; `--batch 256 --seed 2`; `--batch 512`; `--batch 256 --lr 2e-3`, joined by `training/join.py`.
+
