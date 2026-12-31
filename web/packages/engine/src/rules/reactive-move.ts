@@ -27,6 +27,7 @@ import { baseRadiusPx, shapesOverlapPx } from '../geometry/bases.ts';
 import { modelGapToObjectiveRangePx, modelInObjectiveRange } from '../missions/objectiveRange.ts';
 import { stateTerrainPieces } from '../missions/util.ts';
 import { modelOutsideBoard, modelOverlapsAnyWall } from '../phases/setup/placement.ts';
+import { godotDefect } from '../engine/defects.ts';
 import { attachedUnitModels, attachedUnitTargetId } from './attached.ts';
 import { checkUnitCoherency, oneGroup } from './coherency.ts';
 import { pxModelFromState } from './state-geometry.ts';
@@ -240,7 +241,8 @@ export function validateReactiveMove(env: MoveEnv, kind: string, unitId: string,
     if (movedPx > maxPx + tolPx) violations.push(gdFormat('%s moved %.1f" (max %.1f")', [modelLabel(key, board), movedPx / PX_PER_INCH, maxInches]));
     if (movedPx > 0.01) {
       if (modelOutsideBoard(dest, m, board)) violations.push(`${modelLabel(key, board)} would leave the battlefield`);
-      const kw = (get(get(u, 'meta', {}), 'keywords', []) ?? []) as unknown[];
+      // GODOT DEFECT RULE-MOVE-END (copied): INFANTRY and the like may move through walls, so Godot lets them end in one. 13.06.01: no model may.
+      const kw = godotDefect(env.ctx, 'RULE-MOVE-END') ? ((get(get(u, 'meta', {}), 'keywords', []) ?? []) as unknown[]) : [];
       if (modelOverlapsAnyWall(env.ctx, env.state as never, m, dest, Number(get(m, 'rotation', 0.0)), kw)) violations.push(`${modelLabel(key, board)} would end inside impassable terrain`);
     }
     moved.push(m);

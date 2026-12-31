@@ -1813,7 +1813,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 #### ATTACHED-RIDE — a leader taken along with its unit can end in a wall
 - **Rule**: 11e 19.01 an Attached unit is one unit, so its leader keeps to 03.01 (on the table, not on a model), 03.03, 03.04, 11.04 and 13.06 like the rest.
 - **Class**: `rules bug`. Godot `ChargePhase._charge_attached_character_changes` and `MovementPhase._move_attached_characters` move a leader nobody placed by the bodyguard's step and only nudge it off other models.
-- **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-RIDE')` `engine/rules/ride-along.ts` takes the nearest spot that keeps all of these, else the leader stays where it is. In `FIXED_DEFECT_IDS`.
+- **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-RIDE')` `engine/rules/ride-along.ts` takes the nearest spot that keeps all of these, else the leader stays where it is. The other way round too (only the leader was given a place): Godot shifts the whole unit by its step with no check at all; fixed, each model takes the nearest legal spot. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/attached-ride.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
 
 #### MISSION-CARDS — sixteen primary missions and Forward Position score differently from the published cards
@@ -1863,6 +1863,24 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. `RedeploymentPhase._process_send_to_strategic_reserves` sets UNDEPLOYED (no reserve type, leaders stay on the table), so the unit never arrives; with the three used up `get_available_actions` offers nothing for the units still pending, and the phase never ends.
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
+#### REDEPLOY-TURN — the game stops before round 1 when only player 1 may redeploy
+- **Rule**: 11e: a redeployment rule is its owner's to use, whoever deployed last.
+- **Class**: `rules bug`. `RedeploymentPhase._on_phase_enter` hands the turn to player 2 when only that player has units to redeploy, but leaves it with player 2 when only player 1 has; nothing is offered to player 2 and the phase never ends.
+- **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-TURN')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
+#### REVIVE-SPOT — models that heal back stand on top of others
+- **Rule**: 11e 02.02.04 (heal), 01.02.03 (a model that comes back is set up in coherency, unengaged unless its unit is already engaged with that enemy, clear of other models).
+- **Class**: `rules bug`. Helix Gauntlet, Narthecium, Healing Balms, Crude Surgery and the like wake the model where it fell, whoever stands there now; the Orks' stratagem already did it right.
+- **Fix (web)**: `engine/codex/heal.ts`, used by the healing of every army, behind `!godotDefect(ctx,'REVIVE-SPOT')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: M.
+
+#### RULE-MOVE-END — moves a rule makes end in walls or on other models
+- **Rule**: 11e 13.06.01: no model may end a move in an enclosed part of a terrain feature; 03.01: nor on another model.
+- **Class**: `rules bug`. `ReactiveMove.validate` asks about walls with the unit's keywords, which lets INFANTRY through; the fall-back of Tactical Fluidity asks whether a distance is below zero, which it never is.
+- **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
 #### EMERGENCY-IN-WALL — passengers of a destroyed transport are set up inside walls
 - **Rule**: 11e 18.05 sets each model up as close as possible to the transport; 13.06.01: a model cannot end with any part through an enclosed part of a terrain feature that is 3" or less from the ground.
