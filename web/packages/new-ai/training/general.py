@@ -18,6 +18,7 @@ ap.add_argument('files', nargs='+'); ap.add_argument('--out'); ap.add_argument('
 ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--minutes', type=float, default=1e9); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--limit', type=int, default=0)
 ap.add_argument('--lr', type=float, default=2e-3); ap.add_argument('--decay', type=float, default=0.02); ap.add_argument('--drop', type=float, default=0.15); ap.add_argument('--batch', type=int, default=256); ap.add_argument('--seed', type=int, default=1)
 ap.add_argument('--average', type=float, default=0.995, help='what is handed in is a running average of the weights (0: the last ones)'); ap.add_argument('--smooth', type=float, default=0., help='how much of every answer is "could go either way"'); ap.add_argument('--margin', type=float, default=0.5, help='how much learning the final lead counts beside who won'); ap.add_argument('--wide', type=float, default=1.0); ap.add_argument('--answers', help='write what the nets say of the first 300 moments, to compare with src/cards/net.ts'); ap.add_argument('--all', action='store_true', help='also learn from the exam games (for the weights that are used)')
+ap.add_argument('--fold', type=int, default=0, help='which seventh of the games is the exam; settings are chosen on another one than the final measurement')
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 deck = Deck(sorted(a.files)); names = deck.names
@@ -42,7 +43,7 @@ class General(Cards):
 
 
 gameOf = deck.momentOf[:, 0]; seeds = np.array([g['seed'] for g in deck.games])
-exam = (seeds * 2654435761 % 2 ** 32) % 7 == 0
+exam = (seeds * 2654435761 % 2 ** 32) % 7 == a.fold
 if a.limit: exam_ok = exam; use = np.flatnonzero(~exam)[:a.limit]; train_g = np.zeros(len(seeds), bool); train_g[use] = True
 else: train_g = ~exam
 if a.all: train_g = np.ones(len(seeds), bool)
