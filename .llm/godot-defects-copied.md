@@ -533,6 +533,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **MISSION-CARDS** (switch: `godotDefectOn(state,'MISSION-CARDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Sixteen primary missions and Forward Position score differently from the published cards: ten pay without the card's action
   or ask at the end of the turn, one has no action at all, the others misread a scoring line; "destroyed this turn" is the round. Faithful profile = Godot's; fixed profile (new games) plays the cards.
+- **BOARD-EDGE-TURNED** (switch: `godotDefectOn(state,'BOARD-EDGE-TURNED')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot's board-edge check forgets which way an oval or rectangular base is turned. Faithful profile = Godot's; fixed profile (new games) measures it as it stands.
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
@@ -541,6 +543,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **LEADER-LEFT-BEHIND** (switch: `godotDefect(ctx,'LEADER-LEFT-BEHIND')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot leaves a leader attached to its dead unit when the last bodyguard is removed for coherency (03.03), so it can do nothing
   more. Faithful profile = Godot's; fixed profile (new games) makes it a unit of its own.
+- **MIXED-MOVE** (switch: `godotDefect(ctx,'MIXED-MOVE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot moves a leader its unit's distance, and gives Wolf-Touched's +2" M to the whole unit. Faithful profile = Godot's; fixed profile (new games) gives each model its own M (03.01.01).
+- **WARLORD-BLOCKED** (switch: `godotDefect(ctx,'WARLORD-BLOCKED')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot offers no other Warlord when just one CHARACTER may be it and the list names a forbidden one. Faithful profile = Godot's; fixed profile (new games) offers that one.
+- **REDEPLOY-RESERVES** (switch: `godotDefect(ctx,'REDEPLOY-RESERVES')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot takes a unit sent to strategic reserves by an enhancement off the table for good, and stops after the third. Faithful profile = Godot's; fixed profile (new games) puts the whole unit in strategic reserves and goes on.
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot charges a vehicle or monster +2" per "difficult ground" piece its move touches, plus the piece's height for ending
   (or charging) on its ground floor. 11e 13.06 has no such cost. Faithful profile = Godot's; fixed (new games) adds nothing.
@@ -657,7 +665,11 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/phases/scoring/turn-end.ts`; `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
+| BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-ONE-GROUP | fixed (FIXED_DEFECT_IDS) | `engine/rules/coherency.ts`; `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `engine/test/coherency-one-group.test.ts` |
+| MIXED-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movement.ts`; `engine/phases/movement/moves.ts`; `engine/preview/movement.ts`; `engine/codex/space_wolves/detachments.ts` | `engine/test/mixed-move.test.ts` |
+| REDEPLOY-RESERVES | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
+| WARLORD-BLOCKED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/warlord-blocked.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
 | U3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts`; `engine/codex/custodes/abilities.ts`; `engine/codex/orks/abilities.ts` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u3.test.ts` |

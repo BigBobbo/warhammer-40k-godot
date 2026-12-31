@@ -16,7 +16,7 @@ import { vec, sub, add } from '../../compat/f32.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { godotDefect } from '../../engine/defects.ts';
-import { unitMove, pivotValueForUnit } from '../../rules/movement.ts';
+import { ownMoveDifference, unitMove, pivotValueForUnit } from '../../rules/movement.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import { takeToSkiesModifier } from '../../rules/movetypes/basic.ts';
 import type { MoveEnv } from '../../rules/movetypes/common.ts';
@@ -44,6 +44,7 @@ import { rideAlong } from '../../rules/ride-along.ts';
 import {
   alive,
   checkDenseTerrainGate,
+  startsInDense,
   checkEngagementRangeAtPosition,
   checkModelsCoherency,
   distanceInches,
@@ -99,6 +100,15 @@ export function moveEnv(m: MCtx): MoveEnv {
 /** MovementPhase.get_unit_movement. */
 export function unitMovement(m: MCtx, unit: Dict): number {
   return unitMove({ ctx: m.ctx, state: m.state }, unit);
+}
+
+/** The active move's distance for the models of `owner` (the unit itself, or a leader with another M). */
+function capFor(m: MCtx, unitId: string, md: Dict, owner: string): number {
+  const cap = Number(md.move_cap_inches ?? 0);
+  // GODOT DEFECT MIXED-MOVE (copied): a leader goes as far as its unit does. Fixed (03.01.01): each model has its own M. A
+  // move of a set distance (a reactive or surge move) is the same for everyone.
+  if (owner === unitId || truthy(md.is_reactive_move ?? false) || gdStr(md.mode ?? '') === 'SURGE' || godotDefect(m.ctx, 'MIXED-MOVE')) return cap;
+  return cap + ownMoveDifference({ ctx: m.ctx, state: m.state }, getUnit(m.state, unitId), getUnit(m.state, owner));
 }
 
 const cannotTakeToSkies = (m: MCtx, unitId: string): boolean => m.ctx.codex.any('cannot_take_to_skies', { ctx: m.ctx, state: m.state }, unitId);
@@ -250,6 +260,14 @@ function stagedPos(moveData: Dict, unitId: string, modelId: string, owner: strin
   return null;
 }
 
+/** The way a staged model faces in this move (null when it is not staged, or was not turned). */
+function stagedRotation(moveData: Dict, unitId: string, modelId: string, owner: string): number | null {
+  for (const sm of (moveData.staged_moves ?? []) as Dict[]) {
+    if (sm.model_id === modelId && gdStr(sm.model_source_unit_id ?? unitId) === owner) return Number.isFinite(Number(sm.rotation)) ? Number(sm.rotation) : null;
+  }
+  return null;
+}
+
 /** MovementPhase._validate_stage_model_move. */
 export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const unitId = gdStr(action.actor_unit_id ?? '');
@@ -277,7 +295,16 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   if (current === null) current = modelPos(model);
   const op = (moveData.original_positions ?? {})[key];
   const original = op !== undefined ? toV(op) : current;
-  const gate = checkDenseTerrainGate(m.ctx, m.state, unitId, moveData, current, destV, model);
+  let gate = checkDenseTerrainGate(m.ctx, m.state, unitId, moveData, current, destV, model);
+  // 03: a move is straight lines and rotations in any order. The way is clear when it is so turned at the start or turned at
+  // the end; a base that the turn itself would put in a wall has to go first (that check lets a base out of the piece it is in).
+  if (model !== stored && !godotDefect(m.ctx, 'Y3-STAGE-ROT')) {
+    const facing = stagedRotation(moveData, unitId, modelId, owner) ?? Number(stored.rotation ?? 0);
+    const before = { ...stored, rotation: facing };
+    if (facing !== Number(model.rotation) && (!gate.valid || (startsInDense(m.ctx, m.state, unitId, moveData, current, model) && !startsInDense(m.ctx, m.state, unitId, moveData, current, before)))) {
+      gate = checkDenseTerrainGate(m.ctx, m.state, unitId, moveData, current, destV, before);
+    }
+  }
   if (!gate.valid) {
     logPhase(m, () => `  FAILED: ${JSON.stringify(gate.errors)}`);
     return gate;
@@ -285,7 +312,7 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   let total = distanceInches(original, destV);
   const penalty = movementTerrainPenaltyMp(m.ctx, m.state, original, destV, unitId);
   total += penalty;
-  let cap = Number(moveData.move_cap_inches ?? 0);
+  let cap = capFor(m, unitId, moveData, owner);
   if (truthy(moveData.pivot_cost_applied ?? false)) cap -= Number(moveData.pivot_value ?? 0.0);
   if (total > cap + MOVEMENT_CAP_EPSILON) {
     logPhase(m, () => `  FAILED: Distance ${total.toFixed(1)}" exceeds cap ${cap.toFixed(1)}"`);
@@ -661,7 +688,7 @@ export function processStageModelMove(m: MCtx, action: Action): ProcessResult {
   md.staged_moves = (md.staged_moves as Dict[]).filter((sm) => !(sm.model_id === modelId && gdStr(sm.model_source_unit_id ?? unitId) === owner));
   md.staged_moves.push({ model_id: modelId, model_source_unit_id: owner, from: posDict(current), dest: posDict(destV), rotation, distance: distIn, total_distance: total, crosses_enemy: crosses });
   md.model_distances[key] = total;
-  let cap = Number(md.move_cap_inches ?? 0);
+  let cap = capFor(m, unitId, md, owner);
   if (truthy(md.pivot_cost_applied ?? false)) cap -= Number(md.pivot_value ?? 0.0);
   putMove(m.tx, unitId, md);
   m.ctx.logger.info(() => `  - Distance this segment: ${distIn}"`);
@@ -903,7 +930,7 @@ function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: reado
           mates: rest.filter(([k]) => k.startsWith(`${bodyguardId}:`)).map(([, v]) => v),
           others: rest.map(([, v]) => v),
           avoid: rest.filter(([k]) => getUnit(m.state, k.slice(0, k.lastIndexOf(':'))).owner !== bodyguard.owner).map(([, v]) => v),
-          inches: Number(activeMoves(m.state)[bodyguardId]?.move_cap_inches ?? Infinity),
+          inches: hasMove(m.state, bodyguardId) ? capFor(m, bodyguardId, activeMoves(m.state)[bodyguardId] as Dict, cid) : Infinity,
         });
         occ.set(key, { ...cloneStructured(mo), position: posDict(at) });
         changes.push({ op: 'set', path: `units.${cid}.models.${i}.position`, value: owned(posDict(at)) });
