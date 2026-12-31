@@ -1,0 +1,42 @@
+// Networks with made-up weights, in the shape of the trained general ones.
+import { NAMES } from '../../src/cards/build.ts';
+import type { Kind } from '../../src/cards/build.ts';
+import type { PackedLayer } from '../../src/cards/net.ts';
+import type { CardWeights } from '../../src/index.ts';
+import type { GeneralMoveWeights } from '../../src/models/general-movement.ts';
+import { MOVE_NAMES } from '../../src/models/general-movement.ts';
+import { dice } from './roster.ts';
+
+export const pack = (v: Float32Array): string => Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64');
+export const plain = (s: string): Float32Array => new Float32Array(new Uint8Array(Buffer.from(s, 'base64')).buffer);
+export function madeUp(seed: number): CardWeights {
+  const r = dice(seed);
+  const layer = (ins: number, n: number): PackedLayer => ({ n, w: pack(Float32Array.from({ length: ins * n }, () => (r() - 0.5) / Math.sqrt(ins) * 2)), b: pack(Float32Array.from({ length: n }, () => (r() - 0.5) / 4)) });
+  const sizes = Object.fromEntries((Object.keys(NAMES) as Kind[]).map((k) => [k, NAMES[k].length])) as Record<Kind, number>;
+  const net = (ins: number, ...ns: number[]): PackedLayer[] => ns.map((n, i) => layer(i ? ns[i - 1]! : ins, n));
+  return {
+    kind: 'general', games: 1, names: NAMES as CardWeights['names'],
+    scale: Object.fromEntries((Object.keys(sizes) as Kind[]).map((k) => [k, [Float32Array.from({ length: sizes[k] }, () => r() / 3), Float32Array.from({ length: sizes[k] }, () => 0.2 + r()), Float32Array.from({ length: sizes[k] }, () => (r() < 0.1 ? 0 : 1))].map(pack)])) as never,
+    members: [{
+      weapon: net(sizes.weapon, 6, 4), friend: net(sizes.friend, 6, 4), foe: net(sizes.foe, 8, 5), claim: net(sizes.claim, 5, 3), goal: net(sizes.goal, 5, 3), area: net(sizes.area, 5, 3),
+      unit: net(sizes.unit + 4 + 4 + 10 + 6, 12, 7), head: net(4 * 7 + 6 + 3 + sizes.battle, 9, 1),
+      points: [0.1, 0.2, 0.3, 0.4, 0.5],
+    }],
+  };
+}
+
+/** The same for the movement model (its cards must have been read once, so that their names are known). */
+export function madeUpMoves(seed: number): GeneralMoveWeights {
+  const { scale, names, members } = madeUp(seed);
+  const r = dice(seed + 1);
+  const layer = (ins: number, n: number): PackedLayer => ({ n, w: pack(Float32Array.from({ length: ins * n }, () => (r() - 0.5) / Math.sqrt(ins) * 2)), b: pack(Float32Array.from({ length: n }, () => (r() - 0.5) / 4)) });
+  const m = members[0]!;
+  const units = m.unit.at(-1)!.n;
+  const table = 4 * units + 2 * m.goal.at(-1)!.n + m.area.at(-1)!.n + NAMES.battle.length;
+  const n = MOVE_NAMES.length;
+  return {
+    kind: 'general movement', decisions: 1, names, scale, moveNames: MOVE_NAMES,
+    moveScale: [pack(new Float32Array(n)), pack(new Float32Array(n).fill(1)), pack(new Float32Array(n).fill(1))],
+    members: [{ weapon: m.weapon, friend: m.friend, foe: m.foe, claim: m.claim, goal: m.goal, area: m.area, unit: m.unit, position: [layer(table, 10), layer(10, 6)], head: [layer(6 + 3 * units + n, 9), layer(9, 2)] }],
+  };
+}

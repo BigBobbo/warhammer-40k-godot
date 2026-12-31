@@ -5,8 +5,10 @@ import { bestParts, createMovementExpert, createMoveModel } from '../../src/inde
 import type { BrainOptions, ExpertTeam } from '../../src/index.ts';
 import { anyWeights, trainedWeights } from './move-weights.ts';
 import { playGame } from './play.ts';
-import type { ArmyId, BoardId, OtherBoard } from './game.ts';
+import type { ArmyId, BoardId, GameSetup, OtherBoard } from './game.ts';
 import { Referee } from './referee.ts';
+import { randomRoster } from './roster.ts';
+import type { Faction } from './roster.ts';
 
 /** Every rule the referee must have had cause to look at in a whole game, so a silent referee cannot pass. */
 const LOOKED_AT = ['deploy in own zone', '03.01 on the table', '03.01 not on another model', '13.06 not in a wall', '13.06 not through walls', '03.01 not through enemies', '09 normal distance', '09 ends unengaged', '03.03 coherency', '04.02 in range', '11.02 charge roll is 2D6', '11.04 engaged with every target', '03.03 coherent at the end of the turn'];
@@ -42,11 +44,18 @@ export function legalModelGame(board: BoardId, first: ArmyId, seed: number, trai
   });
 }
 
+/** One game between two random lists (test/support/roster.ts), units nobody built the AI around: just as complete and legal. */
+export function legalListGame(one: Faction, two: Faction, seed: number, points = 2000, parts: Partial<BrainOptions> = bestParts()): void {
+  test(`random lists, ${one} against ${two}, ${points} points: a complete, legal game (seed ${seed})`, () => {
+    oneGame((['A', 'B', 'C'] as const)[seed % 3]!, 'custodes', seed, parts, [randomRoster(one, seed, { points }), randomRoster(two, seed + 500000, { points })]);
+  });
+}
+
 /** Plays one game to the end, asserts that it was legal, and returns how often the referee looked at each rule. */
-function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, parts: Partial<BrainOptions>): Record<string, number> {
+function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, parts: Partial<BrainOptions>, lists?: GameSetup['lists']): Record<string, number> {
   let referee: Referee | null = null;
   const started = { 1: 0, 2: 0 };
-  const r = playGame({ board, first, seed }, {
+  const r = playGame({ board, first, seed, ...(lists ? { lists } : {}) }, {
     brain: () => parts,
     onSend: (seat, action, before, room, ok) => {
       referee ??= new Referee(before);
@@ -61,10 +70,10 @@ function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number, parts
   for (const seat of [1, 2] as const) {
     assert.deepEqual(r.stats[seat].refused, [], `seat ${seat}: the game refused an action`);
     assert.equal(r.stats[seat].fallbacks, 0, `seat ${seat}: an expert had no answer`);
-    assert.ok(r.stats[seat].actions > 50, `seat ${seat} hardly played (${r.stats[seat].actions} actions)`);
+    assert.ok(r.stats[seat].actions > (lists ? 20 : 50), `seat ${seat} hardly played (${r.stats[seat].actions} actions)`);
     const card = String((r.room.state as { mission_manager?: { player_primary_missions?: Record<string, { id?: string }> } }).mission_manager?.player_primary_missions?.[seat]?.id);
     if (BY_ACTION.includes(card)) assert.ok(started[seat] > 0, `seat ${seat} never started the action of ${card}`);
   }
-  assert.ok(r.vp[1] > 0 && r.vp[2] > 0, `victory points ${r.vp[1]}-${r.vp[2]}`);
+  assert.ok(lists ? r.vp[1] + r.vp[2] > 0 : r.vp[1] > 0 && r.vp[2] > 0, `victory points ${r.vp[1]}-${r.vp[2]}`);
   return (referee as Referee).checked;
 }

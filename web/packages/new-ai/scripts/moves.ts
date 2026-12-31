@@ -1,14 +1,17 @@
-// The movement model's teacher (.llm/new-ai-phase-models.md, step 2): plays the new AI against itself and at some
-// decisions takes one unit, several of its moves (the best at first sight, guides, others from the grid, random legal
+// The movement model's teacher (.llm/new-ai-phase-models.md): plays the new AI against itself, two random lists a game, and at
+// some decisions takes one unit, several of its moves (the best at first sight, guides, others from the grid, random legal
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
-// Written down: the position, each move, and what every play-out came to.
-//   node scripts/moves.ts <out folder> <first seed> <games> [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--stop=<file>]
-// `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
-// One file per game: header length, header, then the numbers (x1000, 16 bits), row by row.
+// Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
+// would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--stop=<file>]
+// `--judge`: as in scripts/match.ts; it plays the game and says what the end of a play-out is worth. `--exam`: units and an army nobody
+// practises with; `--default`: the two default lists. `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { createBlend, createBrain, createJudge, createLeaning, createLearnedJudge, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
-import type { ExpertTeam, Look, Option, Seat } from '../src/index.ts';
+import { createBrain, createJudge, createLeaning, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
+import type { ExpertTeam, Host, Look, Option, Seat } from '../src/index.ts';
+import type { MoveKind } from '../src/models/movement.ts';
+import type { Doing } from '../src/experts/shared.ts';
 import { arriveIdeas, begin, disembarkIdeas, movementExpert, moveIdeas, quickMovement, worth } from '../src/experts/movement.ts';
 import type { Idea } from '../src/experts/movement.ts';
 import { enemies, flag, Prices, step } from '../src/experts/shared.ts';
@@ -16,12 +19,13 @@ import { tableOf } from '../src/facts/table.ts';
 import { centre, readWorld } from '../src/facts/world.ts';
 import type { Body } from '../src/facts/world.ts';
 import { PX } from '../src/facts/geometry.ts';
-import { custodesSeat, featureNames, features } from '../src/judge/features.ts';
+import { custodesSeat } from '../src/judge/features.ts';
 import { keyOf } from '../src/leanings.ts';
-import { moveNames, readerFor } from '../src/models/movement.ts';
 import { Rules } from '../src/rules.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
+import { judgeOf } from './match.ts';
+import { codeOfNow, print, settingFor } from './practice.ts';
 import { settingOf } from './selfplay.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
@@ -34,23 +38,37 @@ const [nFirst = 3, nGuide = 2, nGrid = 2, nRandom = 2] = opt('mix', '3,2,2,2').s
 const nDice = Number(opt('dice', '2'));
 const turns = Number(opt('turns', '2'));
 const read = (f: string): never => JSON.parse(readFileSync(new URL(`../weights/${f}`, import.meta.url), 'utf8')) as never;
-const judge = createBlend([[createJudge(), 0.5], [createLearnedJudge(read('judge-3.json')), 0.5]]);
+const judge = judgeOf(opt('judge', 'hand'));
+const commit = codeOfNow();
 const lean = createLeaning(read('leanings-1.json'));
 mkdirSync(out, { recursive: true });
 
-interface Tried { /** Where the idea came from, and which guide. */ readonly from: string; readonly kind: string; /** First impression of the rough idea; what the brain makes of the exact one, nudges included. */ readonly first: number; readonly now: number; /** Win chance at the end of this turn and of the enemy's, for each throw. */ readonly v: number[][] }
-interface Decision { readonly round: number; readonly custodes: boolean; readonly unit: string; readonly type: string; readonly position: number; /** Rows: the moves as listed (rough), then as they really end. */ readonly moves: number; readonly listed: number; readonly tried: Tried[] }
+/** x, y and turn of every model. */
+type Spots = readonly (readonly [number, number, number])[];
+/** One move: where the idea came from (and which guide), what kind it is, where the unit would stand (as listed, then exactly), what
+ *  it may still do, the first impression of the rough idea, what the brain makes of the exact one, and per play-out the win chance
+ *  at the end of the own turn and of the enemy's. */
+export interface Tried { readonly from: string; readonly kind: string; readonly flying: boolean; readonly can: Doing; readonly rough: Spots; readonly exact: Spots; readonly flags: Dict; readonly first: number; readonly now: number; readonly v: readonly (readonly number[])[] }
+/** `step`: how many actions of the game came before it. */
+export interface Decision { readonly step: number; readonly seat: Seat; readonly round: number; readonly unit: string; readonly type: string; readonly listed: number; readonly tried: readonly Tried[] }
+export interface MoveGame { readonly seed: number; readonly commit: string; readonly exam: boolean; readonly standard: boolean; readonly lists: string; readonly judge: string; readonly factions: readonly string[]; readonly vp: readonly number[]; readonly actions: readonly (readonly [Seat, Dict | null, Dict])[]; readonly decisions: readonly Decision[] }
+
+const spots = (b: Body): Spots => b.models.map((m) => [Math.round(m.base.x * 100) / 100, Math.round(m.base.y * 100) / 100, Math.round(m.base.rot * 1e4) / 1e4]);
+/** What the move changes about the unit's flags. */
+const changed = (b: Body, at: Body): Dict => Object.fromEntries(Object.entries(at.flags).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((b.flags as Dict)[k])));
 
 for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   if (opt('stop') && existsSync(opt('stop'))) break;
-  const file = `${out}/m${String(seed).padStart(7, '0')}.moves.gz`;
+  const file = `${out}/p${String(seed).padStart(7, '0')}.json.gz`;
   if (existsSync(file)) continue;
   const t0 = performance.now();
-  const { setup, noise } = settingOf(seed);
+  const exam = process.argv.includes('--exam');
+  const standard = process.argv.includes('--default');
+  const { setup, noise, factions } = standard ? { ...settingOf(seed), factions: ['default', 'default'] } : settingFor(seed, exam);
+  const actions: [Seat, Dict | null, Dict][] = [];
   const room = newRoom(setup, true);
   room.start();
   const data = room.ctx.data as never;
-  const rows: Float32Array[] = [];
   const decisions: Decision[] = [];
   let s = (seed % 2147483646) + 1;
   const random = (): number => (s = (s * 48271) % 2147483647) / 2147483647;
@@ -99,16 +117,18 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
       } else ({ ideas, valueOf } = disembarkIdeas(look, prices, foes, b));
     }
     if (ideas.length < 4) return;
-    const reader = readerFor(look.world, b)!;
-    const army = custodesSeat(look.world) === seat ? 'custodes' : 'orks';
-    const chance = (o: Option): number => o.outcomes.reduce((q, x) => q + x.p * (look.judge.winChance(x.world, seat) + (x.bonus ?? 0) * (1 + lean.bonus(`${army}|${o.by}`))), 0) + lean.add(keyOf(army, o.by, o.label));
+    const c = custodesSeat(look.world);
+    const army = c === 0 ? '' : c === seat ? 'custodes' : 'orks';
+    const nudge = (o: Option): [number, number] => (army === '' ? [1, 0] : [1 + lean.bonus(`${army}|${o.by}`), lean.add(keyOf(army, o.by, o.label))]);
+    const chance = (o: Option): number => o.outcomes.reduce((q, x) => q + x.p * (look.judge.winChance(x.world, seat) + (x.bonus ?? 0) * nudge(o)[0]), 0) + nudge(o)[1];
     // works out the exact places and checks them against the rules; what the brain would send
     const ready = (o: Option | null): Option | null => {
       if (!o || o.actions.length === 0) return null;
       const run = look.rules.rehearse(o.actions);
       return run.ok ? { ...o, actions: o.actions.slice(0, run.played) } : null;
     };
-    const chosen: { from: string; kind: string; first: number; rough: Float32Array; exact: Float32Array; option: Option }[] = [];
+    const unit = b;
+    const chosen: { from: string; kind: MoveKind; flying: boolean; can: Doing; first: number; rough: Spots; exact: Spots; flags: Dict; option: Option }[] = [];
     const seen = new Set<string>();
     const take = (list: readonly Idea[], n: number, name: string): void => {
       let got = 0;
@@ -121,14 +141,13 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
         if (seen.has(key)) continue;
         seen.add(key);
         got++;
-        chosen.push({ from: i.guide && i.guide !== 'random' ? `guide: ${i.guide}` : name, kind: i.kind + (i.flying ? '+' : ''), first: valueOf(i), rough: reader.read(i.at, i.kind, i.flying, i.can), exact: reader.read(at, i.kind, i.flying, i.can), option: o });
+        chosen.push({ from: i.guide && i.guide !== 'random' ? `guide: ${i.guide}` : name, kind: i.kind, flying: i.flying, can: i.can, first: valueOf(i), rough: spots(i.at), exact: spots(at), flags: changed(unit, i.at), option: o });
       }
     };
     const grid = ideas.filter((i) => !i.guide);
     if (stay) {
       const o = ready(step(look, 'movement', `${b.name} stays`, stay.actions, { ...look.world, bodies: new Map(look.world.bodies).set(b.id, stay.at) }));
-      const x = reader.read(stay.at, 'STAY', false, { guns: type === 'ADVANCE' ? 'assault' : 'all', charge: type !== 'ADVANCE' });
-      if (o) chosen.push({ from: 'stay', kind: 'STAY', first: look.judge.winChance(look.world, seat), rough: x, exact: x, option: o });
+      if (o) chosen.push({ from: 'stay', kind: 'STAY', flying: false, can: { guns: type === 'ADVANCE' ? 'assault' : 'all', charge: type !== 'ADVANCE' }, first: look.judge.winChance(look.world, seat), rough: spots(stay.at), exact: spots(stay.at), flags: changed(b, stay.at), option: o });
     }
     const value = new Map(grid.map((i) => [i, valueOf(i)]));
     const order = [...grid].sort((x, y) => value.get(y)! - value.get(x)!);
@@ -158,25 +177,22 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
         while (ends.length < turns) ends.push(winning(end.state as Dict));
         v.push(ends.map((x) => Math.round(x * 1e4) / 1e4));
       }
-      return { from: c.from, kind: c.kind, first: Math.round(c.first * 1e5) / 1e5, now: Math.round((c.from === 'stay' ? look.judge.winChance(look.world, seat) : chance(c.option)) * 1e5) / 1e5, v };
+      return { from: c.from, kind: c.kind, flying: c.flying, can: c.can, rough: c.rough, exact: c.exact, flags: c.flags, first: Math.round(c.first * 1e5) / 1e5, now: Math.round((c.from === 'stay' ? look.judge.winChance(look.world, seat) : chance(c.option)) * 1e5) / 1e5, v };
     });
-    rows.push(features(look.world)!);
-    decisions.push({ round: look.world.round, custodes: army === 'custodes', unit: b.id, type, position: rows.length - 1, moves: rows.length, listed: grid.length, tried });
-    rows.push(...chosen.map((c) => c.rough), ...chosen.map((c) => c.exact));
+    decisions.push({ step: actions.length, seat, round: look.world.round, unit: b.id, type, listed: grid.length, tried });
   };
 
   const seats = ([1, 2] as const).map((seat: Seat) => {
     const plain = movementExpert;
+    const h = roomHost(room, seat);
     const teacher: ExpertTeam['movement'] = { ...plain, suggest: (look) => { if (random() < share) consider(look, seat); return plain.suggest(look); } };
-    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement: teacher } })), host: roomHost(room, seat) };
+    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
   });
   try { for (let n = 0; !room.state.meta.game_ended && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
   if (decisions.length === 0) continue;
-  const head = Buffer.from(JSON.stringify({ seed, position: featureNames(), move: moveNames(), lengths: rows.map((x) => x.length === featureNames().length ? 0 : 1).join(''), decisions }));
-  const size = Buffer.alloc(4);
-  size.writeUInt32LE(head.length);
-  const numbers = rows.map((x) => Buffer.from(Int16Array.from(x, (v) => Math.round(Math.max(-32, Math.min(32, v)) * 1000)).buffer));
-  writeFileSync(`${file}.part`, gzipSync(Buffer.concat([size, head, ...numbers]), { level: 9 }));
+  const vp = Object.values(room.state.players as Dict).map((q) => Number((q as Dict).vp));
+  const game: MoveGame = { seed, commit, exam, standard, lists: print(setup), judge: opt('judge', 'hand').replace(/[^:]*\//g, ''), factions, vp, actions, decisions };
+  writeFileSync(`${file}.part`, gzipSync(JSON.stringify(game), { level: 9 }));
   renameSync(`${file}.part`, file);
   console.log(`${seed} ${decisions.length} decisions, ${decisions.reduce((a, d) => a + d.tried.length, 0)} moves, ${((performance.now() - t0) / 1000).toFixed(0)}s, vp ${Object.values(room.state.players as Dict).map((p) => p.vp).join('-')}`);
 }
