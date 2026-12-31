@@ -19,7 +19,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('files', nargs='+'); ap.add_argument('--out'); ap.add_argument('--epochs', type=int, default=12); ap.add_argument('--members', type=int, default=1)
 ap.add_argument('--without', nargs='*', default=[]); ap.add_argument('--minutes', type=float, default=1e9); ap.add_argument('--threads', type=int, default=4); ap.add_argument('--limit', type=int, default=0)
 ap.add_argument('--lr', type=float, default=2e-3); ap.add_argument('--decay', type=float, default=0.02); ap.add_argument('--drop', type=float, default=0.15); ap.add_argument('--batch', type=int, default=256); ap.add_argument('--seed', type=int, default=1)
-ap.add_argument('--margin', type=float, default=0.5, help='how much learning the final lead counts beside who won'); ap.add_argument('--wide', type=float, default=1.0); ap.add_argument('--all', action='store_true', help='also learn from the exam games (for the weights that are used)')
+ap.add_argument('--margin', type=float, default=0.5, help='how much learning the final lead counts beside who won'); ap.add_argument('--wide', type=float, default=1.0); ap.add_argument('--answers', help='write what the nets say of the first 300 moments, to compare with src/cards/net.ts'); ap.add_argument('--all', action='store_true', help='also learn from the exam games (for the weights that are used)')
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 KINDS = ['weapon', 'unit', 'friend', 'foe', 'claim', 'goal', 'area', 'battle']
@@ -134,6 +134,7 @@ exam = (seeds * 2654435761 % 2 ** 32) % 7 == 0
 if a.limit: exam_ok = exam; use = np.flatnonzero(~exam)[:a.limit]; train_g = np.zeros(len(seeds), bool); train_g[use] = True
 else: train_g = ~exam
 if a.all: train_g = np.ones(len(seeds), bool)
+if not exam.any(): exam[-1] = True; train_g &= ~exam
 tr, ex = np.flatnonzero(train_g[gameOf]), np.flatnonzero(exam[gameOf])
 sd = max(1., deck.lead.std()); print(f'{train_g.sum()} games to learn from, {exam.sum()} for the exam; seat 1 wins {deck.win.mean():.3f}, spread of the lead {sd:.1f}', flush=True)
 
@@ -191,6 +192,7 @@ if a.out:
     pack = lambda x: base64.b64encode(np.asarray(x.detach().numpy() if torch.is_tensor(x) else x, '<f4').tobytes()).decode()
     lay = lambda seq: [dict(n=m.out_features, w=pack(m.weight), b=pack(m.bias)) for m in seq if isinstance(m, nn.Linear)]
     json.dump(dict(kind='general judge', games=int(train_g.sum()), names=names, left={k: [n for n, q in zip(names[k], keep[k]) if q == 0] for k in KINDS},
-        scale={k: [pack(scale[k][0]), pack(scale[k][1] / np.where(keep[k] == 0, np.inf, 1) if False else scale[k][1]), pack(keep[k])] for k in KINDS},
+        scale={k: [pack(scale[k][0]), pack(scale[k][1]), pack(keep[k])] for k in KINDS},
         members=[{**{k: lay(getattr(n, k)) for k in ['weapon', 'friend', 'foe', 'claim', 'goal', 'area', 'unit', 'head']}} for n, _ in nets]), open(a.out, 'w'))
     print('written', a.out, os.path.getsize(a.out) // 1024, 'KB')
+if a.answers: json.dump([round(float(x), 5) for x in np.mean([ask(n, np.arange(min(300, len(gameOf)))) for n, _ in nets], 0)], open(a.answers, 'w'))

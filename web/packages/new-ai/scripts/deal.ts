@@ -1,18 +1,20 @@
 // Plays practice games again and writes down the cards (src/cards) of some moments of each, for training/general.py.
-//   node scripts/deal.ts <out file> <moments per game> [--part=i/n] <games.jsonl.xz or p*.json.gz ...>
+//   node scripts/deal.ts <out file> <moments per game> [--part=i/n] [--check=<weights>:<answers of general.py>] <games.jsonl.xz or p*.json.gz ...>
 // The games only fit the engine they were played with; see scripts/practice.ts. Layout: length of the header (uint32), the header
 // (JSON: names of the numbers, the games, and name, type and shape of every array), then the arrays one after the other.
 import { execFileSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { cardsOf, NAMES } from '../src/cards/build.ts';
-import type { Kind } from '../src/cards/build.ts';
+import type { Cards, Kind } from '../src/cards/build.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { readWorld } from '../src/facts/world.ts';
 import type { World } from '../src/facts/world.ts';
 import { redact } from '../src/position.ts';
 import type { Dict } from '../src/position.ts';
 import { dice } from '../test/support/roster.ts';
+import { readCards } from '../src/cards/net.ts';
+import type { CardWeights } from '../src/cards/net.ts';
 import { fromLine } from './practice.ts';
 import { replay } from './selfplay.ts';
 
@@ -50,6 +52,7 @@ const momentOf = i32();
 const games: Dict[] = [];
 const known = new Map<object, number>();
 let moment = 0;
+const checked: Cards[] = [];
 
 function* lines(): Generator<string> {
   let i = 0;
@@ -72,6 +75,7 @@ for (const line of lines()) {
       const seen = redact(room.state, 1);
       world = readWorld(room.ctx, seen, tableOf(seen.board as Dict), world, true);
       const cards = cardsOf(world);
+      if (moment < 300) checked.push(cards);
       for (const s of [1, 2] as const) {
         for (const u of cards[s].units) {
           let l = known.get(u.body.core);
@@ -108,3 +112,11 @@ writeSync(file, size); writeSync(file, head);
 for (const a of arrays) { const b = a.pile.bytes(); for (let i = 0; i < b.length; i += 1 << 28) writeSync(file, b, i, Math.min(1 << 28, b.length - i)); const over = b.length % 4; if (over) writeSync(file, Buffer.alloc(4 - over)); }
 closeSync(file);
 console.log(`${games.length} games, ${moment} moments`);
+const check = process.argv.find((a) => a.startsWith('--check='))?.slice(8).split(':');
+if (check) {
+  const nets = readCards(JSON.parse(readFileSync(check[0], 'utf8')) as CardWeights);
+  const said = JSON.parse(readFileSync(check[1], 'utf8')) as number[];
+  const mine = checked.map((c) => nets.reduce((a, n) => a + n.side(c[1], c[2]) - n.side(c[2], c[1]), 0) / nets.length);
+  // the files hold the pair cards in fiftieths, so the last digits differ
+  console.log(`the network here and in training: at most ${Math.max(...mine.map((x, i) => Math.abs(x - said[i]))).toFixed(4)} apart over ${mine.length} moments; answers from ${Math.min(...said)} to ${Math.max(...said)}`);
+}

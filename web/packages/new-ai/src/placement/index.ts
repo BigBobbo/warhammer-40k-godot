@@ -58,6 +58,8 @@ export interface MoveOptions {
   readonly flying?: boolean;
   /** Models may move through these enemy units (falling back in desperate escape). */
   readonly through?: ReadonlySet<string>;
+  /** Bases keep the way they are turned: a scout move cannot tell the game about a turn. */
+  readonly still?: boolean;
 }
 
 export type PlacementMaker = (rules: Rules, world: World) => PlacementTool;
@@ -99,7 +101,7 @@ class Placement implements PlacementTool {
 
   moveSpots(body: Body, inches: number, opts: MoveOptions = {}): MoveSpot[] {
     const g = this.ground(body);
-    if (body.models.length === 1 && !opts.flying) return this.routesOf(body, inches).map((route) => ({ at: route.spot, route }));
+    if (body.models.length === 1 && !opts.flying) return this.routesOf(body, inches).filter((x) => !opts.still || x.spot.rot === body.models[0].base.rot).map((route) => ({ at: route.spot, route }));
     const c = centre(body);
     const step = Math.max(1, inches / 6) * PX;
     const n = Math.ceil((inches * PX) / step);
@@ -125,7 +127,7 @@ class Placement implements PlacementTool {
     const reach = inches - 0.02;
     const goes = (m: Model, at: Spot): boolean => {
       const from = { x: m.base.x, y: m.base.y, rot: m.base.rot };
-      if (dist(from, at) / PX > reach || !g.clear(m, at) || (to.only && !to.only(at))) return false;
+      if (dist(from, at) / PX > reach || (opts.still && at.rot !== from.rot) || !g.clear(m, at) || (to.only && !to.only(at))) return false;
       if (opts.flying) return true;
       return g.cost(from, at) <= reach && g.leg(m, from, at, opts.through);
     };

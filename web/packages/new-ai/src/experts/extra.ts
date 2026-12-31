@@ -35,7 +35,10 @@ export function extraMove(look: Look, by: string): Option[] | null {
   for (const s of best(spots, (x) => look.judge.winChance(withBodies(look.world, [[b.id, shifted(b, x.at)]]), look.seat), TRY)) {
     const translation = { x: Math.round((s.at.x - c.x) * 100) / 100, y: Math.round((s.at.y - c.y) * 100) / 100 };
     if (Math.hypot(translation.x, translation.y) < 0.25 * PX) continue;
-    out.push(step(look, by, `extra move: ${b.name}`, [act('STAGE', { payload: { translation } }), act('CONFIRM')], withBodies(look.world, [[b.id, shifted(b, s.at)]])));
+    const go = [act('STAGE', { payload: { translation } }), act('CONFIRM')];
+    // the unit moves as one: a model of it may end in a wall or on somebody
+    if (!look.rules.rehearse(go).ok) continue;
+    out.push(step(look, by, `extra move: ${b.name}`, go, withBodies(look.world, [[b.id, shifted(b, s.at)]])));
   }
   return out;
 }

@@ -1870,6 +1870,18 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-TURN')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
+#### REVIVE-SPOT — models that heal back stand on top of others
+- **Rule**: 11e 02.02.04 (heal), 01.02.03 (a model that comes back is set up in coherency, unengaged unless its unit is already engaged with that enemy, clear of other models).
+- **Class**: `rules bug`. Helix Gauntlet, Narthecium, Healing Balms, Crude Surgery and the like wake the model where it fell, whoever stands there now; the Orks' stratagem already did it right.
+- **Fix (web)**: `engine/codex/heal.ts`, used by the healing of every army, behind `!godotDefect(ctx,'REVIVE-SPOT')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: M.
+
+#### RULE-MOVE-END — moves a rule makes end in walls or on other models
+- **Rule**: 11e 13.06.01: no model may end a move in an enclosed part of a terrain feature; 03.01: nor on another model.
+- **Class**: `rules bug`. `ReactiveMove.validate` asks about walls with the unit's keywords, which lets INFANTRY through; the fall-back of Tactical Fluidity asks whether a distance is below zero, which it never is.
+- **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
 #### EMERGENCY-IN-WALL — passengers of a destroyed transport are set up inside walls
 - **Rule**: 11e 18.05 sets each model up as close as possible to the transport; 13.06.01: a model cannot end with any part through an enclosed part of a terrain feature that is 3" or less from the ground.
 - **Class**: `rules bug`. `RulesEngine.resolve_transport_destruction` asks whether the unit may move through the terrain; INFANTRY may, so they were set up standing in walls.
