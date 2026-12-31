@@ -529,7 +529,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **ATTACHED-RIDE** (switch: `godotDefect(ctx,'ATTACHED-RIDE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   When a move or charge names no place for an attached leader, Godot takes the leader along by the same step and only nudges it
   off other models, so it can end in a wall, off the table, too far away or next to an enemy it did not charge. Faithful
-  profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays.
+  profile = Godot's; fixed profile (new games) takes the nearest legal spot, else the leader stays. The same the other way
+  round: when only the leader is given a place, its unit goes along by the same step.
 - **MISSION-CARDS** (switch: `godotDefectOn(state,'MISSION-CARDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Sixteen primary missions and Forward Position score differently from the published cards: ten pay without the card's action
   or ask at the end of the turn, one has no action at all, the others misread a scoring line; "destroyed this turn" is the round. Faithful profile = Godot's; fixed profile (new games) plays the cards.
@@ -549,6 +550,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot offers no other Warlord when just one CHARACTER may be it and the list names a forbidden one. Faithful profile = Godot's; fixed profile (new games) offers that one.
 - **REDEPLOY-RESERVES** (switch: `godotDefect(ctx,'REDEPLOY-RESERVES')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot takes a unit sent to strategic reserves by an enhancement off the table for good, and stops after the third. Faithful profile = Godot's; fixed profile (new games) puts the whole unit in strategic reserves and goes on.
+- **REDEPLOY-TURN** (switch: `godotDefect(ctx,'REDEPLOY-TURN')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot leaves the turn with player 2 when only player 1 may redeploy, and the game stops. Faithful profile = Godot's; fixed profile (new games) gives player 1 the turn.
+- **REVIVE-SPOT** (switch: `godotDefect(ctx,'REVIVE-SPOT')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot wakes a healed-back model where it fell, on top of whoever stands there. Faithful profile = Godot's; fixed profile (new games) sets it up as 01.02.03 says.
+- **RULE-MOVE-END** (switch: `godotDefect(ctx,'RULE-MOVE-END')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot lets moves made by a rule end in a wall (INFANTRY) or, for Tactical Fluidity, on another model. Faithful profile = Godot's; fixed profile (new games) refuses both.
 - **EMERGENCY-IN-WALL** (switch: `godotDefect(ctx,'EMERGENCY-IN-WALL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot sets INFANTRY from a destroyed transport up inside walls. Faithful profile = Godot's; fixed profile (new games) keeps them out (13.06.01).
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -672,6 +679,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | MIXED-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movement.ts`; `engine/phases/movement/moves.ts`; `engine/preview/movement.ts`; `engine/codex/space_wolves/detachments.ts` | `engine/test/mixed-move.test.ts` |
 | EMERGENCY-IN-WALL | fixed (FIXED_DEFECT_IDS) | `engine/damage/transport-destruction.ts` | `engine/test/emergency-in-wall.test.ts` |
 | REDEPLOY-RESERVES | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
+| REDEPLOY-TURN | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
+| REVIVE-SPOT | fixed (FIXED_DEFECT_IDS) | `engine/codex/heal.ts` | `engine/test/revive-spot.test.ts` |
+| RULE-MOVE-END | fixed (FIXED_DEFECT_IDS) | `engine/rules/reactive-move.ts`; `engine/codex/space_marines/abilities-b-effects.ts` | `engine/test/revive-spot.test.ts` |
 | WARLORD-BLOCKED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/warlord-blocked.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |

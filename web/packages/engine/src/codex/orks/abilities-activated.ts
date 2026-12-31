@@ -16,6 +16,7 @@
 // on_movement_phase_end between objectives), the read is made on a copy with
 // those diffs applied, so the result is the same.
 
+import { heal } from '../heal.ts';
 import { appliedView, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { DiceRng } from '../../rules/dice.ts';
@@ -667,11 +668,11 @@ export function apply(env: HookEnv, slug: string, player: number, uid: string, s
       return { diffs: d, log: `${name} uses ${display(slug)}: ${unitName(state, secondary)} is no longer battle-shocked and is riled up until the start of your next turn` };
     }
     case 'clever_know_wotz': {
-      const heal = orkD3(rng);
-      const hd = healDiffs(state, secondary, heal);
+      const amount = orkD3(rng);
+      const hd = heal(env, state, secondary, amount, () => healDiffs(state, secondary, amount));
       const d: Change[] = [useDiff(state, uid, slug), ...hd.diffs];
       for (const gid of group(state, secondary)) d.push({ op: 'set', path: `units.${gid}.flags.${F_KNOW_WOTZ}`, value: { player, set_turn_key: turnKey(state) } } as Change);
-      return { diffs: d, log: `${name} uses Clever Know-wotz on ${unitName(state, secondary)}: heals ${hd.healed + hd.revived} (D3 = ${heal}) and its attacks have +1 to hit until the start of your next Movement phase` };
+      return { diffs: d, log: `${name} uses Clever Know-wotz on ${unitName(state, secondary)}: heals ${hd.healed + hd.revived} (D3 = ${amount}) and its attacks have +1 to hit until the start of your next Movement phase` };
     }
     case 'shokk_boosta':
       return { diffs: [{ op: 'set', path: `units.${uid}.flags.${F_SHOKK_BOOSTA}`, value: true } as Change], log: `${name} uses its Shokk-boosta: the advance roll is a 6 and it can move through models (hazard rolls when the move ends)` };
@@ -774,17 +775,17 @@ export function apply(env: HookEnv, slug: string, player: number, uid: string, s
         d.push(useDiff(state, uid, 'catch_dat_red_bit'));
         text += ` + Catch Dat Red Bit (D3 = ${extra})`;
       }
-      const hd = healDiffs(state, uid, amount);
+      const hd = heal(env, state, uid, amount, () => healDiffs(state, uid, amount));
       d.push(...hd.diffs);
       text += `: heals ${hd.healed + hd.revived} of ${amount}`;
       return { diffs: d, log: text };
     }
     case 'fix_dat_armour_up': {
-      const hd = healDiffs(state, uid, 3);
+      const hd = heal(env, state, uid, 3, () => healDiffs(state, uid, 3));
       return { diffs: [useDiff(state, uid, slug), ...hd.diffs], log: `${name} uses Fix Dat Armour Up: heals ${hd.healed + hd.revived} of 3` };
     }
     case 'push_dat_bit_back_in': {
-      const hd = healDiffs(state, secondary, 3);
+      const hd = heal(env, state, secondary, 3, () => healDiffs(state, secondary, 3));
       return { diffs: [useDiff(state, uid, slug), ...hd.diffs], log: `${name} uses Push Dat Bit Back In on ${unitName(state, secondary)}: heals ${hd.healed + hd.revived} of 3` };
     }
     case 'full_throttle': {
