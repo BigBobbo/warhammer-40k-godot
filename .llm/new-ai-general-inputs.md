@@ -183,8 +183,8 @@ Check 3, matches where the movement expert is the only difference, both seats of
 
 | Lists | Judge on both sides | Against | Games | Wins (95% range) | Points per game | |
 |---|---|---|---|---|---|---|
-| Mixed | the player version's | the version players have now | 242 | **56.8%** (52.5 to 61.2) | +4.2 (+2.3 to +6.1) | Better |
-| Mixed | half general, half hand-written | the same without the model | 174 | **56.9%** (51.4 to 62.6) | +2.5 (+0.4 to +4.6) | Better |
+| Mixed | the player version's | the version players have now | 254 | **56.5%** (52.4 to 60.6) | +3.9 (+2.0 to +5.7) | Better |
+| Mixed | half general, half hand-written | the same without the model | 180 | **56.1%** (50.6 to 61.7) | +2.3 (+0.1 to +4.4) | Better |
 | The two default lists | the player version's | the version players have now, with all its nudges | 284 | 48.8% (45.1 to 52.3) | +3.0 (+1.2 to +4.8) | Not clearly worse |
 | Unseen units and Space Wolves | half general, half hand-written | the same without the model | 84 | 50.6% (41.7 to 59.5) | +2.8 (−0.4 to +6.0) | Can't tell |
 
