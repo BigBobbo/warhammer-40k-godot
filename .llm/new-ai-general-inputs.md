@@ -218,14 +218,14 @@ Check 3, matches where the movement expert is the only difference, both seats of
 - Tried and dropped, both worse on the same games: every decision counting equally, and learning the pick itself as well as how much better each move was.
 - Dice noise is not the limit: even with one play-out a move, a perfect chooser would match the harder thinking far more often than either does. Neither the network nor today's expert comes close.
 
-##### Result (2026-12-31): failed, on check 2. The estimate did not help
+##### Result (2026-12-31): failed, on check 2. Check 3 passed on both groups
 
 | Check | Result | |
 |---|---|---|
 | 1. Real model | Same move, other position: other score (`test/general-movement.test.ts`, both versions) | Passed |
 | 2. Has learned | See below | **Not passed** |
-| 3. Plays better | See below | (matches still running) |
-| 4. Legal | (still running) full games between random lists, all clean under the referee; new-AI tests 131, web unit tests 756, types, lint and build pass. The browser tests were not run again: the player's AI does not use the model | Passed |
+| 3. Plays better | See below | Passed |
+| 4. Legal | 42 full games between random lists, all clean under the referee; new-AI tests 131, web unit tests 756, types, lint and build pass. The browser tests were not run again: the player's AI does not use the model | Passed |
 
 Check 2, on games made after the model was fixed or never used for training. "First" is `general-movement-1.json`, without the estimate:
 
@@ -241,7 +241,15 @@ Check 2, on games made after the model was fixed or never used for training. "Fi
 
 Check 3, movement expert the only difference, movement nudges off in the new version:
 
-(matches still running)
+| Lists | Judge on both sides | Against | Games | Wins (95% range) | Points per game | |
+|---|---|---|---|---|---|---|
+| Mixed | the player version's | the version players have now | 366 | **56.8%** (53.6 to 60.2) | +5.9 (+4.2 to +7.7) | Better |
+| The two default lists | the player version's | the version players have now, with all its nudges | 408 | **54.5%** (51.6 to 57.5) | +4.0 (+2.6 to +5.4) | Better |
+| Unseen units and Space Wolves | half general, half hand-written | the same without the model | 116 | 50.4% (45.3 to 56.0) | +1.6 (−1.1 to +4.3) | Can't tell |
+
+- The first version, without the estimate: mixed lists 56.5% (254 games), default lists 48.8% (45.1 to 52.3, 284 games). So on the default lists the new version did
+  better, by 5.7 points (about +1 to +10); on mixed lists the two are the same. Other games, not played against each other.
+- A few games per helper were still running when its time was up and are not counted.
 
 - The harder thinking ends each play-out with a judge that is half hand-written, and so is the judge of today's expert. That probably favours today's expert in check 2; not measured.
 
