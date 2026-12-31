@@ -4,9 +4,10 @@
     {
       "version": "1.247.3",
       "date": "2026-12-31",
-      "summary": "Web game: healed models no longer come back inside a wall",
+      "summary": "Web game: two rule fixes: healed models and Wind-Swift Evasion",
       "changes": [
-        "An infantry model brought back by healing (Healing Balms, Narthecium and the like) is now set up beside a wall, never inside it. This applies to games you start from now on."
+        "An infantry model brought back by healing (Healing Balms, Narthecium and the like) is now set up beside a wall, never inside it. This applies to games you start from now on.",
+        "Wind-Swift Evasion (Stormlance Task Force) used in the other player's turn no longer stops the game: it now waits for the player who makes the move."
       ]
     },
     {
