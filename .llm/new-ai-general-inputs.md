@@ -218,3 +218,30 @@ Check 3, matches where the movement expert is the only difference, both seats of
 - Tried and dropped, both worse on the same games: every decision counting equally, and learning the pick itself as well as how much better each move was.
 - Dice noise is not the limit: even with one play-out a move, a perfect chooser would match the harder thinking far more often than either does. Neither the network nor today's expert comes close.
 
+##### Result (2026-12-31): failed, on check 2. The estimate did not help
+
+| Check | Result | |
+|---|---|---|
+| 1. Real model | Same move, other position: other score (`test/general-movement.test.ts`, both versions) | Passed |
+| 2. Has learned | See below | **Not passed** |
+| 3. Plays better | See below | (matches still running) |
+| 4. Legal | (still running) full games between random lists, all clean under the referee; new-AI tests 131, web unit tests 756, types, lint and build pass. The browser tests were not run again: the player's AI does not use the model | Passed |
+
+Check 2, on games made after the model was fixed or never used for training. "First" is `general-movement-1.json`, without the estimate:
+
+| Lists | Decisions | With the estimate | Today's expert | Difference (95% range) | First |
+|---|---|---|---|---|---|
+| Mixed, one play-out a move | 6,705 | 32.4% | 32.7% | −0.3 (−1.4 to +0.8) | 33.3% |
+| Mixed, four play-outs | 744 | 29.8% | 28.5% | +1.3 (−1.0 to +3.7) | 30.2% |
+| The two default lists, four | 739 | 30.0% | 31.4% | −1.4 (−3.9 to +1.2) | 33.4% |
+| Unseen units and Space Wolves, four | 219 | 29.2% | 28.3% | +0.9 (−3.6 to +5.5) | 32.0% |
+
+- On the 6,705 decisions the version with the estimate is 0.9 behind the first (−1.7 to −0.1), although it had twice the lessons. In the trials with ten trainings it was 0.6 ahead (−0.3 to +1.4). Together: no gain to speak of.
+- The first version is not clearly ahead of today's expert on them either: +0.6 (−0.5 to +1.7).
+
+Check 3, movement expert the only difference, movement nudges off in the new version:
+
+(matches still running)
+
+- The harder thinking ends each play-out with a judge that is half hand-written, and so is the judge of today's expert. That probably favours today's expert in check 2; not measured.
+
