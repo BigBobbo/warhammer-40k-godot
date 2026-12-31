@@ -316,7 +316,9 @@ class Placement implements PlacementTool {
       if (d <= 0.05 * PX + blur) continue; // 12.03: a model in base contact stays
       const rest = now.filter((_, k) => k !== i);
       // 12.03: closer to the closest target, and still engaged with every enemy this model was engaged with
-      const first = targets.reduce((x, t) => (to(m.base, t) < to(m.base, x) ? t : x));
+      // (all of them that may be the closest one: an oval's distance is not exact)
+      const least = Math.min(...targets.map((t) => to(m.base, t)));
+      const first = targets.filter((t) => to(m.base, t) <= least + blur);
       const held = targets.filter((t) => to(m.base, t) <= ENGAGED);
       let best: { s: Spot; p: Spot[]; c: number } | null = null;
       for (const off of [HAIR + 0.2, PX * 0.6, PX * 1.6]) {
@@ -326,7 +328,7 @@ class Placement implements PlacementTool {
             const b = moveBase(m.base, s, s.rot);
             const far = dist(m.base, s);
             const c = far - (lean ? 3 * ((s.x - f.x) * lean.x + (s.y - f.y) * lean.y) : 0);
-            if (far / PX > inches - 0.02 || (best && c >= best.c) || to(b, first) >= d - 1 - blur || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
+            if (far / PX > inches - 0.02 || (best && c >= best.c) || (blur > 0 ? first.some((t) => to(b, t) >= to(m.base, t) - 1 - blur) : first.every((t) => to(b, t) >= to(m.base, t) - 1)) || held.some((t) => to(b, t) > ENGAGED - HAIR)) continue;
             if (!g.free(m, s, rest) || !g.clear(m, s, allow)) continue;
             if (body.models.length > 1 && !coherent([...rest, b])) continue;
             const p = this.path(g, m, s, inches - 0.02, false);
