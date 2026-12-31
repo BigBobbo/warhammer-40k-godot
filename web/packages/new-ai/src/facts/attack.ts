@@ -36,6 +36,7 @@ export interface Weapon {
   readonly lance: boolean;
   readonly precision: boolean;
   readonly oneShot: boolean;
+  readonly hazardous: boolean;
   /** keyword → critical wound on this or more */
   readonly anti: readonly (readonly [string, number])[];
 }
@@ -79,6 +80,7 @@ export function weaponFrom(id: string, p: Dict): Weapon {
     lance: rules.includes('lance'),
     precision: rules.includes('precision'),
     oneShot: rules.includes('one shot'),
+    hazardous: rules.includes('hazardous'),
     anti,
   };
 }

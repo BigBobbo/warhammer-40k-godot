@@ -1864,6 +1864,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
+#### REDEPLOY-TURN — the game stops before round 1 when only player 1 may redeploy
+- **Rule**: 11e: a redeployment rule is its owner's to use, whoever deployed last.
+- **Class**: `rules bug`. `RedeploymentPhase._on_phase_enter` hands the turn to player 2 when only that player has units to redeploy, but leaves it with player 2 when only player 1 has; nothing is offered to player 2 and the phase never ends.
+- **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-TURN')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
 #### EMERGENCY-IN-WALL — passengers of a destroyed transport are set up inside walls
 - **Rule**: 11e 18.05 sets each model up as close as possible to the transport; 13.06.01: a model cannot end with any part through an enclosed part of a terrain feature that is 3" or less from the ground.
 - **Class**: `rules bug`. `RulesEngine.resolve_transport_destruction` asks whether the unit may move through the terrain; INFANTRY may, so they were set up standing in walls.
