@@ -3,6 +3,7 @@
 {"seed":8580002,"board":"C","first":"custodes","factions":["orks","marines"],"asCustodes":[57,54],"asOrks":[62,57],"ended":true,"seconds":[192,282]}
 {"seed":8580003,"board":"purge_the_foe_vs_reconnaissance_a","first":"custodes","factions":["custodes","wolves"],"asCustodes":[53,57],"asOrks":[55,52],"ended":true,"seconds":[267,302]}
 {"seed":8580004,"board":"B","first":"custodes","factions":["wolves","marines"],"asCustodes":[55,66],"asOrks":[82,42],"ended":true,"seconds":[588,650]}
+{"seed":8580005,"board":"C","first":"custodes","factions":["wolves","custodes"],"asCustodes":[73,40],"asOrks":[54,75],"ended":true,"seconds":[152,191]}
 {"seed":8582000,"board":"C","first":"custodes","factions":["orks","wolves"],"asCustodes":[67,57],"asOrks":[44,78],"ended":true,"seconds":[343,386]}
 {"seed":8582001,"board":"A","first":"custodes","factions":["wolves","wolves"],"asCustodes":[82,32],"asOrks":[25,82],"ended":true,"seconds":[613,589]}
 {"seed":8582002,"board":"B","first":"custodes","factions":["wolves","wolves"],"asCustodes":[69,29],"asOrks":[53,55],"ended":true,"seconds":[411,346]}
@@ -10,6 +11,7 @@
 {"seed":8582004,"board":"A","first":"orks","factions":["wolves","wolves"],"asCustodes":[68,52],"asOrks":[44,73],"ended":true,"seconds":[280,290]}
 {"seed":8582005,"board":"B","first":"custodes","factions":["wolves","wolves"],"asCustodes":[17,66],"asOrks":[74,21],"ended":true,"seconds":[104,134]}
 {"seed":8582006,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[72,58],"asOrks":[61,76],"ended":true,"seconds":[653,516]}
+{"seed":8582007,"board":"A","first":"orks","factions":["wolves","wolves"],"asCustodes":[52,88],"asOrks":[51,53],"ended":true,"seconds":[531,532]}
 {"seed":8584000,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[74,61],"asOrks":[49,75],"ended":true,"seconds":[749,871]}
 {"seed":8584001,"board":"C","first":"orks","factions":["wolves","marines"],"asCustodes":[56,71],"asOrks":[55,47],"ended":true,"seconds":[541,645]}
 {"seed":8584002,"board":"reconnaissance_vs_reconnaissance_a","first":"orks","factions":["marines","marines"],"asCustodes":[47,50],"asOrks":[38,53],"ended":true,"seconds":[614,370]}
