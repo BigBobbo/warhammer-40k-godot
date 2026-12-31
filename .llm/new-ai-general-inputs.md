@@ -325,3 +325,26 @@ of new seeds were clean.
 - **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
 - **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
   (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
+
+## The setup model (deployment) (started 2026-12-31, approved by the user the same day)
+
+Written down before any result.
+
+| | |
+|---|---|
+| What it scores | One unit at one place in the deployment zone, for every unit still to go down |
+| Input | The same cards as the movement model: the position, the unit before and after, the card of the move (kind: "arrive"). **No new inputs.** |
+| Output | One score |
+| Use | Code lists every unit at every place of a 2" grid, plus guides. The model scores all of them. For the best few, the rest of the army is filled in by the hand-written layouts, and the judge picks |
+| Learns from | Deployments played out to the end of both players' first turns, so an enemy that moves and then shoots is part of the lesson |
+| Weights | Its own file, `general-setup-1.json` |
+
+- **Not covered:** the secret choices before deployment (reserves, transports, who leads what, the Warlord), choosing who deploys first, and Scout moves stay with the hand-written expert.
+  The agreement names "deployment"; the report must say this.
+- **Left out on purpose:** the cards show the danger from enemy units that are already on the table. Where a unit that is still to be deployed could go is not on them. That would be a new
+  input, so it needs the user's approval first. Only a guide looks at it (guides may only suggest).
+- **"Today's expert"** in check 2 is the deployment it really picks, with its nudges, out of its own list.
+- **Teacher:** `scripts/moves.ts --setup`. The practice game stops when the battle begins. Judge at the end of a play-out: the same as for movement (`mix:0.5:weights/general-judge-2.json`).
+- **"What's missing" check first:** 4 of today's best, 4 guides, 8 random legal places, 4 throws each; compared as for movement (chosen on half of the throws, measured on the other half).
+  The list is fixed first if the best random place beats the best listed one (95% range above 0).
+
