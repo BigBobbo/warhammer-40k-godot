@@ -1,7 +1,10 @@
 // One version of the new AI against another. Every pairing is played twice on the same board with the same dice seed,
 // each version once with each army, so that neither the board nor the stronger army decides it.
-//   node scripts/match.ts <version> <version> <first seed> <pairs>
-// A version: hand | learned:<weights.json> | blend:<share of the learned one>:<weights.json>, then optional settings:
+//   node scripts/match.ts <version> <version> <first seed> <pairs> [--lists=mixed|exam]
+// --lists: random lists of the armies the general nets practise with (mixed), or Space Wolves and units they never saw (exam);
+// "as Custodes" then means with the first list. Without it: the two default lists.
+// A version: hand | learned:<weights.json> | blend:<share of the learned one>:<weights.json>, or the general judge:
+// general:<weights.json> | mix:<share of the general one>:<weights.json>, then optional settings:
 //   +think:<steps>x<dice>   takes a longer look at its best few steps (src/think.ts)
 //   +within:<win chance>    only at steps this close to the best (default 0.05)
 //   +quick:1                moves in a hurry (quickMovement)
@@ -17,22 +20,35 @@
 //   +code:<folder>          as another checkout of web/packages/new-ai plays it (its engine must be this one: link its node_modules here)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
-import { createJudge, createLeaning, createMovementExpert, createMoveModel, createThinker, withoutNudges, worthALook } from '../src/index.ts';
-import type { BrainOptions, Judge, Leanings, Seat } from '../src/index.ts';
+import { createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createThinker, withoutNudges, worthALook } from '../src/index.ts';
+import type { BrainOptions, Judge, Leanings, MoveModel, Seat } from '../src/index.ts';
 import { createBlend } from '../src/judge/blend.ts';
+import { createGeneralJudge } from '../src/judge/general.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
 import { quickMovement } from '../src/experts/movement.ts';
 import type { ArmyId } from '../test/support/game.ts';
+import type { GameSetup } from '../test/support/game.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
 import { createBrain, NewAiSeat } from '../src/index.ts';
+import { settingFor } from './practice.ts';
 
 const judges = new Map<string, Judge>();
 export function judgeOf(name: string): Judge {
   let j = judges.get(name);
   if (!j && name.startsWith('blend:')) { const [, share, ...file] = name.split(':'); judges.set(name, (j = createBlend([[judgeOf(`learned:${file.join(':')}`), Number(share)], [judgeOf('hand'), 1 - Number(share)]]))); }
+  if (!j && name.startsWith('mix:')) { const [, share, ...file] = name.split(':'); judges.set(name, (j = createBlend([[judgeOf(`general:${file.join(':')}`), Number(share)], [judgeOf('hand'), 1 - Number(share)]]))); }
+  if (!j && name.startsWith('general:')) judges.set(name, (j = createGeneralJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never)));
   if (!j) judges.set(name, (j = name.startsWith('learned:') ? createLearnedJudge(JSON.parse(readFileSync(name.slice(8), 'utf8')) as never) : createJudge()));
   return j;
+}
+
+const models = new Map<string, MoveModel>();
+/** The weights say which kind of model they belong to. */
+export function moveModel(file: string): MoveModel {
+  let m = models.get(file);
+  if (!m) { const k = JSON.parse(readFileSync(file, 'utf8')) as { kind: string }; models.set(file, (m = k.kind === 'general movement' ? createGeneralMoveModel(k as never) : createMoveModel(k as never))); }
+  return m;
 }
 
 /** The long looks of the game being played: how many, how many steps they compared, how often another step than the first impression won. */
@@ -54,7 +70,7 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
     return { judge, ...lean, wide: { expert: expert as 'movement', times: Number(times) }, think: { steps, within: Number(opt.get('within') ?? 0.15), // when moving, re-rolls and stratagem questions are many and come to the same (worthALook)
     choose: (c) => (c.steps[0]!.by !== expert || (expert === 'movement' && c.question !== null && c.question.kind !== 'rapid_ingress') ? 0 : look(c)) } };
   }
-  if (!think && moves) return { judge, ...lean, experts: { movement: createMovementExpert({ model: createMoveModel(JSON.parse(readFileSync(moves, 'utf8')) as never), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
+  if (!think && moves) return { judge, ...lean, experts: { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
   if (!think) return { judge, ...lean, ...(opt.has('quick') ? { experts: { movement: quickMovement() } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
   const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...lean } });
@@ -70,11 +86,12 @@ async function load(text: string): Promise<void> {
   if (!codes.has(dir)) codes.set(dir, { ...(await import(`${dir}/src/index.ts`)) as Code, version: ((await import(`${dir}/scripts/match.ts`)) as Code).version });
 }
 
-export function playMatch(custodes: string, orks: string, board: 'A' | 'B' | 'C', first: ArmyId, seed: number): { vp: [number, number]; ended: boolean; seconds: number } {
+export function playMatch(custodes: string, orks: string, setup: GameSetup): { vp: [number, number]; ended: boolean; seconds: number } {
   const t0 = performance.now();
-  const room = newRoom({ board, first, seed }, true);
+  const { seed } = setup;
+  const room = newRoom(setup, true);
   room.start();
-  const custodesSeat: Seat = first === 'custodes' ? 1 : 2;
+  const custodesSeat: Seat = setup.lists || setup.first === 'custodes' ? 1 : 2;
   const seats = ([1, 2] as const).map((seat: Seat) => {
     const text = seat === custodesSeat ? custodes : orks;
     const code = codes.get(codeOf(text))!;
@@ -87,17 +104,20 @@ export function playMatch(custodes: string, orks: string, board: 'A' | 'B' | 'C'
 }
 
 if (import.meta.main) {
-  const [a = 'hand', b = 'hand', from = '1', pairs = '1'] = process.argv.slice(2);
+  const [a = 'hand', b = 'hand', from = '1', pairs = '1'] = process.argv.slice(2).filter((x) => !x.startsWith('--'));
+  const lists = process.argv.find((x) => x.startsWith('--lists='))?.slice(8);
+  if (lists && lists !== 'mixed' && lists !== 'exam') throw new Error('--lists=mixed or --lists=exam');
   await load(a);
   await load(b);
   for (let seed = Number(from); seed < Number(from) + Number(pairs); seed++) {
     const board = (['A', 'B', 'C'] as const)[seed % 3]!;
     const first: ArmyId = Math.floor(seed / 3) % 2 === 0 ? 'custodes' : 'orks';
-    const one = playMatch(a, b, board, first, seed);
-    const two = playMatch(b, a, board, first, seed);
+    const { setup, factions } = lists ? settingFor(seed, lists === 'exam') : { setup: { board, first, seed } as GameSetup, factions: undefined };
+    const one = playMatch(a, b, setup);
+    const two = playMatch(b, a, setup);
     const long = looks.taken > 0 ? { looks: { ...looks } } : {};
     Object.assign(looks, { taken: 0, changed: 0, steps: 0 });
     // from the first version's side: its points and the other's, with each army
-    console.log(JSON.stringify({ seed, board, first, asCustodes: one.vp, asOrks: [two.vp[1], two.vp[0]], ended: one.ended && two.ended, seconds: [Math.round(one.seconds), Math.round(two.seconds)], ...long }));
+    console.log(JSON.stringify({ seed, board: setup.board, first: setup.first, ...(factions ? { factions } : {}), asCustodes: one.vp, asOrks: [two.vp[1], two.vp[0]], ended: one.ended && two.ended, seconds: [Math.round(one.seconds), Math.round(two.seconds)], ...long }));
   }
 }

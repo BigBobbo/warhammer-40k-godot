@@ -187,6 +187,10 @@ export class Referee {
     return ((u.meta.enhancements ?? []) as unknown[]).some((e) => name.test(typeof e === 'string' ? e : String((e as Dict)?.name)));
   }
 
+  private fervent(u: Dict): boolean {
+    return ((u.meta.abilities ?? []) as unknown[]).some((x) => /^fervour of the ancients$/i.test(typeof x === 'string' ? x : String((x as Dict)?.name)));
+  }
+
   /** What rules in force all game and the stratagems used on it this turn give the unit. */
   private gives(q: Squad): Required<Gives> {
     const out: Required<Gives> = { mobile: false, rush: false, assault: false, backShoot: false, backCharge: false, close: false, plus: 0, range: 0, advance: 0, charge: 0, six: false, pile: 3, consolidate: 3 };
@@ -202,6 +206,8 @@ export class Referee {
     for (const g of this.sheet(q)) add(g);
     // Blitz Brigade and Brute Bosses, Blitzboss: the TRANSPORT (not a WALKER) the WARBOSS is embarked in has "+2" M."
     if (!q.words.has('WALKER') && (Object.values(this.units) as Dict[]).some((u) => u.embarked_in === q.id && this.bears(u, /^blitzboss$/i))) add({ plus: 2 });
+    // Fervour of the Ancients (Venerable Dreadnought): "Friendly Space Wolves units within 6" of this unit: Have +1 to advance rolls. Have +1 to charge rolls."
+    if (q.words.has('SPACE WOLVES') && !q.parts.some((u) => this.fervent(u)) && (Object.values(this.units) as Dict[]).some((u) => u.owner === q.owner && DEPLOYED(u) && this.fervent(u))) add({ advance: 1, charge: 1 });
     // Encircling Jaws (Saga of the Great Wolf): with the assault doctrine, not MONSTER/VEHICLE: "+1 to advance rolls and charge rolls"
     if (this.detachments[q.owner].includes('Saga of the Great Wolf') && !this.big(q.words) && this.doctrine(q, 'assault')) add({ advance: 1, charge: 1 });
     // Dakka! Dakka! Dakka! (Shoota Boyz), ORKS INFANTRY: "While this unit is riled up, +3" R."
@@ -246,7 +252,11 @@ export class Referee {
       case 'CONFIRM_SCOUT_MOVE':
         if (!before || !after) break;
         for (const m of after.men) {
-          const x = Math.min(...after.parts.map((u) => Number(/Scouts (\d+)/.exec((u.meta.abilities ?? []).map((k: Dict) => k.name).join(';'))?.[1] ?? 0)));
+          // by its own name, by a line on the datasheet ("This unit has Scouts 6"."), or given to a unit by Caanok Var (Cerebrex Logic Engine)
+          const given = after.words.has('INFANTRY') && (Object.values(this.units) as Dict[]).some((u) => u.owner === after.owner && ((u.meta.abilities ?? []) as Dict[]).some((k) => /^cerebrex logic engine$/i.test(String(k?.name)))) ? 6 : 0;
+          // enhancements that say "This unit has Scouts X": for the whole unit
+          const gift = after.parts.some((u) => this.bears(u, /^(minefield detail|spearpoint war leader|zealous vanguard|prescient flash)$/i)) ? 6 : after.parts.some((u) => this.bears(u, /^relentless advance$/i)) ? 5 : 0;
+          const x = Math.max(given, gift, Math.min(...after.parts.map((u) => Math.max(0, ...((u.meta.abilities ?? []) as Dict[]).map((k) => Number(/Scouts (\d+)/.exec(String(k?.name))?.[1] ?? /has Scouts (\d+)/.exec(String(k?.description))?.[1] ?? 0))))));
           const from = this.going.get(id)?.from.get(`${m.unit}:${m.id}`)?.[0];
           if (from) this.ok('24.32 scout distance', dist(from, m.s.c) <= x + E, a, () => `${m.id} went ${dist(from, m.s.c).toFixed(2)}"`);
         }
@@ -325,14 +335,15 @@ export class Referee {
         if (!g || !before || !after) break;
         const active = (state.phase_state.movement?.active_moves ?? {})[id] ?? {};
         const d6 = Number(active.advance_roll ?? 0);
-        if (g.type === 'advance') this.ok('09.06 one D6', d6 >= 1 && d6 <= 6, a, () => `rolled ${d6}`);
         const skies = Boolean(active.took_to_skies ?? g.skies); // the game forgets the move once it is done, unless a stratagem follows
         // 24.17 HOVER: "Each time this unit takes to the skies (21.03), do not subtract 2" from the maximum distance."
         const hovers = after.parts.every((u) => /"hover"/i.test(JSON.stringify([u.meta.abilities ?? [], u.meta.keywords ?? []])));
         const plus = this.gives(after);
+        // the game keeps the roll with what is added to it
+        if (g.type === 'advance') this.ok('09.06 one D6', d6 >= 1 && d6 <= 6 + plus.advance, a, () => `rolled ${d6}`);
         // Solar Watch, Talon Sortie: "Favoured ka'tah: Calistus. Additional Effect: Your unit has +2" M."
         const swift = g.calistus && this.detachments[after.owner].includes('Solar Watch') ? 2 : 0;
-        const more = plus.plus + swift + (g.type === 'advance' ? (plus.six ? 6 : d6) + plus.advance : 0) - (skies && !hovers ? 2 : 0);
+        const more = plus.plus + swift + (g.type === 'advance' ? (plus.six ? 6 + plus.advance : d6) : 0) - (skies && !hovers ? 2 : 0);
         for (const m of after.men) {
           const pts = g.from.get(`${m.unit}:${m.id}`);
           if (pts && pts.length > 1) this.path(a, after, m.unit, m.model, pts, Number(m.model.rotation ?? 0), this.moveOf(after, m.unit) + more, was, { move: `09 ${g.type}`, over: skies, past: skies || g.calistus || this.sheet(after).some((x) => x.through) || (g.type === 'fall_back' && active.fall_back_mode === 'desperate_escape') ? 'all' : this.big(after.words) && g.type !== 'fall_back' ? 'light' : undefined });
@@ -347,7 +358,9 @@ export class Referee {
         if (!after) break;
         const deep = a.placement_type === 'deep_strike';
         const has = (re: RegExp): boolean => after.parts.every((u) => re.test(JSON.stringify([u.meta.abilities ?? [], u.meta.enhancements ?? []])));
-        this.ok('20.03 from the second round', round >= 2 || after.parts.some((u) => this.bears(u, EARLY)) || this.sheet(after).some((g) => g.early), a, () => `arrived in round ${round}`);
+        this.ok('20.03 from the second round', round >= 2 || after.parts.some((u) => this.bears(u, EARLY)) || this.sheet(after).some((g) => g.early)
+          // High King of Fenris (Logan Grimnar): one Space Wolves unit's ingress move a turn "treat the current battle round number as being one higher"
+          || (after.words.has('SPACE WOLVES') && (Object.values(state.units) as Dict[]).some((u) => u.owner === after.owner && ((u.meta.abilities ?? []) as Dict[]).some((x) => /^high king of fenris$/i.test(String(x?.name))))), a, () => `arrived in round ${round}`);
         if (deep) this.ok('24.09 every model has Deep Strike', has(/Deep Strike/), a, () => 'no Deep Strike');
         else {
           this.ok('20.04 within 6" of an edge', this.byEdge(after), a, () => 'not by one edge');
@@ -465,7 +478,9 @@ export class Referee {
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
       const reach = Number(gun.range) + may.range;
-      const shooters = q.men.filter((m) => armed.some((u) => u.id === m.unit) && ((x.model_ids as string[]).includes(m.id) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`)));
+      // a bare model id is one of the unit itself; its leader's models are written unit:model
+      const bare = armed.some((u) => u.id === id) ? id : armed[0]?.id;
+      const shooters = q.men.filter((m) => armed.some((u) => u.id === m.unit) && ((m.unit === bare && (x.model_ids as string[]).includes(m.id)) || (x.model_ids as string[]).includes(`${m.unit}:${m.id}`)));
       this.ok('04 the shooters are alive and there', shooters.length > 0, a, () => `${x.weapon_id}: ${x.model_ids}`);
       for (const m of shooters) {
         const d = Math.min(...t.men.map((f) => gap(m.s, f.s)));
@@ -483,6 +498,16 @@ export class Referee {
     }
   }
 
+  /** "Friendly BEAST SNAGGA units within 6" of this unit have +1 to charge rolls" (Thundering Stampede): once, however many are near. */
+  private cheered(q: Squad, was: Map<string, Squad>): number {
+    let most = 0;
+    for (const f of was.values()) for (const u of f.owner === q.owner ? f.parts : []) for (const x of (u.meta.abilities ?? []) as Dict[]) {
+      const m = /friendly ([\w ]+?) units within (\d+)" of this unit have \+(\d+) to charge rolls/i.exec(String(x.description ?? ''));
+      if (m && q.words.has(m[1]!.toUpperCase()) && (f.id === q.id || this.gapTo(q, f) <= Number(m[2]) + E)) most = Math.max(most, Number(m[3]));
+    }
+    return most;
+  }
+
   private charge(a: Dict, id: string, was: Map<string, Squad>, is: Map<string, Squad>, before: Dict): void {
     const q = was.get(id);
     const now = is.get(id);
@@ -490,7 +515,7 @@ export class Referee {
     if (!q || !now || Object.keys(paths).length === 0) return;
     // 15.11 Heroic Intervention is a charge in the enemy's turn; "Into the Fray" caps the roll at 6
     const hero = a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' ? before : null;
-    const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge : undefined;
+    const roll = hero ? Number(hero.distance) : this.rolls.has(id) ? this.rolls.get(id)! + this.gives(q).charge + this.cheered(q, was) : undefined;
     if (hero) {
       const sum = (hero.dice_rolls as number[]).reduce((x, y) => x + y, 0);
       this.ok('15.11 the roll', roll === (hero.mode === 'into_the_fray' ? Math.min(6, sum) : sum), a, () => `${roll} from ${hero.dice_rolls}`);
