@@ -354,3 +354,16 @@ Written down before any result.
 - **"What's missing" check first:** 4 of today's best, 4 guides, 8 random legal places, 4 throws each; compared as for movement (chosen on half of the throws, measured on the other half).
   The list is fixed first if the best random place beats the best listed one (95% range above 0).
 
+**"What's missing" result (2027-01-01, 00:00 UTC):** 376 deployments from 191 games. The best random place is worth 0.9% win chance *less* than the best listed one (−2.0 to +0.3). By the rule above the
+list is not fixed. Random was better by more than 2% in 35% and worse by more than 2% in 43%; most of both is dice. Guides are no better than the average listed place (+0.2%, −0.2 to +0.5).
+**How noisy the teacher is:** one play-out is off by 11%; the places of one decision really differ by about 4% (a rough number). Movement: 9.4% and 3.8%. Today's pick is worth +1.0% (±0.6) over the average place.
+
+**Lessons and exam, fixed before they are played:**
+
+- Lessons: jobs `st-*` (helpers 1 to 5), mixed lists, `--mix=3,2,2,2 --dice=1`. About 20,000 deployments.
+- Exam, never trained on: jobs `sx-*` of mixed lists (helpers 6 to 9, about 16,000 deployments, same settings), and of the default lists and the unseen units (helper 10, four play-outs a move).
+- One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
+- Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
+- Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
+  default lists. The number of deployments that go to the judge is set on other games before that.
+
