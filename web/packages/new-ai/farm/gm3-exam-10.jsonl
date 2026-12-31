@@ -1,0 +1,5 @@
+{"seed":9640000,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[81,47],"asOrks":[19,70],"ended":true,"seconds":[245,253]}
+{"seed":9642000,"board":"A","first":"orks","factions":["marines","wolves"],"asCustodes":[79,32],"asOrks":[60,54],"ended":true,"seconds":[499,504]}
+{"seed":9644000,"board":"priority_assets_vs_reconnaissance_c","first":"custodes","factions":["orks","wolves"],"asCustodes":[52,62],"asOrks":[46,59],"ended":true,"seconds":[190,241]}
+{"seed":9644001,"board":"take_and_hold_vs_take_and_hold_a","first":"orks","factions":["wolves","wolves"],"asCustodes":[42,39],"asOrks":[37,33],"ended":true,"seconds":[71,61]}
+{"seed":9646000,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[52,60],"asOrks":[66,55],"ended":true,"seconds":[396,406]}
