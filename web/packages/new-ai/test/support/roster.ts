@@ -37,6 +37,17 @@ export function datasheets(faction: Faction): string[] {
   return quietly(() => [...new Set(FACTIONS[faction].flatMap((f) => { start(f, 2000); return sheets().map((u) => String(u.name)); }))]);
 }
 
+/** Units of the two default lists: always seen in practice. */
+const DEFAULTS = ['Allarus Custodians', 'Aquilon Terminators with Solarite Power Gauntlets', 'Contemptor-Galatus Dreadnought', 'Prosecutor Squad', 'Telemon Heavy Dreadnought', 'Trajann Valoris', 'Witchseeker Squad',
+  'Ghazghkull Thraka', 'Gretchin', 'Gunwagon', 'Meganobz', 'Rukkatrukk Squigbuggies', 'Stormboyz', 'Wazbom Blastajet'];
+/** About one unit in eight never plays in practice games, so that the exam can ask how the model does with units it has never seen. */
+export function isExamUnit(name: string): boolean {
+  if (DEFAULTS.includes(name)) return false;
+  let h = 2166136261;
+  for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h % 8 === 3;
+}
+
 /** The builder tells its console what it does; here it would drown the output. */
 function quietly<T>(f: () => T): T {
   const { log, info } = console;
