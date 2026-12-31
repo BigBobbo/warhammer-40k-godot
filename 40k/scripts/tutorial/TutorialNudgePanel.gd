@@ -13,6 +13,7 @@ extends PanelContainer
 
 const WhiteDwarfThemeData = preload("res://scripts/WhiteDwarfTheme.gd")
 const TutorialScriptLib = preload("res://scripts/tutorial/TutorialScript.gd")
+const PanelFocus = preload("res://scripts/tutorial/PanelFocus.gd")
 
 const PANEL_W := 560.0
 
@@ -21,10 +22,12 @@ var _dismiss_button: Button
 var _body_label: RichTextLabel
 var _title_label: Label
 var _scrim: ColorRect
+var _focus_before: Control = null
 
 
 func _ready() -> void:
 	name = "TutorialNudge"
+	add_to_group(PanelFocus.PAD_MODAL_GROUP)
 	visible = false
 	_apply_spotlight_style()
 	custom_minimum_size = Vector2(PANEL_W, 0)
@@ -151,6 +154,7 @@ func _build_ui() -> void:
 	WhiteDwarfThemeData.apply_primary_button(_start_button)
 	_start_button.pressed.connect(_on_start)
 	footer.add_child(_start_button)
+	PanelFocus.confine([_dismiss_button, _start_button], false)
 
 
 func open() -> void:
@@ -173,6 +177,9 @@ func open() -> void:
 		_body_label.text = ("You know the rules — this is just about the buttons. [b]Basic Training[/b] is seven " \
 			+ "short lessons (about half an hour all in), and you can play any one on its own.\n\n" \
 			+ how + ", or find it later under [b]Tutorial[/b] on the menu.")
+	var outside := PanelFocus.owner_outside(self)
+	if outside != null:
+		_focus_before = outside
 	visible = true
 	_apply_center()
 	call_deferred("_apply_center")
@@ -196,7 +203,7 @@ func _mark_seen() -> void:
 	var mgr := get_node_or_null("/root/TutorialManager")
 	if mgr != null and mgr.has_method("note_nudge_shown"):
 		mgr.note_nudge_shown()
-	visible = false
+	PanelFocus.hide_and_restore(self, _focus_before)
 
 
 func _on_dismiss() -> void:

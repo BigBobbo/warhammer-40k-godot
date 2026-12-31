@@ -169,6 +169,45 @@
     },
     {
       "act": "execute_script",
+      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible and str(c.title).begins_with(\"Epic Challenge\"):\n\t\tvar f = c.gui_get_focus_owner()\n\t\treturn \"none\" if f == null else str(f.text)\nreturn \"no epic dialog\"",
+      "multiline": true,
+      "equals": "Use Epic Challenge (1 CP)",
+      "comment": "the Boyz carry an attached CHARACTER (the Warboss), so Epic Challenge is offered before the attack dialog. The pad starts on the first button."
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 14,
+      "comment": "D-pad right steps to Decline"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "execute_script",
+      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible and str(c.title).begins_with(\"Epic Challenge\"):\n\t\tvar f = c.gui_get_focus_owner()\n\t\treturn \"none\" if f == null else str(f.text)\nreturn \"no epic dialog\"",
+      "multiline": true,
+      "equals": "Decline",
+      "comment": "the popup is reachable by D-pad"
+    },
+    {
+      "act": "simulate_joy_button",
+      "button_index": 0,
+      "comment": "A declines"
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 2.0
+    },
+    {
+      "act": "execute_script",
+      "script": "for c in tree.root.get_children():\n\tif c is AcceptDialog and c.visible and str(c.title).begins_with(\"Epic Challenge\"):\n\t\tvar f = c.gui_get_focus_owner()\n\t\treturn \"none\" if f == null else str(f.text)\nreturn \"no epic dialog\"",
+      "multiline": true,
+      "equals": "no epic dialog",
+      "comment": "answered and gone"
+    },
+    {
+      "act": "execute_script",
       "script": "TutorialManager.current_step_id()",
       "equals": "assign_attacks"
     },
@@ -245,10 +284,10 @@
     },
     {
       "act": "execute_script",
-      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar prim = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton\")\nif prim != null and prim.is_visible_in_tree():\n\tprim.pressed.emit()\nreturn true",
+      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar dock = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock\")\nif dock != null and dock.is_visible_in_tree() and not dock.spectating:\n\tvar prim = dock.get_node_or_null(\"DockPrimaryButton\")\n\tif prim != null and prim.is_visible_in_tree():\n\t\tprim.pressed.emit()\nreturn true",
       "multiline": true,
       "equals": true,
-      "comment": "defender cards are seed-dependent - clear whichever is up"
+      "comment": "clear whichever defender card or dock step is up (tolerant no-op when the activation already finished) | NEVER presses a SPECTATING dock: with the Attached unit fighting in ONE activation the enemy's swing starts sooner, and an unguarded fallback press here stole the staged reveal the player is meant to watch below."
     },
     {
       "act": "wait_seconds",
@@ -256,9 +295,10 @@
     },
     {
       "act": "execute_script",
-      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar prim = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton\")\nif prim != null and prim.is_visible_in_tree():\n\tprim.pressed.emit()\nreturn true",
+      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar dock = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock\")\nif dock != null and dock.is_visible_in_tree() and not dock.spectating:\n\tvar prim = dock.get_node_or_null(\"DockPrimaryButton\")\n\tif prim != null and prim.is_visible_in_tree():\n\t\tprim.pressed.emit()\nreturn true",
       "multiline": true,
-      "equals": true
+      "equals": true,
+      "comment": "clear whichever defender card or dock step is up | NEVER presses a SPECTATING dock: with the Attached unit fighting in ONE activation the enemy's swing starts sooner, and an unguarded fallback press here stole the staged reveal the player is meant to watch below."
     },
     {
       "act": "wait_seconds",
@@ -266,9 +306,10 @@
     },
     {
       "act": "execute_script",
-      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar prim = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton\")\nif prim != null and prim.is_visible_in_tree():\n\tprim.pressed.emit()\nreturn true",
+      "script": "var base = \"/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/\"\nfor p in [base + \"ResultPanel/DoneButton\", base + \"RerollPanel/KeepRollsButton\", base + \"ConfirmButton\"]:\n\tvar b = tree.root.get_node_or_null(p)\n\tif b != null and b.is_visible_in_tree():\n\t\tb.pressed.emit()\n\t\treturn true\nvar dock = tree.root.get_node_or_null(\"/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock\")\nif dock != null and dock.is_visible_in_tree() and not dock.spectating:\n\tvar prim = dock.get_node_or_null(\"DockPrimaryButton\")\n\tif prim != null and prim.is_visible_in_tree():\n\t\tprim.pressed.emit()\nreturn true",
       "multiline": true,
-      "equals": true
+      "equals": true,
+      "comment": "clear whichever defender card or dock step is up | NEVER presses a SPECTATING dock: with the Attached unit fighting in ONE activation the enemy's swing starts sooner, and an unguarded fallback press here stole the staged reveal the player is meant to watch below."
     },
     {
       "act": "wait_seconds",
@@ -281,10 +322,10 @@
     },
     {
       "act": "execute_script",
-      "script": "var u = GameState.state.get(\"units\", {})\nvar ph = PhaseManager.get_current_phase_instance()\nvar sel = ph.sequencer_11e.peek_selection(GameState.state)\nreturn \"%s|%s|%s\" % [\n\tu.get(\"U_BOYZ_T\", {}).get(\"flags\", {}).get(\"has_fought\", false),\n\tu.get(\"U_WARBOSS_T\", {}).get(\"flags\", {}).get(\"has_fought\", false),\n\tstr(sel.get(\"player\", 0)) + \":\" + \",\".join(sel.get(\"candidates\", []))]",
+      "script": "var u = GameState.state.get(\"units\", {})\nvar ph = PhaseManager.get_current_phase_instance()\nreturn \"%s|%s|%s|%s\" % [\n\tu.get(\"U_BOYZ_T\", {}).get(\"flags\", {}).get(\"has_fought\", false),\n\tu.get(\"U_WARBOSS_T\", {}).get(\"flags\", {}).get(\"has_fought\", false),\n\tstr(ph.sequencer_11e.eligible_units(GameState.state, 1, false)),\n\tstr(ph._combatants_11e())]",
       "multiline": true,
-      "equals": "true|true|2:U_CUSTODIAN_GUARD_T",
-      "comment": "19.03: the Warboss charged too, but he is ATTACHED to the Boyz — one unit, one activation. That single Fights First activation stamps has_fought on both, and the sequencer hands straight over to Player 2. Before, it offered '1:U_WARBOSS_T' here: da boss took a second swing of his own with the Custodes waiting."
+      "equals": "true|true|[]|[\"U_BOYZ_T\"]",
+      "comment": "19.03: the Warboss is ATTACHED to the Boyz, so one activation stamps has_fought on both and Player 1 has nothing left to pick. (Same check as tut_t6_krumpin; it does not look at whose turn it is next, because the enemy's swing may already have started.)"
     },
     {
       "act": "screenshot",

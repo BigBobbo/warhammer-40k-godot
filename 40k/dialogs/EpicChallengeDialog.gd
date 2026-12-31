@@ -16,6 +16,7 @@ signal epic_challenge_declined(unit_id: String, player: int)
 var unit_id: String = ""
 var player: int = 0
 var unit_name: String = ""
+var _resolved: bool = false
 
 func setup(p_unit_id: String, p_player: int) -> void:
 	WhiteDwarfTheme.apply_to_dialog(self)
@@ -31,6 +32,11 @@ func setup(p_unit_id: String, p_player: int) -> void:
 
 	# Disable default OK button - we use custom buttons
 	get_ok_button().visible = false
+
+	# Escape / window-X / pad B = Decline. AcceptDialog would otherwise only hide
+	# itself: the phase keeps waiting for an answer that can no longer be given.
+	close_requested.connect(_on_decline_pressed)
+	canceled.connect(_on_decline_pressed)
 
 	_build_ui()
 
@@ -115,12 +121,19 @@ func _build_ui() -> void:
 	add_child(main_container)
 
 func _on_use_pressed() -> void:
+	if _resolved:
+		return
+	_resolved = true
 	print("EpicChallengeDialog: Player %d uses EPIC CHALLENGE on %s" % [player, unit_name])
 	emit_signal("epic_challenge_used", unit_id, player)
 	hide()
 	queue_free()
 
 func _on_decline_pressed() -> void:
+	# close_requested and canceled both land here (Escape / window-X).
+	if _resolved:
+		return
+	_resolved = true
 	print("EpicChallengeDialog: Player %d declines EPIC CHALLENGE for %s" % [player, unit_name])
 	emit_signal("epic_challenge_declined", unit_id, player)
 	hide()

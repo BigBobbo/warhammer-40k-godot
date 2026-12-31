@@ -106,58 +106,58 @@
     },
     {
       "act": "click_board_at",
-      "x": 480.0,
+      "x": 1280.0,
       "y": 500.0,
-      "comment": "RB-2: a disembarking model is set up WHOLLY within 3\" of the wagon (its whole base inside the ring) — the corner clicks (808,500) (512,556) (780,552) poked out of the ring; the 10th Boy and the Warboss go beside the wagon's right side instead."
+      "comment": "RB-2: a disembarking model is set up WHOLLY within 3\" of the wagon (its whole base inside the ring) — the corner clicks (952,500) (1248,556) (980,552) poked out of the ring; the 10th Boy and the Warboss go beside the wagon's left side instead."
     },
     {
       "act": "click_board_at",
-      "x": 544.0,
+      "x": 1216.0,
       "y": 500.0
     },
     {
       "act": "click_board_at",
-      "x": 608.0,
+      "x": 1152.0,
       "y": 500.0
     },
     {
       "act": "click_board_at",
-      "x": 672.0,
+      "x": 1088.0,
       "y": 500.0
     },
     {
       "act": "click_board_at",
-      "x": 736.0,
+      "x": 1024.0,
       "y": 500.0
     },
     {
       "act": "click_board_at",
-      "x": 790.0,
+      "x": 970.0,
       "y": 500.0
     },
     {
       "act": "click_board_at",
-      "x": 576.0,
+      "x": 1184.0,
       "y": 556.0
     },
     {
       "act": "click_board_at",
-      "x": 640.0,
+      "x": 1120.0,
       "y": 556.0
     },
     {
       "act": "click_board_at",
-      "x": 704.0,
+      "x": 1056.0,
       "y": 556.0
     },
     {
       "act": "click_board_at",
-      "x": 775.0,
+      "x": 985.0,
       "y": 440.0
     },
     {
       "act": "click_board_at",
-      "x": 775.0,
+      "x": 985.0,
       "y": 375.0
     },
     {
@@ -233,12 +233,12 @@
     },
     {
       "act": "drag_board",
-      "from_x": 480.0,
+      "from_x": 1280.0,
       "from_y": 500.0,
-      "to_x": 480.0,
+      "to_x": 1280.0,
       "to_y": 380.0,
       "release": false,
-      "comment": "Carry m1 (board 480,500) 120px (3\") straight up and HOLD it there - far enough that its nearest mate m2 at (544,500) is 136px away centre-to-centre, i.e. out of coherency once both 32mm bases are taken off. Paused with release:false so the carried-model ring can be inspected in both states, then walked back to the pickup point and dropped with zero distance so the Ctrl+A group drag below is the move that actually counts."
+      "comment": "Carry m1 (board 1280,500) 120px (3\") straight up and HOLD it there - far enough that its nearest mate m2 at (1216,500) is 136px away centre-to-centre, i.e. out of coherency once both 32mm bases are taken off. Paused with release:false so the carried-model ring can be inspected in both states, then walked back to the pickup point and dropped with zero distance so the Ctrl+A group drag below is the move that actually counts."
     },
     {
       "act": "wait_frames",
@@ -257,7 +257,7 @@
     },
     {
       "act": "hover_board_at",
-      "x": 480.0,
+      "x": 1280.0,
       "y": 500.0,
       "comment": "Walk the carry back to the pickup point WITHOUT releasing - MovementController._unhandled_input routes any motion to _update_model_drag while dragging_model holds, so a buttonless hover moves the live carry. The ring must follow and flip back to cyan."
     },
@@ -292,7 +292,7 @@
     },
     {
       "act": "mouse_up_board",
-      "x": 480.0,
+      "x": 1280.0,
       "y": 500.0,
       "comment": "Drop m1 back where it started - a zero-distance stage, so the 1\" group drag below is still the whole of this unit's move and the downstream distance assertions are untouched."
     },
@@ -342,11 +342,11 @@
     },
     {
       "act": "drag_board",
-      "from_x": 480.0,
+      "from_x": 1280.0,
       "from_y": 500.0,
-      "to_x": 480.0,
+      "to_x": 1280.0,
       "to_y": 540.0,
-      "comment": "m1 is at board (480,500) after placement - dragging a SELECTED model shifts the WHOLE formation 40px (1\") (MovementController._start_group_movement), well inside the 6\" cap and coherency. Away from the wagon, not towards it: the Battlewagon hull spans board x 561-719 / y 178-462, so a 1\" step towards it puts the middle of the front rank inside the hull and only the two outer Boyz can be placed. PAUSED here (release:false) purely so the group carry can be inspected mid-flight for coherency rings; mouse_up_board below completes the identical drop.",
+      "comment": "m1 is at board (1280,500) after placement - dragging a SELECTED model shifts the WHOLE formation 40px (1\") (MovementController._start_group_movement), well inside the 6\" cap and coherency. Away from the wagon, not towards it: the Battlewagon hull spans board x 1041-1199 / y 178-462, so a 1\" step towards it puts the middle of the front rank inside the hull and only the two outer Boyz can be placed. PAUSED here (release:false) purely so the group carry can be inspected mid-flight for coherency rings; mouse_up_board below completes the identical drop.",
       "release": false
     },
     {
@@ -361,7 +361,7 @@
     },
     {
       "act": "mouse_up_board",
-      "x": 480.0,
+      "x": 1280.0,
       "y": 540.0
     },
     {
@@ -537,9 +537,9 @@
     },
     {
       "act": "drag_board",
-      "from_x": 640.0,
+      "from_x": 1120.0,
       "from_y": 320.0,
-      "to_x": 640.0,
+      "to_x": 1120.0,
       "to_y": 260.0,
       "comment": "first hop - deliberately only part of the way, the second drag below proves the rest of the move is still there"
     },
@@ -579,9 +579,9 @@
     },
     {
       "act": "drag_board",
-      "from_x": 640.0,
+      "from_x": 1120.0,
       "from_y": 260.0,
-      "to_x": 640.0,
+      "to_x": 1120.0,
       "to_y": 200.0,
       "keys": [
         "Q",

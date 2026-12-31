@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.240.5",
+      "date": "2026-12-31",
+      "summary": "The tutorial lessons can be finished again",
+      "changes": [
+        "The Dakka Time lesson can be finished without Skip Step. A ruin was hiding the Witchseekers from the Warboss, so his guns could never be aimed.",
+        "In Get Movin' the Battlewagon no longer starts inside a ruin. The lessons in the browser game are fixed too.",
+        "With a controller, the D-pad stays inside the \"First time 'ere?\" popup and the lesson list on the main menu, B closes them, and you go back to the button you came from.",
+        "LB / RB and Tab reach every unit in the Shooting phase. With a leader attached to a unit, cycling could keep skipping some of your units.",
+        "Pressing B or Escape on the Epic Challenge popup now declines it. It used to close without an answer and leave the fight stuck."
+      ]
+    },
+    {
       "version": "1.240.4",
       "date": "2026-12-30",
       "summary": "The Nob in Boyz and Breaka Boyz stands on its real base",

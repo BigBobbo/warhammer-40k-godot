@@ -53,20 +53,9 @@ reinforcement_no_overlap  # fails at 10e and 11e (11e 19/2, 10e 19/2 steps passe
 scout_drag_then_end_phase_persists  # fails at 10e and 11e (11e 48/5, 10e 48/5 steps passed/failed)
 scout_end_phase_action_commits_staged  # fails at 10e and 11e (11e 38/1, 10e 38/1 steps passed/failed)
 scout_invalid_move_snaps_back_nested  # fails at 10e and 11e (11e 30/6, 10e 30/6 steps passed/failed)
-shoot_quick_assign_rejected_no_crash  # fails at 10e and 11e (11e , 10e  steps passed/failed); fixture tutorial_t4_shoot fails to load (exit 2)
 split_fire_per_model  # fails at 10e and 11e (11e 26/10, 10e 26/10 steps passed/failed)
 split_fire_spinbox_commit  # fails at 10e and 11e (11e 24/12, 10e 24/12 steps passed/failed)
 terrain_11e_layouts  # fails at 10e and 11e (11e 34/1, 10e 34/1 steps passed/failed)
-tut_full_course_chain_pad  # fails at 10e and 11e (11e 22/8, 10e 22/8 steps passed/failed)
-tut_t1_basics  # fails at 10e and 11e (11e 106/1, 10e 106/1 steps passed/failed)
-tut_t1_lock_it_in_start_glyph  # fails at 10e and 11e (11e 54/28, 10e 54/28 steps passed/failed)
-tut_t1_pad_ack_button  # fails at 10e and 11e (11e 67/32, 10e 67/32 steps passed/failed)
-tut_t4_dakka_pad  # fails at 10e and 11e (11e 64/32, 10e 64/32 steps passed/failed)
-tut_t4_dakka_reassign_pad  # fails at 10e and 11e (11e 68/2, 10e 68/2 steps passed/failed)
-tut_t5_ere_we_go_pad  # fails at 10e and 11e (11e 42/23, 10e 42/23 steps passed/failed)
-tut_t6_krumpin_pad  # fails at 10e and 11e (11e 85/6, 10e 85/6 steps passed/failed)
-tut_t6_wrong_fighter_backout  # fails at 10e and 11e (11e 52/18, 10e 52/18 steps passed/failed)
-tut_t7_runnin_da_show_pad  # fails at 10e and 11e (11e 34/21, 10e 34/21 steps passed/failed)
 
 # --- fail at 11e only: tracked 11e ENGINE bugs (2026-10-17 scenario triage) ---
 fullauto_formations_rules  # BUG-11: FormationsPhase's 11e validator ignores the Bodyguard 'Extra Leader Attachment' grant that its own offer and CharacterAttachmentManager honour (same bug as tests/unit/test_reserves_half_army_cap.gd)
@@ -74,20 +63,6 @@ fullauto_formations_rules  # BUG-11: FormationsPhase's 11e validator ignores the
 # --- visual/ scenarios (not in the sp/mp full sweep; surfaced by the changed-scenario job) ---
 T45_final_audit  # step 6 asserts /root/Main/EndPhaseButton — no such node has ever existed in scripts/ or scenes/ (git log -S finds none); stale design-audit check, fails on every commit
 
-# 2026-10-26: the 11e layouts were rotated to the official orientation (the
-# 40kdc converter used to transpose = mirror them). The tutorials pin
-# take_and_hold_mirror_1 and script positions / left-right wording against
-# the old mirrored geometry. Deferred to a follow-up (see .llm/todo.md,
-# "Tutorials: re-author for the rotated 11e layouts"). Delist when fixed.
-tut_t2_musterin  # tutorial geometry predates the 11e layout rotation
-tut_t2_musterin_pad_formation  # tutorial geometry predates the 11e layout rotation
-tut_t3_get_movin  # tutorial geometry predates the 11e layout rotation
-tut_t3_get_movin_pad  # tutorial geometry predates the 11e layout rotation
-tut_t4_dakka  # tutorial geometry predates the 11e layout rotation
-tut_t4_dakka_reorder_pad  # tutorial geometry predates the 11e layout rotation
-tut_t4_dakka_deck_squish_pad  # tutorial geometry predates the 11e layout rotation
-tut_t4_panel_fit_ring_and_card  # tutorial geometry predates the 11e layout rotation
-pad_nested_panel_walk  # drives the T4 tutorial; tutorial geometry predates the 11e layout rotation
 ai_breakdown_names_objective_taker  # fails in Godot (2026-12-24, 11e: steps 13/14 — the AI now screens with the Witchseekers and the Telemon holds obj_center, so "Picked: Move obj_center" / "obj_nml_1 is already taken" never appear)
 ai_suggestion_breakdown_panel  # fails in Godot (2026-12-24, 11e 61/2: steps 14/15 — last_suggestion_meta has no difficulty_level, the subtitle has no "thinking at … difficulty")
 main_menu_defaults  # stale default-terrain expectation; fails in Godot too (R1 run, 2026-12-24: step 2 disruption_vs_reconnaissance_1 vs take_and_hold_mirror_1)

@@ -368,9 +368,10 @@
     },
     {
       "act": "execute_script",
-      "script": "var p = TouchInputAdapter.get_meta('g')\nfor k in range(1, 13):\n\tTouchInputAdapter.inject_drag(0, p + Vector2(0, 5 * k))\nreturn true",
+      "script": "var p = TouchInputAdapter.get_meta('g')\nfor k in range(1, 13):\n\tTouchInputAdapter.inject_drag(0, p + Vector2(0, 2 * k))\nreturn true",
       "multiline": true,
-      "equals": true
+      "equals": true,
+      "comment": "24 px is 3.3 inches at this zoom. A longer drag straight down runs the mob into the ruin below it and leaves a grot behind, out of coherency."
     },
     {
       "act": "wait_frames",
@@ -378,7 +379,7 @@
     },
     {
       "act": "execute_script",
-      "script": "TouchInputAdapter.inject_touch(0, TouchInputAdapter.get_meta('g') + Vector2(0, 60), false)\nreturn true",
+      "script": "TouchInputAdapter.inject_touch(0, TouchInputAdapter.get_meta('g') + Vector2(0, 24), false)\nreturn true",
       "multiline": true,
       "equals": true
     },

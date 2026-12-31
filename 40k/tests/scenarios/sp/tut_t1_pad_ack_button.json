@@ -35,8 +35,9 @@
       "equals": true
     },
     {
-      "act": "simulate_joy_button",
-      "button_index": 12
+      "act": "pad_cursor_glide",
+      "button_text": "Tutorial",
+      "comment": "steer onto the menu's Tutorial button. A blind D-pad-down + A assumed Tutorial sat right under Start Game; Plan Editor and its dropdowns are there now. The D-pad route is covered by tut_menu_popup_pad_focus."
     },
     {
       "act": "wait_seconds",
@@ -50,6 +51,11 @@
       "act": "expect_node_visible",
       "node": "/root/MainMenu/TutorialPicker",
       "timeout_s": 3.0
+    },
+    {
+      "act": "pad_cursor_glide",
+      "node": "/root/MainMenu/TutorialPicker/Margin/VBox/LessonRows/Row_t1_basics/Play_t1_basics",
+      "comment": "the cursor is still on the menu button behind the picker, so steer onto lesson 1's Start before pressing A"
     },
     {
       "act": "simulate_joy_button",
@@ -371,7 +377,7 @@
     },
     {
       "act": "pad_cursor_glide",
-      "x": 1000.0,
+      "x": 760.0,
       "y": 724.0
     },
     {

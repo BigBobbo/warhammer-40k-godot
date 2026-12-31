@@ -60,7 +60,7 @@
     },
     {
       "act": "hover_board_at",
-      "x": 1400.0,
+      "x": 360.0,
       "y": 900.0,
       "comment": "the Steam Deck trackpad: a real buttonless mouse-motion event, far enough to pass the 12px hysteresis and claim KBM"
     },

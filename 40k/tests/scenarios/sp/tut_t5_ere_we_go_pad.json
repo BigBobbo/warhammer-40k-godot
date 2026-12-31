@@ -14,6 +14,15 @@
       "seconds": 1.5
     },
     {
+      "act": "click_if_visible",
+      "node": "/root/MainMenu/TutorialNudge/Margin/VBox/Footer/DismissNudgeButton",
+      "comment": "fresh profile: the first-launch popup is up and holds the pad until it is answered. Dismiss it if present."
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
       "act": "simulate_joy_button",
       "button_index": 9,
       "comment": "LB claims pad mode"
@@ -28,8 +37,9 @@
       "equals": true
     },
     {
-      "act": "simulate_joy_button",
-      "button_index": 12
+      "act": "pad_cursor_glide",
+      "button_text": "Tutorial",
+      "comment": "steer onto the menu's Tutorial button. A blind D-pad-down + A assumed Tutorial sat right under Start Game; Plan Editor and its dropdowns are there now. The D-pad route is covered by tut_menu_popup_pad_focus."
     },
     {
       "act": "wait_seconds",
@@ -136,8 +146,8 @@
       "act": "execute_script",
       "script": "var cc = tree.root.get_node(\"/root/Main/ChargeController\")\nreturn str(cc.target_list.get_item_text(cc.pad_target_cursor))",
       "multiline": true,
-      "equals": "Custodian Guard (2.9\")",
-      "comment": "pin WHICH row the ring armed on (pad_step_target sets index 0 from unset)"
+      "equals": "Custodian Guard (2.5\")",
+      "comment": "measured from the attached Warboss (2.5 inches), who charges with the Boyz; the nearest Boy is 2.9 inches away. pin WHICH row the ring armed on (pad_step_target sets index 0 from unset)"
     },
     {
       "act": "simulate_joy_button",

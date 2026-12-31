@@ -7,10 +7,13 @@ extends PanelContainer
 
 const WhiteDwarfThemeData = preload("res://scripts/WhiteDwarfTheme.gd")
 const TutorialScriptLib = preload("res://scripts/tutorial/TutorialScript.gd")
+const PanelFocus = preload("res://scripts/tutorial/PanelFocus.gd")
 
 var _rows_box: VBoxContainer
 var _close_button: Button
 var _first_play_button: Button = null
+var _play_buttons: Array = []
+var _focus_before: Control = null
 var _title_label: Label
 var _subtitle_label: Label
 
@@ -19,6 +22,7 @@ const PANEL_W := 680.0
 
 func _ready() -> void:
 	name = "TutorialPicker"
+	add_to_group(PanelFocus.PAD_MODAL_GROUP)
 	visible = false
 	WhiteDwarfThemeData.apply_to_panel(self)
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
@@ -119,6 +123,10 @@ func _apply_language_text() -> void:
 func open() -> void:
 	_apply_language_text()
 	_rebuild_rows()
+	PanelFocus.confine(_play_buttons + [_close_button], true)
+	var outside := PanelFocus.owner_outside(self)
+	if outside != null:
+		_focus_before = outside
 	visible = true
 	call_deferred("_apply_center")
 	if _first_play_button != null:
@@ -128,7 +136,7 @@ func open() -> void:
 
 
 func close() -> void:
-	visible = false
+	PanelFocus.hide_and_restore(self, _focus_before)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -141,6 +149,7 @@ func _rebuild_rows() -> void:
 	for child in _rows_box.get_children():
 		child.queue_free()
 	_first_play_button = null
+	_play_buttons.clear()
 
 	var mgr := get_node_or_null("/root/TutorialManager")
 	if mgr == null:
@@ -214,6 +223,7 @@ func _make_row(id: String, title: String, subtitle: String, minutes: int,
 	WhiteDwarfThemeData.apply_primary_button(play)
 	play.pressed.connect(on_play)
 	row.add_child(play)
+	_play_buttons.append(play)
 	if _first_play_button == null:
 		_first_play_button = play
 

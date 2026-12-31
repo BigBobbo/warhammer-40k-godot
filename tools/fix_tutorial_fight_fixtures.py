@@ -33,6 +33,12 @@ closes it (see ``t6_ork_layout``).
 
 Rerun with ``python3 tools/fix_tutorial_fight_fixtures.py`` (idempotent — it
 writes absolute positions, not deltas).
+
+The layouts below are written for the board as it was when they were authored.
+The terrain layout was later flipped left to right, so ``set_positions`` mirrors
+x on the way out: "left" and "right" in the comments read the other way round on
+today's table. ``tools/sync_tutorial_fixtures_to_layout.py`` did the same for
+everything else in the saves.
 """
 
 import base64
@@ -44,6 +50,7 @@ import sys
 
 PX_PER_INCH = 40.0
 MM_PER_INCH = 25.4
+BOARD_WIDTH_PX = 44 * PX_PER_INCH
 
 FIXTURES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "40k", "data", "tutorials", "fixtures"
@@ -165,7 +172,7 @@ def set_positions(save, unit_id, positions):
         mid = model.get("id")
         if mid in positions:
             x, y = positions[mid]
-            model["position"] = {"x": round(x, 3), "y": round(y, 3)}
+            model["position"] = {"x": round(BOARD_WIDTH_PX - x, 3), "y": round(y, 3)}
             seen.add(mid)
     missing = set(positions) - seen
     if missing:

@@ -13,6 +13,15 @@
       "seconds": 1.5
     },
     {
+      "act": "click_if_visible",
+      "node": "/root/MainMenu/TutorialNudge/Margin/VBox/Footer/DismissNudgeButton",
+      "comment": "fresh profile: the first-launch popup is up and holds the pad until it is answered. Dismiss it if present."
+    },
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
       "act": "simulate_joy_button",
       "button_index": 9,
       "comment": "LB claims pad mode"
@@ -27,8 +36,9 @@
       "equals": true
     },
     {
-      "act": "simulate_joy_button",
-      "button_index": 12
+      "act": "pad_cursor_glide",
+      "button_text": "Tutorial",
+      "comment": "steer onto the menu's Tutorial button. A blind D-pad-down + A assumed Tutorial sat right under Start Game; Plan Editor and its dropdowns are there now. The D-pad route is covered by tut_menu_popup_pad_focus."
     },
     {
       "act": "wait_seconds",

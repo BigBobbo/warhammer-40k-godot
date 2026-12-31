@@ -396,9 +396,9 @@
     },
     {
       "act": "drag_board",
-      "from_x": 1280.0,
+      "from_x": 480.0,
       "from_y": 680.0,
-      "to_x": 1312.0,
+      "to_x": 448.0,
       "to_y": 776.0
     },
     {
@@ -430,12 +430,12 @@
     },
     {
       "act": "drag_board",
-      "from_x": 1290.0,
+      "from_x": 470.0,
       "from_y": 755.0,
-      "to_x": 1335.0,
+      "to_x": 425.0,
       "to_y": 800.0,
       "shift": true,
-      "comment": "narrow the selection to ONE grot with a Shift box-drag (MovementController._select_models_in_box). A fully-successful group drop leaves the whole mob selected — only a PARTIAL drop narrows the selection to the leftovers — so without this the next drag would move all eleven again instead of the single grot the setup needs. The box is tight around the grot at 1312,776: its nearest neighbours are 48px away in x and at y=824."
+      "comment": "narrow the selection to ONE grot with a Shift box-drag (MovementController._select_models_in_box). A fully-successful group drop leaves the whole mob selected — only a PARTIAL drop narrows the selection to the leftovers — so without this the next drag would move all eleven again instead of the single grot the setup needs. The box is tight around the grot at 448,776: its nearest neighbours are 48px away in x and at y=824."
     },
     {
       "act": "wait_frames",
@@ -448,12 +448,19 @@
       "equals": 1
     },
     {
+      "act": "execute_script",
+      "script": "SettingsService.drag_clamp_to_max_range = false\nreturn SettingsService.drag_clamp_to_max_range",
+      "multiline": true,
+      "equals": false,
+      "comment": "Settings > Controls > 'clamp drags to max range', OFF for the next two drags only. With it on (the default) a group drag stops at the most-limited grot's remaining move, so nothing is ever left behind and there is no partial drop to test. Players who turn it off can still hit one, and the confirm step's text about leftovers is for them."
+    },
+    {
       "act": "drag_board",
-      "from_x": 1312.0,
+      "from_x": 448.0,
       "from_y": 776.0,
-      "to_x": 1264.0,
+      "to_x": 496.0,
       "to_y": 900.0,
-      "comment": "PARTIAL-PLACEMENT SETUP: run one grot out to 5.5 of its 6 inch move on its own (world px, 40px = 1 inch; it started at 1280,680 and the group drag put it at 1312,776). Every other grot has used 2.5 inches. That asymmetry is what makes the next group drop legal for the mob and illegal for this one."
+      "comment": "PARTIAL-PLACEMENT SETUP: run one grot out to 5.5 of its 6 inch move on its own (world px, 40px = 1 inch; it started at 480,680 and the group drag put it at 448,776). Every other grot has used 2.5 inches. That asymmetry is what makes the next group drop legal for the mob and illegal for this one."
     },
     {
       "act": "wait_frames",
@@ -477,9 +484,9 @@
     },
     {
       "act": "drag_board",
-      "from_x": 1072.0,
+      "from_x": 688.0,
       "from_y": 776.0,
-      "to_x": 1072.0,
+      "to_x": 688.0,
       "to_y": 816.0,
       "comment": "select-all, then nudge the whole mob 1 inch. The far grot would land 6.5 inches from where it started - past its move - so it CANNOT be placed; the rest are only 3.5 inches out and can."
     },
@@ -494,6 +501,13 @@
       "multiline": true,
       "equals": "ok",
       "comment": "THE CLAIM THE STEP TEXT NOW MAKES, driven end to end: the drop was partial - some grots moved to the new spot and at least one did not - and the models still selected are EXACTLY the ones that could not be placed, so the player's next drag moves those and nothing else (MovementController._end_group_drag: `selected_models = blocked.duplicate()`). Deliberately count-agnostic: how many grots are refused depends on base spacing around the blocked one, and the text does not promise a number."
+    },
+    {
+      "act": "execute_script",
+      "script": "SettingsService.drag_clamp_to_max_range = true\nreturn SettingsService.drag_clamp_to_max_range",
+      "multiline": true,
+      "equals": true,
+      "comment": "back to the default the player has"
     },
     {
       "act": "screenshot",
