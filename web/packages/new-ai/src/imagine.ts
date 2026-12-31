@@ -13,7 +13,6 @@ import type { Dict, Seat } from './position.ts';
 import { NewAiSeat } from './seat.ts';
 import { SameDice } from './same-dice.ts';
 import type { Host } from './seat.ts';
-import { answerTo, questionsOf, waitingFor } from './one-device.ts';
 
 export interface ImagineOptions {
   readonly data: EngineData;
@@ -47,15 +46,15 @@ export interface Imagined {
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const state = copyState(from as Dict) as State;
   const dice = new SameDice(o.dice);
-  const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: dice, seats: { isAi: () => false, networked: false } });
+  const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: dice, seats: { isAi: () => false, networked: false, apart: true } });
   const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
   const seats = ([1, 2] as const).map((seat) => {
     const host: Host = {
       state: () => room.state,
-      waitingOn: () => waitingFor(room),
-      questions: () => questionsOf(room, seat),
+      waitingOn: () => room.waitingOn(),
+      questions: () => room.openDecisions().filter((d) => d.player === seat),
       send: (a) => { dice.about(turn(), a); return room.submit(seat, a); },
-      answer: (q, a) => { dice.about(turn(), a); return answerTo(room, seat, q, a); },
+      answer: (q, a) => { dice.about(turn(), a); return room.decide(seat, q.id, a); },
     };
     const brain = createBrain({ data: o.data, seat, seed: o.dice * 10 + seat, inHead: true, ...o.brain?.(seat) });
     let given = o.first?.seat === seat ? o.first.step : null;

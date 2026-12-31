@@ -326,6 +326,12 @@ of new seeds were clean.
 - **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
   (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
 
+**In the browser (2026-12-31, Chromium, same game settings, both versions at the same time):** a movement step takes 0.48 s with the model and 0.49 s without (the usual one); the slowest tenth 1.6 s
+against 1.2 s; the longest 2.2 s against 1.9 s. The AI's file grows from 6.4 to 8.4 MB. Fast enough, so it is on in the quick version.
+
+**A freeze found on the way, fixed:** when units of both players ended a turn out of coherency (03.03), the room asked only the active player, and a game with a new-AI seat stood still. It has nothing to do
+with the model. The test games had a workaround of their own (`one-device.ts`) that hid it; that is gone, and the room now asks each player about their own units (`seats.apart`).
+
 ## The setup model (deployment) (started 2026-12-31, approved by the user the same day)
 
 Written down before any result.
