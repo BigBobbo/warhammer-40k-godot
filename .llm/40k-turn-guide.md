@@ -84,6 +84,7 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 | M21 | Units leave a transport before it moves if they still want to move and charge; after it has moved they can't charge (18.04) | **Yes** |
 | M22 | Reserves: bring them where they score or threaten at once | **Yes** |
 | M23 | Move in the right order: whoever is in the way first, whoever depends on others last | **Partly.** The best-looking move goes first |
+| M24 | A unit that lost models may be split up (03.03: every model within 2" of another). Bring it together again with any move, or models are removed at the end of the turn | **Yes** |
 
 ## Shooting phase
 
@@ -98,6 +99,7 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 | H7 | Clear the screen first, so that others can shoot or charge what's behind it | **No** |
 | H8 | Don't shoot away the closest models of a unit you want to charge: the charge gets longer | **No** |
 | H9 | Explosives (15.05): six dice within 8", a mortal wound on each 4+ | **No.** Never used |
+| H10 | A leader whose unit is dead is a unit of its own, and easy to kill: worth a few guns | **Yes**, since 2026-12-31. Before that the AI overlooked it |
 
 ## Charge phase
 
@@ -168,3 +170,4 @@ A low count is a hint, not a verdict: a good player breaks every one of these ti
 |---|---|
 | 2026-12-30 | First version. ★ tips from the user: staying hidden after the enemy's move (S1, M1, M3), just behind terrain (M2), seeing what you want to shoot (M8), best targets for strong shooters (M9), and the agreed "hidden now, clear shot next turn" (M10) |
 | 2026-12-30 | Two gaps closed: the AI knows a unit in a fight is hard to shoot (M7), and light terrain counts for Hidden (M3), in the web game's own rules as well |
+| 2026-12-31 | From the games between random lists: a split unit (M24), a leader left alone (H10) |

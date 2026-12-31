@@ -31,6 +31,7 @@ import type { HookEnv } from '../codex/hooks.ts';
 import type { Change } from '../core/diff.ts';
 import type { CoreHooks, EngineOptions, PhaseRegistry, SeatConfig, State, TurnEndingHook } from '../core/registry.ts';
 import { onMovesEnded } from '../missions/primary/published.ts';
+import { freeLeaders } from '../rules/free-leaders.ts';
 import { SeedSource } from '../rng/seeds.ts';
 import type { LeaderPairings, LeaderPairingsData } from '../data/leaders/pairings.ts';
 import type { TerrainLayouts } from '../data/terrain/layouts.ts';
@@ -267,7 +268,8 @@ const PHASE_NAMES = ['Formations', 'Deployment', 'Redeployment', 'Roll Off', 'Sc
  */
 export function coreHooksFromCodex(codex: CodexHooks): CoreHooks {
   return {
-    onPhaseExit(ctx, state): Change[] | void {
+    onPhaseExit(ctx, state, _from, _to, tx): Change[] | void {
+      freeLeaders(ctx, state, Object.keys((state.units ?? {}) as object), 'phase_exit', tx); // GODOT DEFECT LEADER-LEFT-BEHIND: whatever killed the unit
       if (!codex.has('resolve_superior_creation')) return;
       const env: HookEnv = { ctx, state };
       const r = codex.first('resolve_superior_creation', env) as { diffs?: Change[] } | undefined;
