@@ -25,6 +25,7 @@ import { runTurnEndingHooks } from '../../core/hooks.ts';
 import { firstTurnPlayer } from '../../core/queries.ts';
 import { MAX_BATTLE_ROUNDS, Phase, UnitStatus } from '../../state/schema.ts';
 import { checkAttachedUnitCoherency, oneGroup } from '../../rules/coherency.ts';
+import { freeLeaders } from '../../rules/free-leaders.ts';
 import { modelDistanceInches } from '../../rules/transports.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
@@ -41,7 +42,6 @@ import {
   disembarkMarkerResetChanges,
   endedTurnFlagResetChanges,
   flagResetChanges,
-  freeLeaders,
 } from './turn-end.ts';
 import { owned } from '../../core/diff.ts';
 import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';

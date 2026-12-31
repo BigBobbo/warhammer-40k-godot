@@ -165,14 +165,15 @@ export function worth(look: Look, prices: Prices, foes: readonly Body[], b: Body
   return look.judge.winChance(with1(look, b, moved), look.seat) + followUp(look, prices, moved, can, foes);
 }
 
-function flight(b: Body): MoveOptions[] {
-  // 21.03: FLY units may take to the skies: 2" less, over everything
-  return has(b, 'FLY') ? [{}, { flying: true }] : [{}];
+function flight(look: Look, b: Body): MoveOptions[] {
+  // 21.03: FLY units may take to the skies: 2" less, over everything, unless something keeps them on the ground (Madcap Artillery)
+  const { ctx, state } = look.rules;
+  return has(b, 'FLY') && !ctx.codex.any('cannot_take_to_skies', { ctx, state }, b.id) ? [{}, { flying: true }] : [{}];
 }
 const reachFor = (inches: number, o: MoveOptions): number => (o.flying ? Math.max(0, inches - 2) : inches);
 
 /** Every place on the list for one kind of move: the whole grid, and the guides when asked for. */
-export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
+export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, withGuides: boolean, opts: readonly MoveOptions[] = flight(look, b), more: (cap: number, o: MoveOptions) => readonly (MoveSpot & { guide?: string })[] = () => []): Idea[] {
   const can = doing(look, b, kind);
   const now = followUp(look, prices, b, doing(look, b, 'STAY'), foes);
   const flags = kind === 'ADVANCE' ? { advanced: true, moved: true } : kind === 'FALL_BACK' ? { fell_back: true, moved: true } : { moved: true };
@@ -209,7 +210,7 @@ export function moveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: 
   return out;
 }
 
-function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(b), keep = how.keep): Option[] {
+function moves(look: Look, prices: Prices, foes: readonly Body[], b: Body, kind: Kind, inches: number, first: Dict | null, how: How, opts: readonly MoveOptions[] = flight(look, b), keep = how.keep): Option[] {
   const out: Option[] = [];
   const can = doing(look, b, 'STAY');
   const stay = how.score ? how.score(b, b, 'STAY', false, can) : look.judge.winChance(look.world, look.seat) + followUp(look, prices, b, can, foes);

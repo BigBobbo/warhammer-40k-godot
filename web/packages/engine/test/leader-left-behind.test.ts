@@ -51,4 +51,11 @@ for (const fixed of [true, false]) {
     enforceCoherencyHook(ctx, state, 1, tx);
     check(state);
   });
+
+  test(`${name}: the last bodyguard dies outside an attack (a bomb run): when the phase ends the leader ${fixed ? 'is a unit of its own' : 'stays tied to it'}`, () => {
+    const { ctx, state, tx } = table(fixed, false);
+    state.units.SQUAD.models[1].alive = false;
+    ctx.hooks.onPhaseExit(ctx, state, 7, 8, tx);
+    check(state);
+  });
 }
