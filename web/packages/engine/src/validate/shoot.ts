@@ -24,8 +24,7 @@ import { isTargetWithinEngagementRange } from '../rules/engagement.ts';
 import { actorEngaged, checkTargetVisibility, codexAny, getEligibleShooterModels, friendlyEngagementBlocks, getLoneOperativeRange, hasLoneOperative, isCloseQuartersWeapon, minDistanceToTargetRules, validateBlastTargeting } from '../rules/targeting.ts';
 import type { TargetingDeps } from '../rules/targeting.ts';
 import { withWeaponOwner } from '../weapons/catalog.ts';
-import { baseName, slug } from '../data/loadout/names.ts';
-import { splitCount } from '../data/loadout/resolver.ts';
+import { bearerUnitOf, gunCopies, gunOf } from '../rules/gun-copies.ts';
 
 export interface Validation {
   valid: boolean;
@@ -40,38 +39,34 @@ function isNull(v: unknown): boolean {
   return v === null || v === undefined;
 }
 
-/** How many of `gun` a model has: a unit of one model counts them in its wargear ("4x Big shoota"); otherwise one. */
-function gunCopies(unit: Dict, modelId: string, gun: string): number {
-  if (modelId.includes('@fd') || (get(unit, 'models', []) as Dict[]).length !== 1) return 1; // a gun borrowed through the Firing Deck is one gun
-  let n = 0;
-  for (const item of get(get(unit, 'meta', {}), 'wargear', []) as unknown[]) {
-    for (const part of str(item).split(',')) {
-      const c = splitCount(part.trim());
-      if (c !== null && slug(c[1]) === slug(gun)) n += c[0];
-    }
-  }
-  return Math.max(1, n);
+/** 04.01.03: the models of `modelIds` whose every copy of this gun is already assigned to another of its profiles. */
+export function modelsOnAnotherProfile(assigned: readonly Dict[], weaponId: string, modelIds: readonly unknown[], actorUnitId: string, board: Dict): string[] {
+  const units = get(board, 'units', {}) as Dict;
+  const actor = get(units, actorUnitId, {}) as Dict;
+  const gun = gunOf(weaponId, board);
+  const others = assigned.filter((a) => str(get(a, 'weapon_id', '')) !== weaponId && gunOf(str(get(a, 'weapon_id', '')), board) === gun);
+  return modelIds.map(str).filter((modelId) => {
+    const used = others.filter((a) => (get(a, 'model_ids', []) as unknown[]).includes(modelId)).length;
+    return used > 0 && used >= gunCopies(bearerUnitOf(modelId, actor, board), modelId, gun);
+  });
 }
 
-/** GUN-TWICE: the guns named more often than the model has them, or (two profiles of one gun) at more than one target. */
+/** GUN-TWICE: the guns used more often than the model has them, whichever profiles and targets. */
 function gunsUsedTwice(assignments: readonly Dict[], actor: Dict, units: Dict, board: Dict, deps: TargetingDeps): string[] {
-  const used = new Map<string, { unit: Dict; modelId: string; gun: string; times: Map<string, number>; targets: Set<string> }>();
+  const used = new Map<string, { unit: Dict; modelId: string; gun: string; times: number }>();
   for (const a of assignments) {
     const weaponId = str(get(a, 'weapon_id', ''));
-    const gun = baseName(str(get(deps.getWeaponProfile(weaponId, board), 'name', weaponId)));
+    const gun = gunOf(weaponId, board);
     for (const m of get(a, 'model_ids', []) as unknown[]) {
       const modelId = str(m);
-      const unit = modelId.includes(':') ? (get(units, modelId.split(':')[0], actor) as Dict) : actor; // an attached character's model
-      const u = used.get(`${modelId}|${gun}`) ?? { unit, modelId, gun, times: new Map<string, number>(), targets: new Set<string>() };
+      const u = used.get(`${modelId}|${gun}`) ?? { unit: bearerUnitOf(modelId, actor, board), modelId, gun, times: 0 };
       used.set(`${modelId}|${gun}`, u);
-      u.times.set(weaponId, (u.times.get(weaponId) ?? 0) + 1);
-      u.targets.add(str(get(a, 'target_unit_id', '')));
+      u.times++;
     }
   }
   const errors: string[] = [];
   for (const u of used.values()) {
-    const most = Math.max(u.targets.size, ...u.times.values());
-    if (most > 1 && most > gunCopies(u.unit, u.modelId, u.gun)) {
+    if (u.times > 1 && u.times > gunCopies(u.unit, u.modelId, u.gun)) {
       errors.push(gdFormat("'%s' of model '%s' is used more than once — each weapon shoots once, at one target", [u.gun, u.modelId]));
     }
   }
