@@ -11,7 +11,8 @@ import { cloneValue, Tx } from '@w40k/engine/core';
 import { initializeSecondariesForGame } from '@w40k/engine/missions';
 import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engine/missions/primary';
 import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getDeckSize, getPendingSecondaryScores, inDrawersCommand, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
-import { getNewlyDrawnMissions } from '@w40k/engine/phases/command';
+import { godotDefect } from '@w40k/engine/engine';
+import { getNewlyDrawnMissions, secondarySwapRefusal } from '@w40k/engine/phases/command';
 import { factionName } from './game-over.ts';
 import { Phase } from '@w40k/engine/state';
 import { engineAccepts } from './forms.ts';
@@ -445,7 +446,11 @@ export function secondaryReviewRequest(ctx: EngineContext, state: State): Decisi
   const deck = getDeckSize(state, player);
   const active = getActiveMissions(state, player) as unknown as Dict[];
   const options: PromptOption[] = [];
-  if (cp >= 1 && deck > 0) {
+  // GODOT DEFECT SECONDARY-SWAP: the swap is offered here, as the cards are drawn. Fixed: it belongs to the end of the
+  // Command phase (endphase.ts commandConfirm asks); here the player is told so.
+  const here = godotDefect(ctx, 'SECONDARY-SWAP');
+  const refusal = here ? '' : secondarySwapRefusal(ctx, state as never, player, true);
+  if (here && cp >= 1 && deck > 0) {
     for (const m of drawn) {
       const i = active.findIndex((a) => a.id === m.id);
       if (i < 0) continue;
@@ -454,8 +459,9 @@ export function secondaryReviewRequest(ctx: EngineContext, state: State): Decisi
       options.push({ id: `replace:${String(m.id)}`, label: 'Replace this mission (1 CP)', detail: 'Spend 1 CP to put this mission back in your deck and draw a different one', group: String(m.name ?? m.id), tone: 'primary', action });
     }
   }
-  const info =
-    cp >= 1 && deck > 0
+  const info = !here
+    ? refusal !== '' ? refusal : `Once per battle, at the end of your Command phase, you may spend 1 CP to discard one of your secondary cards and draw a new one: you are asked when you press End Command Phase.\nYou have ${cp} CP | Deck: ${deck} cards remaining`
+    : cp >= 1 && deck > 0
       ? `You may spend 1 CP to replace one mission (it returns to your deck).\nYou have ${cp} CP | Deck: ${deck} cards remaining`
       : cp < 1
         ? `Not enough CP to replace a mission (need 1 CP, have ${cp})`
