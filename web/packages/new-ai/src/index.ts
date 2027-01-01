@@ -14,6 +14,8 @@ export { createMoveModel } from './models/movement.ts';
 export type { MoveModel, MoveWeights } from './models/movement.ts';
 export { createGeneralMoveModel } from './models/general-movement.ts';
 export type { GeneralMoveWeights } from './models/general-movement.ts';
+export type { ActModel, ActPhase, GeneralActionWeights } from './models/general-action.ts';
+export { ACTS, createActExpert, createActModel } from './acts/index.ts';
 export type { Lean, Leanings } from './leanings.ts';
 export { createPlacement } from './placement/index.ts';
 export type { PlacementMaker, PlacementTool } from './placement/index.ts';

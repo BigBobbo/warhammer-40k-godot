@@ -1,5 +1,6 @@
 // Small helpers every expert may use: what a unit is worth (always asked of the judge, so a new judge
 // changes every expert) and what a unit can still do this turn from where it stands.
+import { astartesDoctrines } from '@w40k/engine/codex';
 import { chanceToLose, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { twoD6 } from '../facts/dice.ts';
@@ -100,6 +101,9 @@ export function followUp(look: Look, prices: Prices, b: Body, can: Doing, foes: 
 }
 
 export const flag = (b: Body, k: string): boolean => Boolean(b.flags[k]);
+
+/** The Combat Doctrines (Space Marines) active for the unit: they are kept with the army, not among the unit's own flags. */
+export const doctrines = (look: Look, b: Body): readonly string[] => astartesDoctrines.groupDoctrines(look.rules.state as Dict, ((look.rules.state.units as Dict)[b.id] ?? {}) as Dict);
 
 /** `spots` as the engine's per-unit position lists; every unit of the group gets one entry per model (null: dead). */
 export function groupPositions(look: Look, b: Body, at: Layout): Record<string, { positions: ({ x: number; y: number } | null)[]; rotations: number[] }> {
