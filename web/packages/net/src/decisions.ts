@@ -219,7 +219,7 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
       if (Number(state.meta?.phase) !== d.phase || Object.keys(sel).length === 0 || Number(sel.selecting_player) !== d.player) return false;
       // the units it lists can die in the very step that asks (a destroyed neighbour's mortal wounds, seed 15460015): with none of them
       // left there is nobody to pick and the room must wait on the seat the Fight step goes on with (12.04)
-      const listed = Object.keys((sel.eligible_units ?? {}) as Dict);
+      const listed = Object.keys((d.data.eligible_units ?? {}) as Dict); // the question's own list: the fight may still keep an older one
       return listed.length === 0 || listed.some((id) => (((state.units as Dict | undefined)?.[id]?.models ?? []) as Dict[]).some((m) => m.alive !== false));
     },
   },
