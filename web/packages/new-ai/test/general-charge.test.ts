@@ -23,7 +23,7 @@ function play(seed: number, rounds: number, charge: typeof chargeExpert): Return
 
 test('the list of charge ends: every one engaged with its targets; today\'s are among them; the rules take nearly all of them, the random ones too', () => {
   const n = { listed: 0, refused: 0, any: 0, anyRefused: 0, landings: 0, bent: 0 };
-  play(17000020, 3, { ...chargeExpert, suggest(look: Look) {
+  play(17000030, 3, { ...chargeExpert, suggest(look: Look) { // a game with charges that have to go round something
     const a = look.offers.find((x) => x.type === 'APPLY_CHARGE_MOVE');
     const b = a && look.world.bodies.get(String(a.actor_unit_id));
     if (a && b) {
