@@ -9,7 +9,7 @@ all=$(echo "$all" | sort -u | awk -v p="$part" -v n="$parts" '(NR - 1) % n == p 
 for dir in $(echo "$all" | sed -E 's#^((packages)/[^/]+)/.*#\1#; t; s#.*#.#' | sort -u); do
   files=$(echo "$all" | if [ "$dir" = . ]; then grep -v ^packages/; else grep "^$dir/" | sed "s#^$dir/##"; fi)
   # shellcheck disable=SC2086
-  (cd "$dir" && node --no-warnings --test --test-concurrency=3 --test-reporter=tap $files > "$log/$(echo "$dir" | tr / _).tap" 2>&1)
+  (cd "$dir" && node --no-warnings --test --test-concurrency=3 --test-reporter=tap $files > "$log/$(echo "$dir" | sed 's#^[.]$#apps#' | tr / _).tap" 2>&1)
 done
 out=$here/farm/$name-$part.txt
 { git log -1 --format='%h %s'; echo "files: $(echo "$all" | wc -l)"; cat "$log"/*.tap | grep -E '^# (pass|fail|skipped|cancelled)' | awk '{n[$2] += $3} END {for (k in n) print k, n[k]}'
