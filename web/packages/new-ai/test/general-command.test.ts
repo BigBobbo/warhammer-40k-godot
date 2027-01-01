@@ -161,6 +161,8 @@ test('the card of a move tells the truth about the hand after it, and nothing of
       }
       turn = { seat: look.seat, held, holds: new Set(), said: new Map(ideas.flatMap((x, i): [string, string[]][] => (x.plan.kind === 'end' || x.plan.kind === 'hold a card' ? [[((x.plan.holds ?? []) as string[]).slice().sort().join(), held.filter((id) => value(i, `secondary.${id}`) === 0)]] : []))) };
       const other = look2(look);
+      // and other dice: ending the turn is rehearsed into the enemy's turn, and nothing thrown there may reach a card
+      other.rules.ctx.seeds.counter = 777000;
       const theirs = commandIdeasFor(other, d);
       assert.deepEqual(theirs.map((i) => i.plan), ideas.map((i) => i.plan), 'the same plans whatever the order of the deck');
       assert.deepEqual(cardsFor(other, theirs).cards.map(written), cards.map(written), 'and the same cards');
