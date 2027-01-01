@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.3",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI always finds room for armies with many big bases",
+      "changes": [
+        "The new AI could get stuck in deployment with an army of many very large bases (for example three Squigbuggies, three Wartrikes and a Hunta Rig): the first ones took the room of the last. It now keeps room for all of them."
+      ]
+    },
+    {
       "version": "1.248.2",
       "date": "2027-01-01",
       "summary": "Web game: the new AI takes its Movement phase about twice as fast",

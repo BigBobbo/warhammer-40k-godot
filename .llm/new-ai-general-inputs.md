@@ -374,6 +374,11 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 - Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
   default lists. The number of deployments that go to the judge is set on other games before that.
 
+- 2027-01-01, 03:10 UTC, found in the trial matches: seed 12004003 never got past deployment. Today's version gets stuck there too: its first big models left no room for a 150 mm base, and the rules know no way
+  out for a unit that can't be set up. Fixed in the deployment code for both versions (1.248.3): plans that leave a bulky unit out are dropped, and if all do, the zone is packed from a corner.
+  `scripts/crowded.ts` sets up only crowded armies, to look for more. Trial matches before this have one such seed.
+- 02:10 UTC: the networks now run side by side (1.248.2): movement about 2.7 times as fast, setup 1.7 times, same moves.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
