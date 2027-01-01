@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.2",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI takes its Movement phase about twice as fast",
+      "changes": [
+        "The new AI works out its moves faster (its movement took a little over a third of the time in our test), most of all with large armies. It makes the same moves as before."
+      ]
+    },
+    {
       "version": "1.248.1",
       "date": "2027-01-01",
       "summary": "Web game: the new AI that thinks ahead also moves better",
