@@ -5,6 +5,7 @@
 // as plain numbers and flags. actOf only applies what the plan says, so play and dealing see the same card.
 import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { Phase } from '@w40k/engine/state';
+import { DECK } from '../cards/build.ts';
 import { twoD6 } from '../facts/dice.ts';
 import { commandExpert } from '../experts/command.ts';
 import type { Expert, Look, Option, Outcome } from '../experts/types.ts';
@@ -51,6 +52,8 @@ export type CommandPlan = Plan & {
   readonly holds?: readonly string[];
   /** Which mission card in hand goes. */
   readonly card?: number;
+  /** Mission cards (by id) that leave the hand as the turn ends: those scored. */
+  readonly gone?: readonly string[];
   /** Command Points it brings, or costs (less than 0). */
   readonly cp?: number;
   /** Points it books at once. */
@@ -90,6 +93,9 @@ function changedBy(u: Body, x: Patch): Body | null {
   return x.hurt === undefined ? v : hurt(v, x.hurt);
 }
 
+/** The card a swap draws: it is in the hand afterwards and nobody knows which it is. */
+const UNSEEN: Dict = { id: 'unseen' };
+
 function actOf({ world, seat }: Sight, plan: Plan): Act {
   const p = plan as CommandPlan;
   const b = p.unit === undefined ? undefined : bodyOf(world, p.unit);
@@ -97,7 +103,8 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   const more: Partial<World> = {
     ...(p.cp ? { cp: { ...world.cp, [seat]: world.cp[seat] + p.cp } } : {}),
     ...(p.vp ? { vp: { ...world.vp, [seat]: world.vp[seat] + p.vp } } : {}),
-    ...(p.card === undefined ? {} : { cards: { ...world.cards, [seat]: world.cards[seat].filter((_c, i) => i !== p.card) } }),
+    // only ever cards that go: which one is drawn next is nobody's to know
+    ...(p.card === undefined && !p.gone ? {} : { cards: { ...world.cards, [seat]: [...world.cards[seat].filter((c, i) => i !== p.card && !p.gone?.includes(String(c.id))), ...(p.kind === 'swap a card' ? [UNSEEN] : [])] } }),
   };
   const after = changed.length === 0 && Object.keys(more).length === 0 ? world : withBodies(world, changed, more);
   const targets: ActTarget[] = [];
@@ -115,7 +122,10 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   return { kind: p.kind, unit: b?.id ?? null, targets, after, can };
 }
 
-const card: ActCard = { phase: 'command', kinds: KINDS, more: [], battle: false, actOf };
+/** What the user has said yes to (.llm/new-ai-phase-models.md, addition 6): the own Command Points and which mission cards are held. */
+export const HAND: readonly string[] = ['battle.myCp', 'battle.myCardCount', ...DECK.map((id) => `secondary.${id}`)];
+
+const card: ActCard = { phase: 'command', kinds: KINDS, more: [], battle: HAND, actOf };
 
 // ── the list of moves ───────────────────────────────────────────────────
 
@@ -140,15 +150,33 @@ const DOCTRINE: Readonly<Record<string, CommandKind>> = { devastator: 'doctrine:
 
 const say = (look: Look, a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? look.seat }; };
 
-type Seen = { cp: number; vp: number; patches: Patch[] };
+/** The end of the turn stops to ask before any card is scored. What gets it going again: a model taken off for coherency (which one
+ *  does not change what is scored), or no to the question; then the turn is ended again. [] where the turn is not waiting. */
+function onwards(state: Dict, actions: readonly Dict[], asked: Dict | undefined): Dict[] {
+  const end = actions.find((a) => a.type === 'END_SCORING');
+  if (!end) return [];
+  const s = (state.phase_state?.scoring ?? {}) as Dict;
+  const off = s._awaiting_coherency_removal ? (s._coherency_removal_pending as Dict[])[0] : undefined;
+  if (off) return [{ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: off.unit_id, model_id: (off.offenders as unknown[])[0], player: off.player }];
+  if (actions.at(-1)!.type === 'REMOVE_MODEL_FOR_COHERENCY') return [end];
+  if (actions.at(-1) !== end || !asked) return [];
+  const unit = { unit_id: (asked.data as Dict | undefined)?.unit_id };
+  const no = asked.kind === 'card_action' ? { type: 'SKIP_CARD_ACTION' } : asked.kind === 'acrobatic_escape' ? { type: 'DECLINE_ACROBATIC_ESCAPE_VANISH', ...unit }
+    : asked.kind === 'end_turn_redeploy' ? { type: 'DECLINE_END_TURN_REDEPLOY', ...unit } : null;
+  return no ? [{ ...no, player: asked.player }, end] : [];
+}
+
+type Seen = { cp: number; vp: number; gone: string[]; patches: Patch[] };
 /** What the engine makes of one run of a move, and the wounds each unit lost in it. */
 type Run = Seen & { readonly lost: ReadonlyMap<string, number> };
 
 /** One run of these actions on the private copy: the Command Points, the points and the units that come out of it different. */
 function run(look: Look, actions: readonly Dict[]): Run | string {
   let out: Run | null = null;
+  let more: Dict[] = [];
   const units = new Set(Object.keys(look.rules.state.units as Dict));
-  const done = look.rules.rehearse(actions, (state) => {
+  const done = look.rules.rehearse(actions, (state, last) => {
+    more = onwards(state as Dict, actions, last.events.find((e) => e.type === 'decision_required') as Dict | undefined);
     // A split (Unleash the Lions) makes units the cards of this move don't have: the models go into them, none is lost.
     const split = Object.keys((state as Dict).units as Dict).some((id) => !units.has(id));
     const was = look.world;
@@ -172,9 +200,15 @@ function run(look: Look, actions: readonly Dict[]): Run | string {
       };
       if (Object.keys(p).length > 1) patches.push(p);
     }
-    out = { cp: now.cp[look.seat] - was.cp[look.seat], vp: now.vp[look.seat] - was.vp[look.seat], patches, lost };
-  });
-  return done.ok ? out! : String(done.error);
+    const held = new Set(now.cards[look.seat].map((c) => String(c.id)));
+    const gone = was.cards[look.seat].map((c) => String(c.id)).filter((id) => !held.has(id));
+    out = { cp: now.cp[look.seat] - was.cp[look.seat], vp: now.vp[look.seat] - was.vp[look.seat], gone, patches, lost };
+  }, true);
+  if (!done.ok) return String(done.error);
+  // (far more steps than any turn asks for, should the engine not move on)
+  if (more.length === 0 || actions.length >= 40) return out!;
+  const next = run(look, [...actions, ...more]);
+  return typeof next === 'string' ? out! : next;
 }
 
 /** How many throws a move that rolls dice is tried with, and the moves found to roll any (label: times listed), for the report. */
@@ -220,7 +254,7 @@ function seen(look: Look, actions: readonly Dict[]): (Seen & { ways?: { p: numbe
     const q: Patch = { ...p, ...(mean > 0 ? { hurt: Math.round(mean * 100) / 100 } : {}) };
     return Object.keys(q).length > 1 ? [q] : [];
   });
-  return { cp: first.cp, vp: first.vp, patches, ways: often.map((w) => ({ p: w.n / runs.length, patches: w.patches })) };
+  return { cp: first.cp, vp: first.vp, gone: first.gone, patches, ways: often.map((w) => ({ p: w.n / runs.length, patches: w.patches })) };
 }
 
 /** One move with what the judge is to look at: the battle as the plan expects it, unless told otherwise. */
@@ -312,6 +346,9 @@ function commandIdeas(look: Look): Idea[] {
   return out.filter((x): x is Idea => x !== null);
 }
 
+/** What ending the turn books: points, and the scored cards leave the hand. */
+const booked = (got: { vp: number; gone: readonly string[] }): { vp?: number; gone?: readonly string[] } => ({ ...(got.vp ? { vp: got.vp } : {}), ...(got.gone.length > 0 ? { gone: got.gone } : {}) });
+
 /** The end of the own turn: discard a card, end the turn (which scores every met card), or hold cards back and end it. */
 function endIdeas(look: Look): Idea[] {
   const out: (Idea | null)[] = [];
@@ -321,7 +358,7 @@ function endIdeas(look: Look): Idea[] {
     if (type === 'END_SCORING') {
       // The card of the move says what is booked now; the judge keeps looking at the cards in hand, as it does today.
       const got = seen(look, [say(look, a)]);
-      out.push(idea(look, 'end the turn', { kind: 'end', ...(got?.vp ? { vp: got.vp } : {}) }, [say(look, a)], [{ p: 1, world: look.world }]));
+      out.push(idea(look, 'end the turn', { kind: 'end', ...(got ? booked(got) : {}) }, [say(look, a)], [{ p: 1, world: look.world }]));
     } else if (type === 'HOLD_SECONDARY') {
       continue; // listed below, together with the end of the turn
     } else if (type === 'DISCARD_SECONDARY') {
@@ -344,7 +381,7 @@ function endIdeas(look: Look): Idea[] {
     if (!got) continue;
     const ids = held.map((a) => String(a.mission_id));
     const names = ids.map((id) => String(cards.find((c) => c.id === id)?.name ?? id)).join(', ');
-    out.push(idea(look, `hold ${names}`, { kind: 'hold a card', holds: ids, ...(got.vp ? { vp: got.vp } : {}) }, actions, [{ p: 1, world: look.world }]));
+    out.push(idea(look, `hold ${names}`, { kind: 'hold a card', holds: ids, ...booked(got) }, actions, [{ p: 1, world: look.world }]));
   }
   return out.filter((x): x is Idea => x !== null);
 }

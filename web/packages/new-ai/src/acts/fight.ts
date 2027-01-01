@@ -84,5 +84,5 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   return { kind: p.kind, unit: b.id, targets: facing(world, b).map((d): ActTarget => ({ unit: d.id })), after: p.cp === undefined ? world : { ...world, cp: { ...world.cp, [seat]: world.cp[seat] + p.cp } } };
 }
 
-const card: ActCard = { phase: 'fight', kinds: KINDS, more: [], battle: false, actOf };
+const card: ActCard = { phase: 'fight', kinds: KINDS, more: [], battle: [], actOf };
 export const fightPart: ActPart = { card, expert: (o) => choosing(fightExpert, fightPlan, o) };
