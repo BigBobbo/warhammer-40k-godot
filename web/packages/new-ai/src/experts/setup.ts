@@ -209,7 +209,8 @@ function scored(look: Look, model: MoveModel, o: SetupOptions): Option[] {
   const score = model.scorer(look.world);
   if (!score) return deployment(look);
   const ideas = deployIdeas(look, o.guides ?? false);
-  if (ideas.length === 0) return simple(look);
+  // nothing on the rough grid: today's layouts, which look closer (a bare offer has no positions and nobody can send it)
+  if (ideas.length === 0) return deployment(look);
   const list = ideas.map((i) => ({ i, v: score(i.unit, i.at, 'ARRIVE', false, STANDS) })).sort((a, b) => b.v - a.v);
   const top: DeployIdea[] = [];
   for (const { i } of list) {
@@ -246,7 +247,8 @@ function squeeze(look: Look, units: readonly Body[], zone: readonly Pt[]): Optio
   return [...units].sort((a, b) => size(b) - size(a)).map((b, i) => {
     const option = (actions: Dict[], world: World): Option => ({ by: NAME, label: `deploy ${b.name} where it fits`, actions, outcomes: [{ p: 1, world, bonus: -1 - i / 100 }] });
     return { ...option([], look.world), finish: () => {
-      for (const p of look.place.setupSpots(b, { zone }, 1)) {
+      // a big base may fit in only a few places: look closer before giving up
+      for (const spacing of [1, 0.5, 0.25]) for (const p of look.place.setupSpots(b, { zone }, spacing)) {
         const at = look.place.setup(b, p, { zone });
         if (at) return option([putDown(look, b, at)], withBodies(look.world, [[b.id, placed(b, at.spots)]]));
       }
