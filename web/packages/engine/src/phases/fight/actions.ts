@@ -40,8 +40,10 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
   if (offers && epic !== undefined && String(get(epic, 'unit_id', '')) === L.active_fighter_id) {
     const unitId = String(epic.unit_id);
     const player = gdInt(get(epic, 'player', 0));
+    const characters = (get(epic, 'epic_challenge_characters', []) ?? []) as Dict[]; // more than one CHARACTER: one offer each (EPIC-ONE-MODEL fixed)
     return [
-      { type: 'USE_EPIC_CHALLENGE', unit_id: unitId, player, description: `EPIC CHALLENGE (1 CP): ${unitId}'s melee attacks gain [PRECISION]` },
+      ...characters.map((c) => ({ type: 'USE_EPIC_CHALLENGE', unit_id: unitId, character_id: c.unit_id, player, description: `EPIC CHALLENGE (1 CP): ${String(c.name)}'s melee attacks gain [PRECISION]` })),
+      ...(characters.length > 0 ? [] : [{ type: 'USE_EPIC_CHALLENGE', unit_id: unitId, player, description: `EPIC CHALLENGE (1 CP): ${unitId}'s melee attacks gain [PRECISION]` }]),
       { type: 'DECLINE_EPIC_CHALLENGE', unit_id: unitId, player, description: 'Decline EPIC CHALLENGE' },
     ];
   }

@@ -5,14 +5,14 @@ import type { Decision } from '@w40k/net';
 import { dist, PX } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
 import { bodyGap, engaged, ENGAGED } from '../facts/threat.ts';
-import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
+import { centre, dropped, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { MoveKind, MoveModel, MoveScorer } from '../models/movement.ts';
 import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
 import { coherent } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
 import { guides } from './guides.ts';
-import { best, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
+import { best, doctrines, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
 import type { Doing } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
@@ -152,9 +152,13 @@ export function doing(look: Look, b: Body, kind: Kind | 'STAY' | 'ARRIVE'): Doin
   const lets = (k: string): boolean => flag(b, k);
   const can = !flag(b, 'cannot_charge');
   if (look.world.turn !== b.owner) return { guns: 'none', charge: false }; // a move in the enemy's turn: nothing follows it now
+  // Combat Doctrines: Assault "that advance move does not prevent this unit from being eligible to declare a charge"; Devastator
+  // "This unit's ranged attacks have [ASSAULT]"; Tactical "that fall-back move does not prevent this unit from being eligible
+  // to shoot and eligible to declare a charge"
+  const doctrine = (d: string): boolean => doctrines(look, b).includes(d);
   switch (kind) {
-    case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') };
-    case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') };
+    case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') || doctrine('devastator') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') || doctrine('assault') };
+    case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') || doctrine('tactical') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') || doctrine('tactical') };
     default: return { guns: 'all', charge: can };
   }
 }
@@ -340,7 +344,7 @@ function overlapsZone(at: Pt, r: number, zone: readonly Pt[]): boolean {
 /** Every place on the list for setting a unit up from reserve. `more`: places to add (spacing 2.5" otherwise). */
 export function arriveIdeas(look: Look, prices: Prices, foes: readonly Body[], b: Body, type = 'PLACE_REINFORCEMENT', mover = true, more: (rules: SetupRules) => readonly Pt[] = () => []): Idea[] {
   const can: Doing = mover ? { guns: 'all', charge: !isAircraft(b) } : { guns: 'none', charge: false };
-  const at = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { arrived: true });
+  const at = (p: Pt): Body => dropped(b, p, { arrived: true });
   return arrivals(look, b).flatMap((way) => {
     const list = look.place.setupSpots(b, way.rules, 2.5);
     const idea = (p: Pt, guide?: string): Idea => {
@@ -404,7 +408,7 @@ export function disembarkIdeas(look: Look, prices: Prices, foes: readonly Body[]
   const rules: SetupRules = { away: ENGAGED + 2, test: (m, at) => Math.max(0, bodyGap({ ...b, models: [{ ...m, base: { ...m.base, x: at.x, y: at.y, rot: at.rot } }] }, carrier)) + 2 * m.base.r <= range - 2 && dist(at, hull) > 0 };
   // 18.04: no charge after getting out of a transport that has moved, unless it is an assault disembark (18.06)
   const can: Doing = { guns: 'all', charge: !drove || assault };
-  const spread = (p: Pt): Body => placed(b, b.models.map((m) => ({ x: p.x, y: p.y, rot: m.base.rot })), { disembarked: true });
+  const spread = (p: Pt): Body => dropped(b, p, { disembarked: true });
   // stepping out before the transport moves leaves the unit's own move to come
   const later = (p: Pt): number => {
     let top = worth(look, prices, foes, b, spread(p), can);
