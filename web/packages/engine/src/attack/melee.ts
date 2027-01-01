@@ -122,6 +122,30 @@ export interface MeleeHitsResult {
 }
 
 /** _resolve_melee_assignment_hits (PHASES 1-4: attacks, combat stats, abilities, hit rolls). */
+/** The [CLEAVE X] dice `modelCount` models of `attacker` gather with a weapon against `targetId` (24.06). */
+function cleaveDice(env: AttackEnv, attacker: Dict, targetId: string, weaponId: string, board: Dict, modelCount: number, grantedX: number): number {
+  let cleaveX = getCleaveValue(weaponId, board, env.tables);
+  if (truthy(get(flagsOf(attacker), 'effect_grant_cleave_1', false))) cleaveX = Math.max(cleaveX, 1);
+  if (truthy(get(flagsOf(attacker), 'ork11e_mow_em_down', false))) cleaveX = cleaveX > 0 ? cleaveX + 1 : 1;
+  if (grantedX > cleaveX) cleaveX = grantedX;
+  const intoTheFray = gdIntOf(env.ctx.codex.sum('melee_cleave', env, attacker));
+  if (cleaveX < intoTheFray) cleaveX = intoTheFray;
+  if (cleaveX <= 0) return 0;
+  const dice = cleaveBonusDice(cleaveX, attachedUnitAliveModelCount(targetId, board), true);
+  // GODOT DEFECT CLEAVE-PER-MODEL (copied): the dice are added once for the whole group. Fixed (24.06: "Each time you
+  // gather attack dice for a [CLEAVE] weapon"): once for every weapon, so for every model that strikes with it.
+  return godotDefectOn(board, 'CLEAVE-PER-MODEL') ? dice : dice * modelCount;
+}
+
+/** The same for a preview (the attack dialog), with the grants read from the board. */
+export function meleeCleavePreview(env: AttackEnv, attackerId: string, targetId: string, weaponId: string, board: Dict, modelCount: number): number {
+  const units = get(board, 'units', {}) as Dict;
+  const attacker = get(units, attackerId, {}) as Dict;
+  const target = get(units, targetId, {}) as Dict;
+  if (isEmpty(attacker) || isEmpty(target) || modelCount <= 0) return 0;
+  return withWeaponOwner(attackerId, () => cleaveDice(env, attacker, targetId, weaponId, board, modelCount, gdIntOf(F.cus11eMeleeGrants(env, attacker, target, board).cleave)));
+}
+
 function resolveMeleeAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): MeleeHitsResult {
   const result: MeleeHitsResult = { diffs: [], dice: [], log_text: '', early_exit: false, no_hits: false };
   const tables = env.tables;
@@ -242,19 +266,10 @@ function resolveMeleeAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actor
   }
   const mg = F.cus11eMeleeGrants(env, attacker, target, board);
   // 11e [CLEAVE X] (24.06)
-  let cleaveX = getCleaveValue(weaponId, board, tables);
-  if (truthy(get(flagsOf(attacker), 'effect_grant_cleave_1', false))) cleaveX = Math.max(cleaveX, 1);
-  if (truthy(get(flagsOf(attacker), 'ork11e_mow_em_down', false))) cleaveX = cleaveX > 0 ? cleaveX + 1 : 1;
-  if (gdIntOf(mg.cleave) > cleaveX) cleaveX = gdIntOf(mg.cleave);
-  const intoTheFray = gdIntOf(env.ctx.codex.sum('melee_cleave', env, attacker));
-  if (cleaveX < intoTheFray) cleaveX = intoTheFray;
-  if (cleaveX > 0) {
-    const cm = attachedUnitAliveModelCount(targetId, board);
-    const extra = cleaveBonusDice(cleaveX, cm, true);
-    if (extra > 0) {
-      totalAttacks += extra;
-      for (let j = 0; j < extra; j++) wsPerAttack.push(profileWs);
-    }
+  const extraCleave = cleaveDice(env, attacker, targetId, weaponId, board, modelCount, gdIntOf(mg.cleave));
+  if (extraCleave > 0) {
+    totalAttacks += extraCleave;
+    for (let j = 0; j < extraCleave; j++) wsPerAttack.push(profileWs);
   }
   if (totalAttacks === 0) {
     result.log_text = gdFormat('No valid attacking models (0/%d in engagement range)', [totalAlive]);
