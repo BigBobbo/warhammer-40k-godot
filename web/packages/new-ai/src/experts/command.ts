@@ -123,7 +123,8 @@ function endOfTurn(look: Look): Option[] {
     else if (a.type === 'DISCARD_SECONDARY') {
       const card = cards[Number(a.mission_index)];
       const now = look.world.table.objectives.map((o) => controller(look.world, o));
-      if (!card || cardValue(card, look.world, look.seat, now) > 0) continue; // it scores as the turn ends
+      // it scores as the turn ends: by our own count, or its points are already waiting to be booked (throwing it away loses them)
+      if (!card || Number(card.pending_score_vp ?? 0) > 0 || cardValue(card, look.world, look.seat, now) > 0) continue;
       const cp = String(a.description).includes('gain 1 CP') ? prices.command() : 0;
       out.push(step(look, NAME, `discard ${String(card.name)}`, [say(look, a)], look.world, cp + chance(look, 0.4 * (FRESH - cardHope(look, card))) - 0.002));
     }
