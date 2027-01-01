@@ -19,6 +19,8 @@
 // Oracles: test/damage-goldens.test.ts (40k/tools/parity/export_ai_damage_goldens.gd)
 // and test/damage-property.test.ts (tests/test_ai_combat_math_property.gd).
 
+import { gunCopies, gunName } from '@w40k/engine/rules';
+import { godotDefectOn } from '@w40k/engine/engine';
 import { f, vec, sub, divS, dist, truthy as vTruthy, type V } from '@w40k/engine/compat';
 import { isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
 import { hitProbability, woundProbability, saveProbability } from '@w40k/engine/attack';
@@ -643,7 +645,12 @@ export function estimateWeaponDamage(ctx: DamageCtx, weapon: Weapon, target: Uni
   attacks = k.attacks; pHit = k.p_hit; pWound = k.p_wound; pUnsaved = k.p_unsaved; damage = k.damage;
   const wpm = getTargetWoundsPerModel(target);
   if (wpm > 0) damage = Math.min(damage, wpm);
-  const carriers = isEmpty(shooter) ? 1 : weaponCarrierCount(shooter, weapon);
+  let carriers = isEmpty(shooter) ? 1 : weaponCarrierCount(shooter, weapon);
+  // GODOT DEFECT GUN-COPIES (copied): one gun of a kind per model. Fixed: a model fires every copy it carries.
+  if (!isEmpty(shooter) && !godotDefectOn(snapshot, 'GUN-COPIES')) {
+    const first = getAliveModels(shooter)[0];
+    if (first !== undefined && lowerStr(get(weapon, 'type', '')) !== 'melee') carriers *= gunCopies(shooter as Dict, String(get(first, 'id', '')), gunName(String(get(weapon, 'name', ''))));
+  }
   let raw = attacks * pHit * pWound * pUnsaved * damage * carriers;
   const fnp = getUnitFnp(target);
   if (fnp > 0) raw *= getFnpDamageMultiplier(fnp);

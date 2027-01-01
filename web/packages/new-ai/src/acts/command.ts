@@ -2,7 +2,7 @@
 // A first version that shows how a phase plugs in: it chooses from today's list. The phase's own work goes on in this file, in
 // experts/command.ts and in scripts/acts/command.ts.
 import { commandExpert } from '../experts/command.ts';
-import type { Option } from '../experts/types.ts';
+import type { Look, Option } from '../experts/types.ts';
 import type { Act, ActCard, ActTarget, Plan, Sight } from '../models/general-action.ts';
 import { choosing } from './part.ts';
 import type { ActPart } from './part.ts';
@@ -18,7 +18,7 @@ export type CommandPlan = Plan & {
 const KINDS = ['battle-shock test', 'stratagem', 'army rule', 'swap a card', 'discard a card', 'use', 'decline', 'choose', 'end'] as const;
 
 /** What an option of today's expert is, as a plan; null: none of the model's moves. */
-export function commandPlan(o: Option): CommandPlan | null {
+export function commandPlan(o: Option, look: Pick<Look, 'offers'>): CommandPlan | null {
   const a = o.actions[0] ?? {};
   const id = a.target_unit_id ?? a.unit_id ?? a.actor_unit_id;
   const unit = id === undefined || id === '' ? {} : { unit: String(id) };
@@ -29,7 +29,11 @@ export function commandPlan(o: Option): CommandPlan | null {
     case 'PLANT_WAAAGH_BANNER': return { kind: 'army rule', ...unit };
     case 'REPLACE_SECONDARY_MISSION':
     case 'USE_NEW_ORDERS': return { kind: 'swap a card', card: Number(a.mission_index), cp: -1 };
-    case 'DISCARD_SECONDARY': return { kind: 'discard a card', card: Number(a.mission_index) };
+    case 'DISCARD_SECONDARY': {
+      // a Command Point for it, unless that would be one too many this round; only the game's own offer says which
+      const pays = look.offers.some((x) => x.type === a.type && Number(x.mission_index) === Number(a.mission_index) && String(x.description).includes('gain 1 CP'));
+      return { kind: 'discard a card', card: Number(a.mission_index), ...(pays ? { cp: 1 } : {}) };
+    }
     case 'USE_COMMAND_REROLL': return { kind: 'use', ...unit, cp: -1 };
     case 'DECLINE_COMMAND_REROLL': return { kind: 'decline' };
     case 'RESOLVE_TEMPTING_TARGET': return { kind: 'choose', objective: String(a.objective_id) };

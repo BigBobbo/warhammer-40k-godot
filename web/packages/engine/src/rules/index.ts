@@ -7,6 +7,7 @@
 export * from './dice.ts';
 export * from './model-stats.ts';
 export * from './attached.ts';
+export * from './gun-copies.ts';
 export * from './unit-abilities.ts';
 export * as ledger from './modifier-ledger.ts';
 export type { Ledger, LedgerEntry, LedgerLine } from './modifier-ledger.ts';

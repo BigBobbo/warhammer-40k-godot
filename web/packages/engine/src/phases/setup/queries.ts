@@ -16,6 +16,7 @@ import { UnitStatus } from '../../state/schema.ts';
 import { deploymentZoneForPlayer, getUnit, isEmpty, notNull } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { servicesOf } from '../services.ts';
+import { cannotBeMoved } from '../../rules/immobile.ts';
 
 const env = (ctx: EngineContext, state: State) => ({ ctx, state });
 const keywordsOf = (u: Dict): unknown[] => (Array.isArray(u?.meta?.keywords) ? u.meta.keywords : []);
@@ -261,6 +262,7 @@ function transportInheritsScout(ctx: EngineContext, state: State, unitId: string
 
 /** GameState.unit_has_scout. */
 export function unitHasScout(ctx: EngineContext, state: State, unitId: string): boolean {
+  if (cannotBeMoved(ctx, getUnit(state, unitId))) return false; // 02.02: not even with Scouts on board
   return unitHasScoutOwn(ctx, state, unitId) || transportInheritsScout(ctx, state, unitId);
 }
 
