@@ -8,7 +8,7 @@ your phase's plan here, and in `.llm/new-ai-general-inputs.md` the sections "Com
 **Fixed rules**
 - One small net: position + **one** possible move in, one score out; code lists the legal moves; the model's best few go to the judge. No hand-written bonus, nudge, price or judge's estimate as an input. No name of a unit, weapon or stratagem as an input.
 - **No new number about the position.** The move's card holds only the approved kinds: cards of the acting unit and its targets before and after (as expected), the pair card, the kind of action, what it costs or pays (Command Points, points), and the
-  facts from the damage tables that `general-action.ts` already has for a target. `ActCard.battle` stays **false**: the user has not been asked yet. Anything else you find you need: leave it out, and tell the coordinating session.
+  facts from the damage tables that `general-action.ts` already has for a target. `ActCard.battle` is the list of battle-card numbers a phase may see: the 27 the user allowed (2027-01-01, addition 6 of the agreement) for command, none for the others. Anything else you find you need: leave it out, and tell the coordinating session.
 - The list of moves matters most: a fair grid plus random legal moves, so that the model does not depend on somebody's ideas. `from: 'random'` moves must be drawn from everything the published rules allow (within reason), because the
   "what's missing" check compares them with the listed ones.
 - 11th edition rules only, checked against the published text. If the engine breaks a rule, report it (rule, file, line, seed); do not work around it, do not weaken a test.

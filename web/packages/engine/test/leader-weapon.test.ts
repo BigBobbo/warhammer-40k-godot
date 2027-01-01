@@ -120,3 +120,14 @@ test('shooting, fixed: the same gun with the same characteristics keeps one id',
   g.state.units.BOSS.meta.weapons = cloneValue(g.state.units[BIKERS].meta.weapons.filter((w: Obj) => w.name === 'Dual Dakkagun'));
   assert.ok(carried(g)['BOSS:m1']!.includes(DAKKA));
 });
+
+test("shooting, fixed: a leader's own gun in two copies fires both (with GUN-COPIES), the unit's stay one a model", () => {
+  const shots = (wargear: string[]): number => {
+    const g = game(true);
+    g.state.units.BOSS.meta.wargear = wargear;
+    const r = g.send('SHOOT', { assignments: [at(OWN, 'BOSS:m1'), at(DAKKA, 'm2')] });
+    assert.ok(r.success, r.error);
+    return rolls(r.result.dice, 'to_hit').find((h) => h.endsWith(' at 2+'))!.split(' ').map(Number)[0]!;
+  };
+  assert.equal(shots(['2x Dual Dakkagun']), 2 * shots(['1x Dual Dakkagun']));
+});
