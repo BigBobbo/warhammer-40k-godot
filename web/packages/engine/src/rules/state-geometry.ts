@@ -6,7 +6,8 @@
 // so no px -> inch -> px round trip can change a bit.
 
 import { vec, ZERO } from '../compat/f32.ts';
-import { baseRadiusPx, makeShape } from '../geometry/bases.ts';
+import type { V } from '../compat/f32.ts';
+import { baseRadiusPx, makeShape, toWorld } from '../geometry/bases.ts';
 import type { GeomModel, PxModel } from '../geometry/bases.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 
@@ -25,6 +26,32 @@ export function modelDistancePxState(m1: Dict, m2: Dict): number {
   const r2 = circleRadiusPxOf(m2);
   if (r1 !== null && r2 !== null) return circlesDistancePx(m1, r1, m2, r2);
   return modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2));
+}
+
+/** The outline of a base as points on it (an oval's is its ellipse). */
+function outline(m: PxModel): V[] {
+  const s = m.shape;
+  const local = s.type === 'rectangular'
+    ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => vec(x! * s.length / 2, y! * s.width / 2))
+    : Array.from({ length: 72 }, (_, i) => vec((s.type === 'oval' ? s.a : s.radius) * Math.cos((i * Math.PI) / 36), (s.type === 'oval' ? s.b : s.radius) * Math.sin((i * Math.PI) / 36)));
+  return local.map((p) => toWorld(p, m.pos, m.rot));
+}
+
+/**
+ * The distance between two bases as drawn, px. Not Godot's: modelDistancePxState reads up to 0.14" long between bases that
+ * are not round, which decides wrongly whether an enemy is "within 3"". Two round bases: the same number.
+ */
+export function outlineDistancePx(m1: Dict, m2: Dict): number {
+  if (circleRadiusPxOf(m1) !== null && circleRadiusPxOf(m2) !== null) return modelDistancePxState(m1, m2);
+  const [a, b] = [outline(pxModelFromState(m1)), outline(pxModelFromState(m2))];
+  const toSide = (p: V, q: V, r: V): number => {
+    const [dx, dy] = [r.x - q.x, r.y - q.y];
+    const t = Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.y - q.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.x - q.x - t * dx, p.y - q.y - t * dy);
+  };
+  let best = Infinity;
+  for (const [from, on] of [[a, b], [b, a]] as const) for (const p of from) for (let i = 0; i < on.length; i++) best = Math.min(best, toSide(p, on[i]!, on[(i + 1) % on.length]!));
+  return best;
 }
 
 /** A state model -> prepared px model lookup (see pxModelCache). */

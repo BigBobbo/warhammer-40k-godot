@@ -2,9 +2,13 @@
 // whole games with random lists, nothing offered is dropped without a word, the card of a move tells moves apart, the same move gets
 // another score in another position, and games with the model in the command seat are legal under the referee.
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
-import { commandIdeasFor, createCommandExpert, dropped, LEFT_OUT } from '../src/acts/command.ts';
+import { commandIdeasFor, createCommandExpert, dropped, LEFT_OUT, makesCall } from '../src/acts/command.ts';
+import { holdingCalls } from '../scripts/acts/command.ts';
+import { createJudge, imagineTurn } from '../src/index.ts';
 import { ACTS, createActModel, createBrain, FIRST_TEAM, NewAiSeat } from '../src/index.ts';
 import type { Expert, Host, Look, Seat } from '../src/index.ts';
 import type { Idea } from '../src/acts/part.ts';
@@ -109,7 +113,10 @@ test('the same move in another position gets another score', () => {
 });
 
 test('the card of a move tells the truth about the hand after it, and nothing of the cards to come', () => {
-  const model = createActModel('command', madeUpActs(11, card));
+  // made-up weights with every number of the move let through (some are shut off at random, and two cards may differ in just those)
+  const made = madeUpActs(11, card);
+  const open = Buffer.from(new Float32Array(made.actNames.length).fill(1).buffer).toString('base64');
+  const model = createActModel('command', { ...made, actScale: [made.actScale[0], made.actScale[1], open] });
   const done = { discards: 0, ends: 0, turned: 0, checked: 0, paused: 0 };
   // games until one has had a turn that stopped to ask before it ended
   for (const seed of SEEDS) {
@@ -154,6 +161,8 @@ test('the card of a move tells the truth about the hand after it, and nothing of
       }
       turn = { seat: look.seat, held, holds: new Set(), said: new Map(ideas.flatMap((x, i): [string, string[]][] => (x.plan.kind === 'end' || x.plan.kind === 'hold a card' ? [[((x.plan.holds ?? []) as string[]).slice().sort().join(), held.filter((id) => value(i, `secondary.${id}`) === 0)]] : []))) };
       const other = look2(look);
+      // and other dice: ending the turn is rehearsed into the enemy's turn, and nothing thrown there may reach a card
+      other.rules.ctx.seeds.counter = 777000;
       const theirs = commandIdeasFor(other, d);
       assert.deepEqual(theirs.map((i) => i.plan), ideas.map((i) => i.plan), 'the same plans whatever the order of the deck');
       assert.deepEqual(cardsFor(other, theirs).cards.map(written), cards.map(written), 'and the same cards');
@@ -194,26 +203,20 @@ test('with no weights the command expert is as it was', () => {
 
 test('a once-a-battle call is the model\'s decision: use it now, or end the phase without it', () => {
   const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
-  const room = newRoom({ board: 'B', first: 'custodes', seed: 3, lists }, true);
-  room.start();
-  // these made-up weights: the game they play comes to the offer
-  const model = createActModel('command', madeUpActs(12, card));
-  let asked: { ideas: Idea[]; chosen: string[] } | null = null;
-  const seats = ([1, 2] as const).map((seat) => {
-    const expert = createCommandExpert({ model });
-    const command: Expert = { ...expert, suggest: (look) => {
-      const out = expert.suggest(look);
-      if (look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) asked ??= { ideas: commandIdeasFor(look, null), chosen: out.map((o) => o.label) };
-      return out;
-    } };
-    return { ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command } })), host: roomHost(room, seat) };
+  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (asked, d) => {
+    if (d !== null || !asked.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+    // without the card swaps, which are weighed in a second step of their own (beside ending the phase alone)
+    const look: Look = { ...asked, offers: asked.offers.filter((a) => a.type !== 'USE_NEW_ORDERS' && a.type !== 'REPLACE_SECONDARY_MISSION') };
+    const ideas = commandIdeasFor(look, null);
+    assert.ok(!ideas.some((i) => i.plan.kind === 'swap a card'));
+    // any model: which weights it has makes no difference to what is on the list and what it chooses from
+    // (`keep`: all of them instead of its best three, however long the list of this position is)
+    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)), keep: 99 }).suggest(look).map((o) => o.label);
+    assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
+    assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
+    assert.deepEqual([...chosen].sort(), ideas.filter((i) => i.plan.kind !== 'swap a card').map((i) => i.option.label).sort(), 'the model chooses from the whole list; nothing is taken for being free');
+    return true;
   });
-  for (let n = 0; n < 4000 && !asked && seats.some((s) => s.ai.act(s.host)); n++);
-  assert.ok(asked, 'Howling Onslaught was never offered');
-  const { ideas, chosen } = asked as { ideas: Idea[]; chosen: string[] };
-  assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
-  assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
-  assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
 });
 
 test('ending the phase with battle-shock tests still open shows the tests it takes', () => {
@@ -232,22 +235,24 @@ test('ending the phase with battle-shock tests still open shows the tests it tak
 });
 
 /** Plays two brains with the model in the command seat until `found` says so; `change` may alter the new game first. */
-function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): { refused: number } {
-  const room = newRoom(setup, true);
-  change(room.state as Dict);
-  room.start();
-  const model = createActModel('command', madeUpActs(11, card));
-  let done = false;
-  let refused = 0;
-  const seats = ([1, 2] as const).map((seat) => {
-    const expert = createCommandExpert({ model });
-    const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
-    const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command }, onRefused: () => { refused++; } }));
-    return { ai, host: roomHost(room, seat) };
-  });
-  for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
-  assert.ok(done, 'the position never came up');
-  return { refused };
+function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): void {
+  // which positions a game comes to depends on the made-up weights and on the rules: several are tried
+  for (let weights = 12; weights < 24; weights++) {
+    const room = newRoom(setup, true);
+    change(room.state as Dict);
+    room.start();
+    const model = createActModel('command', madeUpActs(weights, card));
+    let done = false;
+    const seats = ([1, 2] as const).map((seat) => {
+      const expert = createCommandExpert({ model });
+      const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
+      const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command } }));
+      return { ai, host: roomHost(room, seat) };
+    });
+    for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
+    if (done) return;
+  }
+  assert.fail('the position never came up');
 }
 
 test('Unleash the Lions splits the unit: nobody is expected to die of it', () => {
@@ -259,4 +264,114 @@ test('Unleash the Lions splits the unit: nobody is expected to die of it', () =>
     assert.equal(mine(split.option.outcomes[0]!.world, look.seat), mine(look.world, look.seat));
     return true;
   });
+});
+
+test('play-outs of a decision with a call on the list do not make the call by themselves', () => {
+  // without this every other move meant "that, and call now", and a useless one beat ending the phase by what the call is worth
+  const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
+  let at: { state: Dict; world: Look['world']; ideas: Idea[]; data: never } | null = null;
+  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (look, d) => {
+    if (d !== null || !look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+    at = { state: structuredClone(look.rules.state) as Dict, world: look.world, ideas: commandIdeasFor(look, d), data: look.rules.ctx.data as never };
+    return true;
+  });
+  const { state, world, ideas, data } = at!;
+  const called = (i: Idea, held: boolean): boolean => {
+    let calls = 0;
+    imagineTurn(state as never, { data, dice: 5, turns: 1, first: { seat: 1, step: { actions: i.option.actions, by: 'command', label: i.option.label, chance: 0, fallback: false } },
+      brain: (s) => ({ judge: createJudge(), experts: { movement: quickMovement(), ...(s === 1 && held ? { command: holdingCalls(world) } : {}) } }),
+      host: (h) => ({ ...h, send: (a) => { if (makesCall([a])) calls++; return h.send(a); }, answer: (q, a) => { if (makesCall([a])) calls++; return h.answer(q, a); } }) });
+    return calls > 0;
+  };
+  const call = ideas.find((i) => i.plan.kind === 'call')!;
+  const others = ideas.filter((i) => !['call', 'end', 'swap a card'].includes(i.plan.kind));
+  assert.ok(others.length > 0, ideas.map((i) => i.option.label).join());
+  for (const i of others) { assert.ok(called(i, false), `today's expert calls after ${i.option.label}`); assert.ok(!called(i, true), i.option.label); }
+  assert.ok(called(call, true), 'the call, when it is the move tried, is made');
+});
+
+test('a move that rolls dice is listed with what is expected, the same every time', () => {
+  // Breakin' Heads: D3 mortal wounds, and the unit is no longer battle-shocked (a position from a game with seed 31400300)
+  const saved = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/breakin-heads-31400300.json.gz', import.meta.url))).toString()) as Dict;
+  const { ctx } = newRoom(settingFor(31400300).setup, true);
+  const rules = new Rules(ctx.data as never, saved.state as never);
+  const world = readWorld(rules.ctx, saved.state as never, tableOf((saved.state as Dict).board as Dict), undefined, true);
+  const look = { seat: saved.seat, world, rules, offers: [] } as unknown as Look;
+  const list = (): Idea => commandIdeasFor(look, saved.decision as Decision).find((i) => /BREAKIN/i.test(i.option.label))!;
+  const counter = rules.ctx.seeds.counter;
+  const first = list();
+  assert.equal(rules.ctx.seeds.counter, counter, 'listing leaves the dice where they were');
+  rules.rehearse(first.option.actions); // other throws are made in between
+  assert.deepEqual(list().plan, first.plan);
+  const ways = first.option.outcomes;
+  assert.ok(ways.length > 1, 'the judge is asked about more than one throw');
+  assert.ok(Math.abs(ways.reduce((a, o) => a + o.p, 0) - 1) < 1e-9);
+  const patch = (first.plan as Dict).patches[0];
+  assert.ok(patch.hurt > 1.4 && patch.hurt < 2.6, `a D3 is 2 wounds on average, not ${patch.hurt}`);
+});
+
+const ability = (name: string, owner: number) => (state: Dict): void => { for (const u of Object.values(state.units as Dict) as Dict[]) if (u.owner === owner) (u.meta.abilities ??= []).push({ name }); };
+
+test('a leader who leaves the table without the unit is seen to go', () => {
+  const lists = [randomRoster('custodes', 5), randomRoster('orks', 5)] as const;
+  untilCommand({ board: 'A', first: 'custodes', seed: 7, lists }, (look, d) => {
+    if (d?.kind !== 'end_turn_redeploy') return false;
+    const id = String(d.data.unit_id);
+    const unit = [...look.world.bodies.values()].find((b) => b.id !== id && b.parts.includes(id));
+    if (!unit) return false;
+    const [stay, leave] = commandIdeasFor(look, d);
+    const after = (i: Idea) => ACTS.command.card.actOf(look, i.plan as Plan).after.bodies.get(unit.id)!;
+    assert.equal(after(stay!).models.length, unit.models.length);
+    assert.ok(after(leave!).models.every((m) => m.unit !== id));
+    assert.ok(after(leave!).models.length < unit.models.length);
+    assert.equal(leave!.option.outcomes[0]!.world, look.world, 'the judge sees no loss in it');
+    return true;
+  }, ability('From Golden Light', 1));
+});
+
+test('Acrobatic Escape, asked as a question, is the model\'s to answer', () => {
+  const lists = [randomRoster('custodes', 5), randomRoster('orks', 5)] as const;
+  untilCommand({ board: 'A', first: 'custodes', seed: 7, lists }, (look, d) => {
+    if (d?.kind !== 'acrobatic_escape') return false;
+    const ideas = commandIdeasFor(look, d);
+    assert.deepEqual(ideas.map((i) => i.plan.kind), ['stay', 'leave']);
+    for (const i of ideas) assert.ok(look.rules.rehearse(i.option.actions).ok, i.option.label);
+    return true;
+  }, ability('Acrobatic Escape', 2));
+});
+
+test('swaps are weighed when the judge would end the phase, wherever the model put it', () => {
+  const room = atMovement(5);
+  const state = redact(room.state, 1);
+  const rules = new Rules(room.ctx.data as never, state);
+  const world = readWorld(rules.ctx, state, tableOf((state as Dict).board as Dict), undefined, true);
+  // the call costs a Command Point here, so the judge would rather end the phase
+  rules.rehearse = (actions, look) => {
+    const copy = structuredClone(state) as Dict;
+    if (actions[0]!.type === 'CALL_WAAAGH') copy.players['1'].cp -= 1;
+    look?.(copy as never, { events: [] } as never);
+    return { ok: true, played: actions.length };
+  };
+  const offers = [{ type: 'CALL_WAAAGH', player: 1 }, { type: 'REPLACE_SECONDARY_MISSION', mission_index: 0, player: 1 }, { type: 'END_COMMAND', player: 1 }];
+  const judge = { winChance: (w: Look['world']) => 0.5 + w.cp[1] / 100 };
+  const model = { name: 'made up', phase: 'command' as const, card, scorer: () => (p: Plan) => (p.kind === 'call' ? 2 : p.kind === 'end' ? 1 : 0) };
+  const out = createCommandExpert({ model }).suggest({ seat: 1, world, rules, offers, judge } as unknown as Look);
+  assert.ok(out.some((o) => o.actions[0]!.type === 'REPLACE_SECONDARY_MISSION'), out.map((o) => o.label).join());
+});
+
+test('after a swap the hand is as large as before, and which card came is not said', () => {
+  const room = atMovement(5);
+  const state = redact(room.state, 1);
+  const rules = new Rules(room.ctx.data as never, state);
+  const world = readWorld(rules.ctx, state, tableOf((state as Dict).board as Dict), undefined, true);
+  const hand = world.cards[1].map((c) => String(c.id));
+  assert.ok(hand.length > 0);
+  const sight = { world: exactly(world), seat: 1 as const, rules };
+  const reader = new ActReader(sight, card);
+  const numbers = reader.read({ kind: 'swap a card', card: 0, cp: -1 } as Plan).act;
+  const change = (n: string): number => numbers[reader.names.indexOf(`change.${n}`)]!;
+  assert.equal(change('battle.myCardCount'), 0);
+  assert.equal(change(`secondary.${hand[0]}`), -1);
+  assert.equal(card.actOf(sight, { kind: 'swap a card', card: 0, cp: -1 } as Plan).after.cards[1].length, hand.length);
+  assert.equal(card.actOf(sight, { kind: 'discard a card', card: 0 } as Plan).after.cards[1].length, hand.length - 1);
 });

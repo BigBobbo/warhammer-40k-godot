@@ -354,8 +354,7 @@ for (const phase of ['shooting', 'command'] as const) test(`training gives the s
       moves: listed(b).map(([from, plan], j) => ({ from, plan, now: 0.5 + j / 100, judge: 0.5, v: [[0.5, 0.4 + ((i * 7 + j * 3) % 10) / 50], [0.5, 0.5]] })),
     }));
     assert.ok(decisions.length > 1);
-    const written = { seed, phase, commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions };
-    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify(written)));
+    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify({ seed, phase, commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions })));
     assert.match(run('node', '--no-warnings', 'scripts/deal-acts.ts', `${dir}/a.bin`, `${dir}/p1.json.gz`), new RegExp(`${phase}: 1 games, ${decisions.length} decisions, ${decisions.length * 6} moves`));
     // the same file twice: rows of the second are counted on from the first
     run('python3', 'training/movement.py', `${dir}/a.bin`, `${dir}/a.bin`, '--start', 'weights/general-judge-2.json', '--epochs', '2', '--threads', '1', '--out', `${dir}/w.json`, '--answers', `${dir}/answers.json`);
