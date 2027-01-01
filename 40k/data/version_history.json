@@ -13,6 +13,7 @@
         "Shooting: a gun fires at one target, and a hidden unit can only be shot by the models that are within 15 inches of it.",
         "A secondary mission card can be swapped for 1 Command Point once per battle, at the end of your Command phase. A card about to score can't be thrown away, and a battle-shock test can't be re-rolled with Command Re-roll.",
         "The new AI no longer plans shots with a one-shot weapon it has already fired, and weighs cover, heavy weapons and indirect fire as the game does.",
+        "The new AI no longer stops in deployment when its last unit has big bases and only a few places are left for it.",
         "These rules apply to new games. Games you have already started go on as they were."
       ]
     },
