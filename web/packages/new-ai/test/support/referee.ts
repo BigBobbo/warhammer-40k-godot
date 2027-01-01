@@ -559,6 +559,7 @@ export class Referee {
       this.ok('12.08 ends unengaged', this.engagedWith(now, is, -E).length === 0, a, () => id);
       this.ok('12.08 ends within range of the objective', now.men.some((m) => off(m.s) <= E), a, () => String(a.chosen_objective));
     }
+    const stepped: { old: Shape; now: Shape; id: string }[] = [];
     for (const m of now.men) {
       const old = q.men.find((x) => x.unit === m.unit && x.id === m.id)!;
       const far = dist(old.s.c, m.s.c);
@@ -568,22 +569,42 @@ export class Referee {
       const near = foes.flatMap((f) => f.men).reduce((b, f) => Math.min(b, gap(old.s, f.s)), Infinity);
       this.ok(`${name}: base contact stays`, near > 0.005, a, () => `${m.unit} ${m.id} was in base contact`);
       if (goal) this.ok('12.08 ends within range of the objective or closer to it', off(m.s) <= E || off(m.s) < off(old.s) || dist(m.s.c, goal.at) < dist(old.s.c, goal.at), a, () => m.id);
-      else {
-        const pool = start.length > 0 ? foes.filter((f) => start.includes(f.id)) : foes;
-        const gapOf = (s: Shape, f: Squad): number => Math.min(...f.men.map((x) => gap(s, x.s)));
-        const least = Math.min(...pool.map((f) => gapOf(old.s, f)));
-        // two enemies as close as each other: either will do
-        const closest = pool.filter((f) => gapOf(old.s, f) <= least + 0.005);
-        if (closest.length > 0) this.ok(`${name}: ends closer to the closest enemy`, closest.some((f) => gapOf(m.s, f) < gapOf(old.s, f) + 0.001), a, () => m.id);
-      }
+      else stepped.push({ old: old.s, now: m.s, id: m.id });
       for (const f of start) {
         const e = was.get(f)!;
         if (e.men.some((x) => gap(old.s, x.s) <= ENGAGED - E)) this.ok(`${name}: stays engaged`, is.get(f)?.men.some((x) => gap(m.s, x.s) <= ENGAGED + E) ?? true, a, () => `${m.id} left ${f}`);
       }
     }
+    if (stepped.length > 0) this.closer(a, name, q, now, was, is, foes, start, stepped);
     if (moved === 0) return;
     if (a.type === 'PILE_IN') this.ok('12.03 ends engaged', this.engagedWith(now, is, E).length > 0, a, () => 'not engaged');
     this.ok('03.03 coherency', this.coherent(now), a, () => `${name}: not in coherency`);
+  }
+
+  /**
+   * 12.03 / 12.08 WHILE MOVING: closer to the closest pile-in target / selected enemy unit. Engaged, the targets are the
+   * units engaged with; else the player picks "one or more" within 5" (pile-in) or 3" (consolidation, and then ends engaged
+   * with all picked): the move stands if one such pick fits every model.
+   */
+  private closer(a: Dict, name: string, q: Squad, now: Squad, was: Map<string, Squad>, is: Map<string, Squad>, foes: Squad[], start: string[], stepped: readonly { old: Shape; now: Shape; id: string }[]): void {
+    const pile = a.type === 'PILE_IN';
+    const held = this.engagedWith(now, is, E);
+    const near = foes.filter((f) => (start.length > 0 ? start.includes(f.id) : this.gapTo(q, f) <= (pile ? 5 : 3) + E && (pile || held.includes(f.id))));
+    const picks = start.length > 0 || near.length > 8 ? [near] : Array.from({ length: 2 ** near.length - 1 }, (_, i) => near.filter((_f, k) => ((i + 1) >> k) & 1));
+    const gapOf = (s: Shape, f: Squad): number => Math.min(...(was.get(f.id) ?? f).men.map((x) => gap(s, x.s)));
+    const fits = (pick: Squad[], m: (typeof stepped)[number]): boolean => {
+      const least = Math.min(...pick.map((f) => gapOf(m.old, f)));
+      // two enemies as close as each other: either will do
+      return pick.some((f) => gapOf(m.old, f) <= least + 0.005 && gapOf(m.now, f) < gapOf(m.old, f) + 0.001);
+    };
+    let best: Squad[] = [];
+    let score = -1;
+    for (const pick of picks) {
+      const n = stepped.filter((m) => fits(pick, m)).length;
+      if (n > score) [best, score] = [pick, n];
+    }
+    // none to pick from: 'ends engaged' says what is wrong
+    if (best.length > 0) for (const m of stepped) this.ok(`${name}: ends closer to the closest enemy`, fits(best, m), a, () => m.id);
   }
 
   /** Here the game measures, not the AI: it gives every distance 0.05" of slack (rules/coherency.ts TOL_IN), and only asks for models beyond that. */
