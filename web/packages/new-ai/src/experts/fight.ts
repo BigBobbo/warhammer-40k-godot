@@ -1,6 +1,7 @@
 // The fight expert: pile in, who fights next, whom each model strikes, and consolidating. It weighs what
 // the enemy will do in reply (units still to fight, 12.04).
 import type { Decision } from '@w40k/net';
+import { generateWeaponId } from '@w40k/engine/data';
 import { eligibleMeleeModelIndices } from '@w40k/engine/rules/fight';
 import { addDamage, chanceToLose, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
@@ -186,7 +187,9 @@ function strike(look: Look, b: Body): Option[] {
     }
     // enemies still to fight strike back if they live
     outcomes = outcomes.map((o) => ({ ...o, bonus: foes.reduce((s, e) => s + (o.world.bodies.has(e.id) ? back(e) : 0), 0) }));
-    const acts: Dict[] = [...blows.values()].map((x) => ({ type: 'ASSIGN_ATTACKS', unit_id: x.unit, target_id: x.target.id, weapon_id: x.weapon.id, attacking_models: x.models, player: look.seat }));
+    // the dice step knows models only by their place in the unit, and adds the [EXTRA ATTACKS] weapons it does not find under its own name for them
+    const place = (unit: string, id: string): string => String(((look.rules.state.units as Record<string, { models: Array<{ id?: unknown }> }>)[unit]!.models).findIndex((m) => String(m.id) === id));
+    const acts: Dict[] = [...blows.values()].map((x) => ({ type: 'ASSIGN_ATTACKS', unit_id: x.unit, target_id: x.target.id, weapon_id: generateWeaponId(x.weapon.id, 'Melee'), attacking_models: x.models.map((id) => place(x.unit, id)), player: look.seat }));
     acts.push({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: look.seat });
     out.push({ by: NAME, label: `${b.name} strikes ${[...dealt.keys()].map((e) => e.name).join(' and ')}`, actions: acts, outcomes });
   }
