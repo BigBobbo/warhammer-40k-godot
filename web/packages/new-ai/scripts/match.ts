@@ -17,13 +17,14 @@
 //                           (the preferences of +lean count there too)
 //   +set:<weights>[:<keep>]  the trained setup model scores the deployments, the best <keep> (6) go to the judge; setup nudges off
 //   +move:<weights>[:<keep>] the trained movement model scores the moves, the best <keep> (3) go to the judge; movement nudges off
+//   +charge:<weights>[:<keep>[:<declare>]]   the trained charge model; <declare> 1: it alone says who declares a charge, 2: the judge does
 //   +danger                 reads the danger after the enemy's move from the danger map (facts/danger.ts) instead of guessing it
 //   +boost:<expert>:<times>:<steps>x<dice>[:<turns>]   only this expert gets many times its ideas and a long look at the best
 //                           (design section 8, finding the weak section; the others play as without it)
 //   +code:<folder>          as another checkout of web/packages/new-ai plays it (its engine must be this one: link its node_modules here)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
-import { createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createSetupExpert, createThinker, withoutNudges, worthALook } from '../src/index.ts';
+import { createChargeExpert, createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createSetupExpert, createThinker, withoutNudges, worthALook } from '../src/index.ts';
 import type { BrainOptions, Judge, Leanings, MoveModel, Seat } from '../src/index.ts';
 import { createBlend } from '../src/judge/blend.ts';
 import { createGeneralJudge } from '../src/judge/general.ts';
@@ -69,8 +70,11 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   const [moves = '', keep = '3'] = opt.get('move')?.split(':') ?? [];
   const [sets = '', keepSets = '6'] = opt.get('set')?.split(':') ?? [];
   const setup = sets ? { setup: createSetupExpert({ model: moveModel(sets), guides: opt.get('guides') !== '0', keep: Number(keepSets) }) } : {};
+  const [runs = '', keepRuns = '3', declare = '1'] = opt.get('charge')?.split(':') ?? [];
+  const charge = runs ? { charge: createChargeExpert({ model: moveModel(runs), keep: Number(keepRuns), declare: declare === '2' ? 2 : 1 }) } : {};
   const read = opt.has('lean') ? JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as Leanings : null;
-  const table = read && sets ? withoutNudges(read, 'setup') : read;
+  const unset = read && sets ? withoutNudges(read, 'setup') : read;
+  const table = unset && runs ? withoutNudges(unset, 'charge') : unset;
   const lean = { ...(table ? { lean: createLeaning(moves ? withoutNudges(table, 'movement') : table) } : {}), ...(opt.has('danger') ? { danger: true } : {}) };
   if (opt.has('boost')) {
     const [expert = '', times = '3', size = '8x6', turns = '1'] = opt.get('boost')!.split(':');
@@ -79,11 +83,11 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
     return { judge, ...lean, wide: { expert: expert as 'movement', times: Number(times) }, think: { steps, within: Number(opt.get('within') ?? 0.15), // when moving, re-rolls and stratagem questions are many and come to the same (worthALook)
     choose: (c) => (c.steps[0]!.by !== expert || (expert === 'movement' && c.question !== null && c.question.kind !== 'rapid_ingress') ? 0 : look(c)) } };
   }
-  if (!think && moves) return { judge, ...lean, experts: { ...setup, movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
-  if (!think) return { judge, ...lean, ...(opt.has('quick') || sets ? { experts: { ...setup, ...(opt.has('quick') ? { movement: quickMovement() } : {}) } } : {}) };
+  if (!think && moves) return { judge, ...lean, experts: { ...setup, ...charge, movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
+  if (!think) return { judge, ...lean, ...(opt.has('quick') || sets || runs ? { experts: { ...setup, ...charge, ...(opt.has('quick') ? { movement: quickMovement() } : {}) } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
   const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...(table ? { lean: createLeaning(table) } : lean) } }); // inside the head the hand-written expert moves, nudges and all
-  return { judge, ...lean, ...(moves || sets ? { experts: { ...setup, ...(moves ? { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } : {}) } } : {}), think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
+  return { judge, ...lean, ...(moves || sets || runs ? { experts: { ...setup, ...charge, ...(moves ? { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } : {}) } } : {}), think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 
 /** The code a version runs on: this one's, or another checkout's. */
