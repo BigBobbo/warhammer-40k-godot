@@ -127,16 +127,19 @@ export function gap(a: Base, b: Base): number {
   return d < 0.2 * PX && (rimInside(a, b) || rimInside(b, a)) ? 0 : d;
 }
 
+/** 96 points round a rim, worked out once. */
+const COS = Array.from({ length: 96 }, (_, i) => Math.cos((i * Math.PI) / 48));
+const SIN = Array.from({ length: 96 }, (_, i) => Math.sin((i * Math.PI) / 48));
+
 /** Is a point of the rim of `a` inside `b`? */
 function rimInside(a: Base, b: Base): boolean {
   const half = (x: Base): [number, number] => { const d = x.geo.base_dimensions as Dict; return x.round ? [x.r, x.r] : [(Number(d.length ?? x.geo.base_mm) / 2) * MM, (Number(d.width ?? x.geo.base_mm) / 2) * MM]; };
   const [[l, w], [L, W]] = [half(a), half(b)];
   const [c, s, C, S] = [Math.cos(a.rot), Math.sin(a.rot), Math.cos(b.rot), Math.sin(b.rot)];
-  const square = b.geo.base_type === 'rectangular';
+  const square = b.geo.base_type === 'rectangular', oblong = a.geo.base_type === 'rectangular';
   for (let i = 0; i < 96; i++) {
-    const t = (i * Math.PI) / 48;
-    let [u, v] = [l * Math.cos(t), w * Math.sin(t)];
-    if (a.geo.base_type === 'rectangular') { const k = Math.max(Math.abs(u) / l, Math.abs(v) / w); u /= k; v /= k; }
+    let u = l * COS[i]!, v = w * SIN[i]!;
+    if (oblong) { const k = Math.max(Math.abs(u) / l, Math.abs(v) / w); u /= k; v /= k; }
     const x = a.x + u * c - v * s - b.x;
     const y = a.y + u * s + v * c - b.y;
     const p = (x * C + y * S) / L;
