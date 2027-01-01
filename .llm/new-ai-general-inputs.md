@@ -541,3 +541,23 @@ Written down before anything is built.
   without it. (B) setup model, `rs-*`, helpers 11 to 20, from 27,200,000, the same way. (C) trained judge, `rj-*`, helpers 21 to 28, from 27,400,000: the player version against the same with the hand-written judge. (D) `rc-29`, 27,560,000: 1.249.1 against
   1.249.0. Rule: D36 as before. What fails is reported as failed.
 - **Then, in this order:** the rule repairs the three plans ask for (below), new practice games, the same judge trained again on them, and only then new lessons, so that nothing is taught twice. Model shapes, inputs, teacher and checks stay as agreed.
+
+**Results of the checks on the repaired melee** (1.249.1; whole games, random lists of the trained armies, both seats; 18:30 UTC):
+
+| Check | Games | Wins (95% range) | Points (95% range) | Rule D36 |
+|---|---|---|---|---|
+| A. Movement model (version 3) against the same without it | 2,024 | **55.9%** (54.4 to 57.4) | +4.4 (3.6 to 5.2) | passed |
+| B. Setup model against the same without it | 2,504 | **52.4%** (50.9 to 53.9) | +2.7 (2.0 to 3.5) | passed |
+| C. The trained judge in the player version (`judge-3`, half and half) against the hand-written one | 2,080 | 49.3% (47.8 to 50.8) | −0.2 (−1.0 to 0.5) | **failed** |
+| D. 1.249.1 against 1.249.0 | 232 | **76.5%** (72.0 to 80.8) | +16.2 (14.1 to 18.2) | passed |
+
+- Both phase models stay as they are. They were checked on mixed lists only; the two default lists and the unseen units were not repeated.
+- C: `judge-3` learned from games of the two default lists with broken melee. On mixed lists it adds nothing any more. Nothing is swapped in the game for that: the judge is no part of a phase model, and a swap is the user's decision.
+
+**The re-checks on the other lists, written down before the games (19:30 UTC).** While the judge is trained, the movement and the setup model are checked again on the two groups A and B left out: the default lists (`rmd-*`, `rsd-*`,
+the version players have now with and without the model) and the unseen units (`rmu-*`, `rsu-*`, the half general, half hand-written judge on both sides). `scripts/recheck-others.sh`, 40 minutes, seeds 27,600,000 + 20,000 a helper,
+every finished game counted once all are in. Asked: not clearly worse on the default lists (the 95% range of wins not wholly below 50%); the unseen units are only reported.
+
+**The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
+Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
+match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
