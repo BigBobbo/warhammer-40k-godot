@@ -1,24 +1,37 @@
-// End of a turn with a split unit on both sides (03.03): each player takes models from their own units, and the game goes on.
+// End of a turn with a split unit on both sides (03.03): the game asks each player about their own units, and goes on. In the web
+// game it once asked only one of them, and the game stood still.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerTo, questionsOf, waitingFor } from '../src/one-device.ts';
+import { Phase } from '@w40k/engine/state';
+import { createBrain, NewAiSeat } from '../src/index.ts';
+import type { Seat } from '../src/index.ts';
+import { quickMovement } from '../src/experts/movement.ts';
+import { newRoom } from './support/game.ts';
+import { roomHost } from './support/play.ts';
 
 type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
-test('each seat is asked about its own split units, the active player first asked or not', () => {
-  const pending = [{ unit_id: 'A', player: 1, offenders: ['m1'] }, { unit_id: 'B', player: 2, offenders: ['m2'] }];
+test('split units of both players at the end of one turn: each seat answers for its own', () => {
+  const room = newRoom({ board: 'A', first: 'orks', seed: 41 }, true);
+  room.start();
   const said: Obj[] = [];
-  const room = {
-    state: { phase_state: { scoring: { _coherency_removal_pending: pending } } },
-    openDecisions: () => [{ id: 'd1', kind: 'coherency_removal', player: 2, actingPlayer: 2, data: { pending }, responses: [] }],
-    waitingOn: () => 2,
-    decide: (seat: number, id: string, action: Obj) => { said.push({ seat, id, action }); return { ok: true }; },
-  };
-  const g = room as never;
-  assert.deepEqual([1, 2].map((s) => questionsOf(g, s as 1 | 2).map((q) => [q.player, q.actingPlayer])), [[[1, 1]], [[2, 2]]]);
-  room.state.phase_state.scoring._coherency_removal_pending = [pending[0]!];
-  assert.equal(questionsOf(g, 2).length, 0, 'done with its own');
-  assert.equal(waitingFor(g), 1, 'the other player is up');
-  answerTo(g, 1, questionsOf(g, 1)[0]!, { type: 'REMOVE_MODEL_FOR_COHERENCY' });
-  assert.equal(said[0]!.seat, 2, 'the room knows the question as the active player\'s');
+  const seats = ([1, 2] as const).map((seat: Seat) => ({ ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement() } })), host: roomHost(room, seat, (a) => said.push(a)) }));
+  const until = (done: () => boolean): void => { let n = 0; while (!done() && n++ < 1500 && seats.some((s) => s.ai.act(s.host))); };
+  const s = room.state as Obj;
+  until(() => Number(s.meta.phase) === Phase.SCORING);
+  const turn = `${s.meta.battle_round}-${s.meta.active_player}`;
+  // one model of a unit on each side ends the turn far from the others
+  const far: string[] = [];
+  for (const owner of [1, 2]) {
+    const u = Object.values(s.units as Obj).find((x: Obj) => x.owner === owner && x.models.length >= 3 && x.models.every((m: Obj) => m.alive && m.position) && !x.embarked_in) as Obj;
+    u.models.at(-1).position = { x: owner === 1 ? 60 : 1700, y: 1200 };
+    far.push(String(u.id));
+  }
+  said.length = 0;
+  until(() => `${s.meta.battle_round}-${s.meta.active_player}` !== turn);
+  assert.notEqual(`${s.meta.battle_round}-${s.meta.active_player}`, turn, 'the next turn begins');
+  const gone = said.filter((a) => a.type === 'REMOVE_MODEL_FOR_COHERENCY');
+  for (const [i, id] of far.entries()) assert.ok(gone.some((a) => a.unit_id === id && Number(a.player) === i + 1), `player ${i + 1} takes a model from ${id}`);
+  assert.ok(gone.every((a) => Number(s.units[a.unit_id].owner) === Number(a.player)), 'nobody touches the other player\'s models');
+  assert.deepEqual(seats.flatMap((x) => x.ai.stats.refused), []);
 });
