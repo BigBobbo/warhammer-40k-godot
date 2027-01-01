@@ -55,6 +55,7 @@ import { UnitStatus } from '../state/schema.ts';
 import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, verticalIn, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
 import type { Dict, MoveEnv } from './movetypes/common.ts';
 import { godotDefect } from '../engine/defects.ts';
+import { cannotBeMoved } from './immobile.ts';
 
 /** RulesEngine CHARGE_RANGE_INCHES */
 export const CHARGE_RANGE_INCHES = 12.0;
@@ -202,6 +203,7 @@ export function eligibleToCharge(env: MoveEnv, unitId: string, board: Dict): boo
   if (truthy(get(flags, 'fell_back', false)) && !hasEffectFallBackAndCharge(unit, env)) return false;
   if (truthy(get(flags, 'charged_this_turn', false))) return false;
   if (keywordsOf(unit).includes('AIRCRAFT')) return false;
+  if (cannotBeMoved(env.ctx, unit)) return false;
   if (unitInEngagementRangeForCharge(unit, board)) return false;
   for (const m of modelsOf(unit)) if (alive(m)) return true;
   return false;

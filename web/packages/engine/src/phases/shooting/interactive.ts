@@ -20,16 +20,18 @@
 //     is_allocation_11e raises UnportedRuleError.
 //   * NetworkManager.is_networked() is ctx.seats.networked.
 
+import { expandGunCopies, gunOf, gunsLeft } from '../../rules/gun-copies.ts';
 import { emitVerboseCombatLog } from './combat-log.ts';
 import { gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { weaponDataHasExtraAttacks } from '../../weapons/keywords.ts';
 import { generateWeaponId } from '../../data/loadout/stamping.ts';
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
-import { validateShoot } from '../../validate/shoot.ts';
+import { modelsOnAnotherProfile, validateShoot } from '../../validate/shoot.ts';
 import { resolveShootHits, resolveShootUntilWounds, resolveShootWounds } from '../../attack/ranged.ts';
 import { rerollHitDie, rerollWoundDie, stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
 import { pauseAfterHits, pauseAfterWounds } from '../../attack/pause.ts';
@@ -113,6 +115,10 @@ export function validateAssignTarget(sp: ShootingPhase, action: Action): Validat
     }
   }
   // (MA-25 pistol exclusivity: 10e only, edition < 11.)
+  // GODOT DEFECT GUN-TWICE (copied): two profiles of one gun may both be named. Fixed (04.01.03): one profile of a gun per model.
+  if (modelIds.length > 0 && !godotDefectOn(sp.state, 'GUN-TWICE') && modelsOnAnotherProfile(L.pending_assignments as Dict[], weaponId, modelIds, L.active_shooter_id, sp.state).length === modelIds.length) {
+    return { valid: false, errors: ['Another profile of this weapon is already assigned — a weapon fires one profile (clear it first)'] };
+  }
   const shootAction = { type: 'SHOOT', actor_unit_id: L.active_shooter_id, payload: { assignments: [{ weapon_id: weaponId, target_unit_id: targetUnitId, model_ids: modelIds }] } };
   return validateShoot(shootAction, sp.state, sp.targeting);
 }
@@ -139,6 +145,27 @@ export function validateConfirmTargets(sp: ShootingPhase): Validation {
   return { valid: true, errors: [] };
 }
 
+/**
+ * The ids of the (weapon, target) assignment after this ASSIGN_TARGET, one per gun; null when none of the models has a
+ * second copy. A gun aimed anywhere else (this weapon at another target, another profile of it) is not free.
+ */
+function assignGunCopies(sp: ShootingPhase, shooterId: string, weaponId: string, targetId: string, modelIds: readonly string[], counted: boolean): string[] | null {
+  const left = new Map(modelIds.map((m) => [m, gunsLeft(sp.state, shooterId, m, weaponId)]));
+  if ([...left.values()].every((n) => n <= 1)) return null;
+  const gun = gunOf(weaponId, sp.state);
+  const here = (a: Dict): boolean => a.weapon_id === weaponId && a.target_unit_id === targetId;
+  const pending = L_pending(sp);
+  const before = pending.filter(here).flatMap((a) => arrOf(a.model_ids).map(gdStr));
+  const elsewhere = pending.filter((a) => !here(a) && gunOf(gdStr(a.weapon_id ?? ''), sp.state) === gun).flatMap((a) => arrOf(a.model_ids).map(gdStr));
+  const count = (ids: readonly string[], m: string): number => ids.filter((x) => x === m).length;
+  return [...new Set([...before, ...modelIds])].flatMap((m) => {
+    const free = Math.max(0, gunsLeft(sp.state, shooterId, m, weaponId) - count(elsewhere, m));
+    const asked = !left.has(m) ? 0 : counted ? count(modelIds, m) : free;
+    return Array<string>(Math.min(free, count(before, m) + asked)).fill(m);
+  });
+}
+const L_pending = (sp: ShootingPhase): Dict[] => sp.L.pending_assignments as Dict[];
+
 /** _process_assign_target (ShootingPhase.gd:1497). */
 export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessResult {
   const L = sp.L;
@@ -152,7 +179,9 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
       for (const mid of arrOf(a.model_ids)) if (!already.includes(mid)) already.push(mid);
     }
   }
-  const filtered = modelIds.filter((mid) => !already.includes(mid));
+  // GODOT DEFECT GUN-TWICE (copied): two profiles of one gun may both be named. Fixed (04.01.03): one profile of a gun per model.
+  if (!godotDefectOn(sp.state, 'GUN-TWICE')) already.push(...modelsOnAnotherProfile(L.pending_assignments as Dict[], weaponId, modelIds, L.active_shooter_id, sp.state));
+  let filtered = modelIds.filter((mid) => !already.includes(mid));
   let existingIndex = -1;
   for (let i = 0; i < L.pending_assignments.length; i++) {
     const a = L.pending_assignments[i] as Dict;
@@ -161,11 +190,16 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
       break;
     }
   }
+  // GODOT DEFECT GUN-COPIES (copied): one gun of a kind per model. Fixed (04.01 / 04.02): each copy is selected and aimed
+  // on its own, so the pending ids list one per gun: `counted` payloads say how many, others mean every free copy.
+  const guns = godotDefectOn(sp.state, 'GUN-COPIES') ? null : assignGunCopies(sp, L.active_shooter_id, weaponId, targetUnitId, modelIds.map(gdStr), truthy(p.counted ?? false));
+  if (guns !== null) filtered = guns;
   if (existingIndex >= 0) {
     const existing = L.pending_assignments[existingIndex] as Dict;
     const combined = [...arrOf(existing.model_ids)];
-    for (const mid of filtered) if (!combined.includes(mid)) combined.push(mid);
-    existing.model_ids = combined;
+    if (guns === null) for (const mid of filtered) if (!combined.includes(mid)) combined.push(mid);
+    existing.model_ids = guns ?? combined;
+    if (guns !== null) existing.counted = true;
     if (hasKey(p, 'lethal_hits_choice')) existing.lethal_hits_choice = gdStr(p.lethal_hits_choice ?? '');
     if (hasKey(p, 'devastating_wounds_choice')) existing.devastating_wounds_choice = gdStr(p.devastating_wounds_choice ?? '');
   } else {
@@ -173,6 +207,7 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
       weapon_id: weaponId,
       target_unit_id: targetUnitId,
       model_ids: filtered,
+      ...(guns !== null ? { counted: true } : {}),
       lethal_hits_choice: gdStr(p.lethal_hits_choice ?? ''),
       devastating_wounds_choice: gdStr(p.devastating_wounds_choice ?? ''),
     });
@@ -214,12 +249,12 @@ export function processConfirmTargets(sp: ShootingPhase, action: Action): Proces
   L._wo_usage_mark = woStratagemUsageMark(sp);
   L._wo_lock_reason = '';
   const merged = new Map<string, Dict>();
-  for (const assignment of L.pending_assignments as Dict[]) {
+  for (const assignment of expandGunCopies(L.pending_assignments as Dict[], L.active_shooter_id, sp.state)) {
     const key = gdStr(assignment.weapon_id ?? '') + '_' + gdStr(assignment.target_unit_id ?? '');
     if (merged.has(key)) {
       const existing = merged.get(key)!;
       const ids = arrOf(existing.model_ids);
-      for (const mid of arrOf(assignment.model_ids)) if (!ids.includes(mid)) ids.push(mid);
+      for (const mid of arrOf(assignment.model_ids)) if (assignment.counted || !ids.includes(mid)) ids.push(mid);
       existing.model_ids = ids;
       if (hasKey(assignment, 'modifiers')) existing.modifiers = assignment.modifiers ?? {};
     } else merged.set(key, dup(assignment));
@@ -589,7 +624,7 @@ export function processResolveWeaponSequence(sp: ShootingPhase, action: Action):
     rs.phase = 'ready';
     return resolveNextWeapon(sp);
   }
-  L.confirmed_assignments = dup(weaponOrder);
+  L.confirmed_assignments = expandGunCopies(dup(weaponOrder) as Dict[], L.active_shooter_id, sp.state);
   if (fastRoll) {
     if (!sp.ctx.seats.networked) {
       sp.log('Fast rolling all weapons (sequential, no pauses)');

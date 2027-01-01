@@ -15,6 +15,7 @@ import { attachedUnitTargetId } from '../attached.ts';
 import { BaseMoveType, baseAfterMovingConditions } from './basic.ts';
 import { alive, distPx, flag, get, groupIds, has, hasKeyword, isEmpty, modelsOf, onBattlefield, ownerOf, positioned, setFlag, unitOf, unitsOf } from './common.ts';
 import type { Dict, EndConditions, Eligibility, MoveEnv, MoveRng } from './common.ts';
+import { cannotBeMoved } from '../immobile.ts';
 
 /** 21.02 SURGE: triggered move toward the closest enemy. */
 export class SurgeMove extends BaseMoveType {
@@ -25,6 +26,7 @@ export class SurgeMove extends BaseMoveType {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit) || !onBattlefield(unit)) return { eligible: false, reasons: ['unit not on the battlefield'] };
     if (truthy(flag(unit, 'battle_shocked', false))) return { eligible: false, reasons: ['battle-shocked units cannot surge'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (env.eng.isUnitEngaged(unitId, board)) return { eligible: false, reasons: ['unit is engaged'] };
     if (truthy(flag(unit, 'moved_this_phase', false))) return { eligible: false, reasons: ['unit has already moved this phase'] };
     return { eligible: true, reasons: [] };
