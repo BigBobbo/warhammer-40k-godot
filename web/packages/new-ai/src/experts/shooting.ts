@@ -2,16 +2,16 @@
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
-import { hasFiredOneShot } from '@w40k/engine/weapons';
+import { hasFiredOneShot, isMonsterOrVehicle } from '@w40k/engine/weapons';
 import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, has, isBig, onTable } from '../facts/world.ts';
+import { asTarget, has, isBig, onTable, withBodies } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
-import { bestActs } from '../acts/part.ts';
+import { bestActs, harmed } from '../acts/part.ts';
 import type { Idea } from '../acts/part.ts';
 import type { ActModel, Plan } from '../models/general-action.ts';
 import type { Dict } from '../position.ts';
@@ -150,7 +150,8 @@ function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean,
   return [...keep, ...other.map((a) => ({ ...a, models: a.models.filter((m) => !busy.has(m)) })).filter((a) => a.models.length > 0)];
 }
 
-function fire(look: Look, b: Body, plan: readonly Aim[]): Option {
+/** `rest`: targets beyond the two with split outcomes are hurt by what is expected. Today's expert leaves them as they are. */
+function fire(look: Look, b: Body, plan: readonly Aim[], rest = false): Option {
   const dealt = new Map<Body, Damage>();
   for (const a of plan) dealt.set(a.target, addDamage(dealt.get(a.target) ?? NO_DAMAGE, a.damage));
   const shot: Body = { ...b, flags: { ...b.flags, has_shot: true }, revealed: true }; // 13.09: whoever shoots is not hidden in the next turn
@@ -158,6 +159,7 @@ function fire(look: Look, b: Body, plan: readonly Aim[]): Option {
   const hits = [...dealt].sort((x, y) => y[1].mean / y[0].wounds - x[1].mean / x[0].wounds);
   let outcomes = [{ p: 1, world: look.world }];
   for (const [d, dmg] of hits.slice(0, 2)) outcomes = outcomes.flatMap((o) => outcomesOf(o.world, d, dmg).map((x) => ({ p: o.p * x.p, world: x.world })));
+  if (rest && hits.length > 2) outcomes = outcomes.map((o) => ({ p: o.p, world: withBodies(o.world, hits.slice(2).map(([d, dmg]) => [d.id, harmed(d, dmg.mean)] as const)) }));
   outcomes = outcomes.map((o) => ({ p: o.p, world: { ...o.world, bodies: new Map(o.world.bodies).set(b.id, shot) } }));
   const assignments = plan.map((a) => ({ weapon_id: a.weapon.id, target_unit_id: a.target.id, model_ids: [...a.models] }));
   return { by: NAME, label: `${b.name} shoots ${hits.map(([d]) => d.name).join(' and ')}`, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], outcomes };
@@ -228,14 +230,14 @@ export const LIMIT = 100;
 const SILENT = 0.1;
 
 /** One gun of one model and everything it may do. A gun a single model carries several times counts as one. */
-interface Gun { readonly model: string; readonly cq: boolean; readonly gun: string; readonly at: Aim[] }
+interface Gun { readonly model: string; readonly gun: string; readonly at: Aim[] }
 
 function gunsOf(all: readonly Aim[]): Gun[] {
   const out = new Map<string, Gun>();
   for (const a of all) for (const model of a.models) {
     const key = `${model}|${a.weapon.gun}`;
     let g = out.get(key);
-    if (!g) out.set(key, (g = { model, gun: a.weapon.gun, cq: a.weapon.closeQuarters, at: [] }));
+    if (!g) out.set(key, (g = { model, gun: a.weapon.gun, at: [] }));
     g.at.push(a);
   }
   return [...out.values()];
@@ -244,12 +246,25 @@ function gunsOf(all: readonly Aim[]): Gun[] {
 /** Hand-outs: for each gun the aim it takes, or null for silent. */
 type Hand = readonly (readonly [Gun, Aim | null])[];
 
+/** 24.07 as the rules check it: by the unit itself. An attached MONSTER does not exempt its bodyguard, as isBig() would. */
+const exempt = (look: Look, b: Body): boolean => isMonsterOrVehicle((look.rules.state as Dict).units[b.id] as Dict);
+
+/** The models that must choose (24.07): they have both [CLOSE-QUARTERS] profiles and others, and are no MONSTER or VEHICLE. */
+function choosers(big: boolean, guns: readonly Gun[]): Set<string> {
+  if (big) return new Set();
+  const having = (cq: boolean): Set<string> => new Set(guns.filter((g) => g.at.some((a) => a.weapon.closeQuarters === cq)).map((g) => g.model));
+  const others = having(false);
+  return new Set([...having(true)].filter((m) => others.has(m)));
+}
+
+/** A gun with only its profiles of one of the two kinds: one gun may have both (a pistol mode and an aimed one). */
+const only = (g: Gun, cq: boolean): Gun => ({ ...g, at: g.at.filter((a) => a.weapon.closeQuarters === cq) });
+
 /** 24.07: a model fires its [CLOSE-QUARTERS] weapons or its others; a MONSTER or VEHICLE may fire both. The unit-wide choices. */
-function sides(b: Body, guns: readonly Gun[]): Gun[][] {
-  if (isBig(b)) return [[...guns]];
-  const both = new Set(guns.filter((g) => g.cq).map((g) => g.model).filter((m) => guns.some((g) => g.model === m && !g.cq)));
+function sides(big: boolean, guns: readonly Gun[]): Gun[][] {
+  const both = choosers(big, guns);
   if (both.size === 0) return [[...guns]];
-  return [guns.filter((g) => !(g.cq && both.has(g.model))), guns.filter((g) => !(!g.cq && both.has(g.model)))];
+  return [false, true].map((cq) => guns.map((g) => (both.has(g.model) ? only(g, cq) : g)).filter((g) => g.at.length > 0));
 }
 
 /** Guns that are the same and may do the same are interchangeable. */
@@ -342,14 +357,14 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
     const names = [...new Set(plan.map((a) => a.target.name))].join(' and ');
     const assignments = plan.map((a) => ({ weapon_id: a.weapon.id, target_unit_id: a.target.id, model_ids: [...a.models] }));
     let outcomes: Option['outcomes'] | null = null;
-    return { by: NAME, label: `${b.name} shoots ${names}`, unit: b.id, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], get outcomes() { return (outcomes ??= fire(look, b, plan.map(exactly)).outcomes); } };
+    return { by: NAME, label: `${b.name} shoots ${names}`, unit: b.id, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], get outcomes() { return (outcomes ??= fire(look, b, plan.map(exactly), true).outcomes); } };
   });
 }
 
 /** The ways the model may share a unit's guns. */
 export function shotIdeas(look: Look, b: Body): Option[] {
   const plans = new Map<string, Aim[]>();
-  const choices = sides(b, gunsOf(aims(look, b))).filter((g) => g.length > 0);
+  const choices = sides(exempt(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
   for (const guns of choices) {
     const groups = alike(guns);
     const ways = groups.reduce((n, g) => n * choose2(g.length + g[0]!.at.length, g[0]!.at.length), 1);
@@ -370,10 +385,14 @@ export function anyShots(look: Look, b: Body, count: number, random: () => numbe
   const guns = gunsOf(aims(look, b));
   if (guns.length === 0) return [];
   const plans: Aim[][] = [];
+  const both = choosers(exempt(look, b), guns);
   for (let i = 0; i < count; i++) {
     const close = new Map<string, boolean>();
-    for (const g of guns) if (!close.has(g.model)) close.set(g.model, guns.some((x) => x.model === g.model && !x.cq) ? guns.some((x) => x.model === g.model && x.cq) && random() < 0.3 : true);
-    const plan = rows(guns.map((g) => [g, (!isBig(b) && g.cq !== close.get(g.model)) || random() < SILENT ? null : g.at[Math.floor(random() * g.at.length)]!] as const));
+    for (const m of both) close.set(m, random() < 0.3);
+    const plan = rows(guns.map((g) => {
+      const at = both.has(g.model) ? only(g, close.get(g.model)!).at : g.at;
+      return [g, at.length === 0 || random() < SILENT ? null : at[Math.floor(random() * at.length)]!] as const;
+    }));
     if (plan.length > 0) plans.push(plan);
   }
   return firing(look, b, plans);
