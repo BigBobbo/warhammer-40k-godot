@@ -66,5 +66,5 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   return { kind: p.kind, unit: b.id, targets: target ? [{ unit: target.id }] : place ? [{ objective: place.id }] : [], after: withBodies(world, [[b.id, done(false)]]) };
 }
 
-const card: ActCard = { phase: 'shooting', kinds: KINDS, more: [], battle: false, actOf };
+const card: ActCard = { phase: 'shooting', kinds: KINDS, more: [], battle: [], actOf };
 export const shootingPart: ActPart = { card, expert: (o) => choosing(shootingExpert, shootingPlan, o) };
