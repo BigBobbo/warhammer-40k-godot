@@ -248,3 +248,30 @@ for (const [mine, theirs] of [['extra attacks', ''], ['', 'extra attacks']] as c
     assert.deepEqual(confirmed(g), mine ? [`${CHOPPA_ID} X 0`, 'test_saw_melee X undefined'] : [`${CHOPPA_ID} X 0`]);
   });
 }
+
+// 12.08 "closer to the closest selected enemy unit": the two moves of the new AI's games (seeds 31700009 and 31700019)
+// that a referee measuring against every enemy called illegal.
+for (const fixed of [false, true]) {
+  const as = fixed ? 'fixed (new games)' : 'Godot-faithful';
+  const ready = (us: Obj): FightGame => {
+    const g = game(us, fixed);
+    (g.state.units.SQUAD as Obj).flags.was_eligible_to_fight = true;
+    g.setFp((L) => { L.pile_in_step_11e = 2; L.consolidation_step_11e = 1; L.consolidating_player_11e = 1; });
+    return g;
+  };
+  const go = (g: FightGame, movements: Obj, more: Obj = {}): Obj => g.validate({ type: 'CONSOLIDATE', unit_id: 'SQUAD', movements, player: 1, ...more } as unknown as Action);
+
+  test(`${as}: consolidating onto the farther of two enemies that may be selected is ${fixed ? 'accepted' : 'refused'}`, () => {
+    // P is 2.11" to the left, S 2.42" to the right: S alone may be selected
+    const g = ready(units(unit('SQUAD', 1, [[400, 400]]), unit('P', 2, [[265, 400]]), unit('S', 2, [[547, 400]])));
+    const v = go(g, { '0': { x: 480, y: 400 } }, { chosen_targets: ['S'] });
+    assert.equal(v.valid, fixed, why(v));
+  });
+
+  test(`${as}: a model may pass by its own closest enemy when that one is too far from the unit to be selected`, () => {
+    // X is 2.9" from the first model; the second model's closest is Y, 3.1" from it, so nobody may select Y
+    const g = ready(units(unit('SQUAD', 1, [[400, 400], [400, 470]]), unit('X', 2, [[566, 400]]), unit('Y', 2, [[400, 644]])));
+    const v = go(g, { '1': { x: 480, y: 440 } });
+    assert.equal(v.valid, true, why(v));
+  });
+}
