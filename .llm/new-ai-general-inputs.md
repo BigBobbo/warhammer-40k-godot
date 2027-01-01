@@ -488,3 +488,12 @@ Written down before any result.
   The list is fixed first if the best random one beats the best listed one (95% range above 0). Same rule as for setup. "Declare or not" has two answers only, so nothing can be missing there.
 - **Check 3** is played against the player version of 1.249.0 (setup and movement models on), with the charge nudges off in the new version.
 - Seeds from 17,000,000.
+
+**Lessons and exam for charge, fixed before they are played (2027-01-01, 13:30 UTC):**
+
+- Lessons: jobs `cl-*`, mixed lists, `--mix=3,0,3,2 --dice=1 --share=0.5`: every charge that is rolled, and half of the "declare or not" questions. Aim: 30,000 decisions or more.
+- They may start before the "what's missing" check is in: each holds random legal ends of its own, so they stay right whatever the list becomes. Nothing is trained before that check is read.
+- Exam, never trained on and not looked at before the candidate is fixed in writing: `cx-*` mixed lists (aim 10,000 decisions), `cd-*` default lists, `cu-*` unseen units. Same settings.
+- Settings (size, learning rate, how many ends go to the judge, whether the model alone says who declares) are chosen on the lessons and in trial matches only (`ck-*`, `--rounds=1` allowed there, never for check 3).
+- Check 3: `cm-*` mixed, `cmd-*` default, `cmu-*` unseen lists, whole games, all finished games counted, read once all are in. Aim 13,000 mixed games, as for setup, because step 1 measured only a small room for charge (+2.4 points, 51.9% wins).
+- Retry rule as for setup: if a check fails, more lessons or other sizes, with exam games and matches nobody has looked at; every try is reported.
