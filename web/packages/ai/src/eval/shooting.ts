@@ -193,7 +193,10 @@ export function sanitizeShootAssignments(c: AiContext, unitId: string, assignmen
   const eligible = c.rules.getEligibleTargets(unitId, snapshot);
   const unitWeapons = c.rules.getUnitWeapons(unitId, snapshot);
   let out: Dict[] = [];
-  for (const a of assignments) {
+  // an attached character's own weapon of that id ("<character>~<id>") shoots at the same target
+  const ids = [...new Set(Object.values(unitWeapons).flat().map(str))];
+  const withLeaders = assignments.flatMap((a) => [a, ...ids.filter((id) => id.endsWith(`~${str(get(a, 'weapon_id', ''))}`)).map((id) => ({ ...a, weapon_id: id }))]);
+  for (const a of withLeaders) {
     const wid = str(get(a, 'weapon_id', ''));
     const tid = str(get(a, 'target_unit_id', ''));
     const target = get(units, tid, {}) as Dict;

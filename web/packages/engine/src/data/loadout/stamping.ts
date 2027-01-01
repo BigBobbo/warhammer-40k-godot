@@ -52,6 +52,36 @@ export function generateWeaponId(weaponName: string, weaponType = ''): string {
   return id;
 }
 
+/** What decides how a weapon's attacks resolve, in one string (the order of its rules does not matter). */
+function weaponSignature(w: Dict): string {
+  const rules = String(get<unknown>(w, 'special_rules', '') ?? '').toLowerCase().split(',').map((r) => r.trim()).filter((r) => r !== '').sort();
+  const words = (arrOr(get(w, 'keywords', [])) as unknown[]).map((k) => String(k).toLowerCase()).sort();
+  const values = ['type', 'range', 'attacks', 'ballistic_skill', 'weapon_skill', 'strength', 'ap', 'damage'].map((f) => String(get<unknown>(w, f, '') ?? ''));
+  return JSON.stringify([values, rules, words, get<unknown>(w, 'abilities', [])]);
+}
+
+function weaponOfId(unit: Dict, weaponId: string): Dict | null {
+  for (const w of arrOr(get(metaOf(unit), 'weapons', [])) as Dict[]) {
+    const name = String(get<unknown>(w, 'name', ''));
+    if (generateWeaponId(name, String(get<unknown>(w, 'type', ''))) === weaponId || generateWeaponId(name) === weaponId || name === weaponId) return w;
+  }
+  return null;
+}
+
+/**
+ * LEADER-WEAPON: the id an attached character's weapon goes by in its Attached unit: "<character>~<id>" when a unit looked
+ * up before it (the bodyguard, an earlier character) has a weapon of that id with other characteristics, else the id itself.
+ */
+function ownWeaponId(weaponId: string, owner: Dict, ownerId: string, before: readonly Dict[]): string {
+  const mine = weaponOfId(owner, weaponId);
+  if (mine === null) return weaponId;
+  for (const other of before) {
+    const theirs = weaponOfId(other, weaponId);
+    if (theirs !== null) return weaponSignature(theirs) === weaponSignature(mine) ? weaponId : `${ownerId}~${weaponId}`;
+  }
+  return weaponId;
+}
+
 /** RulesEngine._get_model_weapon_ids(unit, model, "Ranged" | "Melee") */
 export function getModelWeaponIds(unit: Dict, model: Dict, weaponTypeFilter: string): string[] {
   const weaponsData = arrOr(get(metaOf(unit), 'weapons', []));
@@ -716,14 +746,20 @@ export function getUnitWeapons(unitId: string, board: Dict, ctx: LoadoutContext)
     const mid = get<unknown>(m, 'id', '');
     if (mid !== '' && bool(get(m, 'alive', true))) result[str(mid)] = getModelWeaponIds(unit, m, 'Ranged');
   }
+  const before: Dict[] = [unit];
   for (const charId of attachedCharacterIds(unitId, { units })) {
     const cu = dictOr(get(units, charId, {}));
     if (Object.keys(cu).length === 0) continue;
     ensureLoadoutResolved(cu, ctx);
     for (const cm of modelsOf(cu)) {
       const cmid = get<unknown>(cm, 'id', '');
-      if (cmid !== '' && bool(get(cm, 'alive', true))) result[`${charId}:${str(cmid)}`] = getModelWeaponIds(cu, cm, 'Ranged');
+      if (cmid === '' || !bool(get(cm, 'alive', true))) continue;
+      const ids = getModelWeaponIds(cu, cm, 'Ranged');
+      // GODOT DEFECT LEADER-WEAPON (copied): a character's weapon of the bodyguard's id is rolled with the bodyguard's
+      // profile. Fixed (02.04, 04.01: each model attacks with its own weapon): it goes by an id of its own.
+      result[`${charId}:${str(cmid)}`] = godotDefectOn(board, 'LEADER-WEAPON') ? ids : ids.map((id) => ownWeaponId(id, cu, charId, before));
     }
+    before.push(cu);
   }
   const loans = get<unknown>(dictOr(get(unit, 'flags', {})), 'firing_deck_weapons', []);
   if (Array.isArray(loans) && loans.length > 0) {
