@@ -1,0 +1,137 @@
+// The shooting model's part (.llm/new-ai-plans/shooting.md): the list of moves, the random legal ones, what a card says of them, and a
+// whole game with made-up weights under the referee. Check 1 of the agreement for the shared shape is in general-action.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ACTS, createActExpert, createActModel, createJudge } from '../src/index.ts';
+import type { Expert, Look, Option } from '../src/index.ts';
+import { shootingPlan } from '../src/acts/shooting.ts';
+import type { ShootingPlan } from '../src/acts/shooting.ts';
+import { actors, anyShots, otherIdeas, shootingExpert, shotIdeas } from '../src/experts/shooting.ts';
+import { PX } from '../src/facts/geometry.ts';
+import { tableOf } from '../src/facts/table.ts';
+import { readWorld } from '../src/facts/world.ts';
+import type { Body } from '../src/facts/world.ts';
+import { ActReader } from '../src/models/general-action.ts';
+import { Rules } from '../src/rules.ts';
+import { madeUpActs } from './support/card-weights.ts';
+import { newRoom } from './support/game.ts';
+import { playGame } from './support/play.ts';
+import { Referee } from './support/referee.ts';
+import { randomRoster } from './support/roster.ts';
+
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
+
+const room = newRoom({ board: 'A', first: 'custodes', seed: 1, lists: ['sm11e_codex_test', 'multiple_orkasms'] });
+const SQUAD = 'U_HEAVY_INTERCESSOR_SQUAD_A';
+const [GROTS, WAGON] = ['U_GRETCHIN_A', 'U_GUNWAGON_A'];
+const row = (x: number, y: number, n: number): [number, number][] => Array.from({ length: n }, (_, i) => [x + i * 1.5, y]);
+
+/** Only these units, their models at these inches, in player 1's Shooting phase. */
+function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = []) {
+  const s = structuredClone(room.state) as Dict;
+  s.board.terrain_features = terrain;
+  for (const u of Object.values(s.units) as Dict[]) {
+    const p = at[u.id];
+    u.status = p ? 2 : 0;
+    u.attached_to = null;
+    u.models.forEach((m: Dict, i: number) => { m.alive = Boolean(p?.[i]); m.position = p?.[i] ? { x: p[i]![0] * PX, y: p[i]![1] * PX } : null; });
+  }
+  Object.assign(s.meta, { phase: 8, battle_round: 2, active_player: 1 });
+  const rules = new Rules(room.ctx.data as never, s as never);
+  const world = readWorld(rules.ctx, rules.state as never, tableOf(s.board), undefined, true);
+  const offers = [{ type: 'SELECT_SHOOTER', actor_unit_id: SQUAD }, { type: 'SKIP_UNIT', actor_unit_id: SQUAD }, { type: 'END_SHOOTING' }];
+  return { world, seat: 1, offers, rules, judge: createJudge(), wide: 1 } as unknown as Look;
+}
+const open = (): Look => stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1) });
+
+/** The guns each plan uses, and the targets each gun of a model is given: 04.02, one. */
+function oneTargetEach(b: Body, o: Option): void {
+  const used = new Set<string>();
+  for (const s of shootingPlan(o)!.shots!) for (const m of s.models) {
+    const key = `${m}|${b.stats.ranged.find((c) => c.weapon.id === s.weapon)!.weapon.gun}`;
+    assert.ok(!used.has(key), `${o.label}: ${key} is used twice`);
+    used.add(key);
+  }
+}
+let seed = 1;
+const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+
+test('every listed and random plan gives a gun one target, and the rules accept it', () => {
+  const look = open();
+  const b = look.world.bodies.get(SQUAD)!;
+  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 40, random)];
+  assert.ok(plans.length > 10);
+  for (const o of plans) { oneTargetEach(b, o); const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+});
+
+test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {
+  const look = open();
+  const b = look.world.bodies.get(SQUAD)!;
+  const plans = shotIdeas(look, b).map((o) => shootingPlan(o)!);
+  const split = plans.find((p) => p.shots!.some((a) => p.shots!.some((c) => c.weapon === a.weapon && c.target !== a.target)));
+  assert.ok(split, 'one weapon at two units');
+  assert.equal(new Set(plans.map((p) => JSON.stringify(p.shots))).size, plans.length, 'no plan twice');
+  for (const o of shotIdeas(look, b).slice(0, 3)) assert.ok(o.outcomes.length > 0 && o.outcomes.every((x) => x.world !== look.world));
+});
+
+test('holding fire is on the list and keeps a hidden unit hidden', () => {
+  const look = open();
+  const b = look.world.bodies.get(SQUAD)!;
+  const hold = otherIdeas(look, b).map((o) => shootingPlan(o)!).find((p) => p.kind === 'hold')!;
+  assert.ok(hold);
+  const after = ACTS.shooting.card.actOf(look, hold).after.bodies.get(SQUAD)!;
+  assert.equal(after.revealed, b.revealed);
+  const shot = ACTS.shooting.card.actOf(look, shootingPlan(shotIdeas(look, b)[0]!)!).after.bodies.get(SQUAD)!;
+  assert.equal(shot.revealed, true);
+});
+
+test('the card tells two different moves apart, and the same move in two positions scores differently', () => {
+  const look = open();
+  const b = look.world.bodies.get(SQUAD)!;
+  const plans: ShootingPlan[] = [...shotIdeas(look, b).slice(0, 5).map((o) => shootingPlan(o)!), { kind: 'hold', unit: SQUAD }, { kind: 'action', unit: SQUAD, target: look.world.table.objectives[0]!.id, name: 'x', vp: 3 }];
+  const reader = new ActReader(look, ACTS.shooting.card);
+  const cards = plans.map((p) => { const c = reader.read(p); return JSON.stringify([Array.from(c.act), c.targets.map((t) => Array.from(t.numbers)), c.after?.body.models.length, c.after && Array.from(c.after.card)]); });
+  assert.equal(new Set(cards).size, cards.length);
+  const model = createActModel('shooting', madeUpActs(3, ACTS.shooting.card));
+  const other = stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 28, 11), [WAGON]: row(30, 24, 1) });
+  for (const p of plans) assert.notEqual(model.scorer(look)(p), model.scorer(other)(p), p.kind);
+});
+
+test('the action\'s points are in the expected battle', () => {
+  const look = open();
+  const act = ACTS.shooting.card.actOf(look, { kind: 'action', unit: SQUAD, target: look.world.table.objectives[0]!.id, name: 'x', vp: 4 });
+  assert.equal(act.after.vp[1] - look.world.vp[1], 4);
+  assert.equal(act.targets.length, 1);
+});
+
+for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custodes', 17046002], ['custodes', 'marines', 17046003]] as const) {
+  test(`${one} against ${two} with a made-up shooting model: a complete, legal game, every listed and random plan accepted (seed ${game})`, (t) => {
+    const count = { listed: 0, random: 0, refused: 0 };
+    const why: string[] = [];
+    const expert = createActExpert('shooting', createActModel('shooting', madeUpActs(3, ACTS.shooting.card)), 3);
+    const checked = (look: Look): void => {
+      if (!look.offers.some((a) => a.type === 'END_SHOOTING')) return;
+      for (const b of actors(look)) {
+        for (const [kind, plans] of [['listed', [...shotIdeas(look, b), ...otherIdeas(look, b)]], ['random', anyShots(look, b, 5, random)]] as const) for (const o of plans) {
+          count[kind]++;
+          if (shootingPlan(o)!.kind === 'shoot') oneTargetEach(b, o);
+          const run = look.rules.rehearse(o.actions);
+          if (!run.ok) { count.refused++; why.push(`${o.label}: ${run.error}`); }
+        }
+      }
+    };
+    const watching: Expert = { ...expert, suggest: (look) => { checked(look); return expert.suggest(look); } };
+    let referee: Referee | null = null;
+    const r = playGame({ board: 'A', first: 'custodes', seed: game, lists: [randomRoster(one, game, { points: 2000 }), randomRoster(two, game + 500000, { points: 2000 })] }, {
+      brain: () => ({ experts: { shooting: watching } }),
+      onSend: (_seat, action, before, now, ok) => { referee ??= new Referee(before); if (ok) referee.saw(action, now.state); },
+    });
+    t.diagnostic(`${count.listed} listed and ${count.random} random plans, ${count.refused} refused`);
+    assert.equal(count.refused, 0, why.slice(0, 8).join('\n'));
+    assert.ok(count.listed > 50 && count.random > 20);
+    assert.ok(r.ended, `stopped in round ${r.round}`);
+    assert.deepEqual((referee as unknown as Referee).breaches, []);
+    for (const seat of [1, 2] as const) assert.deepEqual(r.stats[seat].refused, []);
+    assert.ok(shootingExpert.name === 'shooting', 'today\'s expert is as it was');
+  });
+}

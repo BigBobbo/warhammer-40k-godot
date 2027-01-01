@@ -9,8 +9,11 @@ import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, isBig, onTable } from '../facts/world.ts';
+import { asTarget, has, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
+import { bestActs } from '../acts/part.ts';
+import type { Idea } from '../acts/part.ts';
+import type { ActModel, Plan } from '../models/general-action.ts';
 import type { Dict } from '../position.ts';
 import { extraMove } from './extra.ts';
 import { doctrines, enemies, flag, outcomesOf, Prices, step } from './shared.ts';
@@ -190,4 +193,260 @@ function overwatch(look: Look, d: Decision): Option[] {
     }
   }
   return out;
+}
+
+// ── for the trained shooting model (.llm/new-ai-plans/shooting.md) ──────
+// The list of moves: every legal way (or a fair grid of them) to hand a unit's guns to targets, holding its fire, its actions and
+// Explosives. Nothing here puts a worth on a move: the model scores, the judge picks.
+
+/** Which models fire which weapon at whom. */
+export interface Shot { readonly weapon: string; readonly target: string; readonly models: readonly string[] }
+export type ShootingKind = 'shoot' | 'action' | 'hold' | 'explosives' | 'overwatch' | 'no overwatch' | 'end';
+/** `name`: the action; `vp`: the points it brings if the turn goes on as the table stands. */
+export type ShootingPlan = Plan & { readonly kind: ShootingKind; readonly unit?: string; readonly shots?: readonly Shot[]; readonly target?: string; readonly name?: string; readonly vp?: number };
+
+/** What an option is, as a plan; null: it only moves things along. */
+export function shootingPlan(o: Option): ShootingPlan | null {
+  const a = o.actions[0] ?? {};
+  const unit = String(a.actor_unit_id ?? a.unit_id ?? '');
+  switch (a.type) {
+    case 'SHOOT': return { kind: 'shoot', unit, shots: ((a.payload?.assignments ?? []) as Dict[]).map((x) => ({ weapon: String(x.weapon_id), target: String(x.target_unit_id), models: (x.model_ids as unknown[]).map(String) })) };
+    case 'START_ACTION':
+    case 'PERFORM_SECONDARY_ACTION': return { kind: 'action', unit, target: String(a.payload?.target_id ?? a.payload?.location ?? ''), name: String(a.payload?.action_name ?? a.type), vp: a.payload?.on_track === false ? 0 : Number(a.payload?.vp_value ?? 0) };
+    case 'USE_STRATAGEM': return a.stratagem_id === 'explosives' ? { kind: 'explosives', unit: String(a.target_unit_id), target: String(a.context?.enemy_unit_id) } : null;
+    case 'SKIP_UNIT': return { kind: 'hold', unit };
+    case 'END_SHOOTING': return { kind: 'end' };
+    case 'USE_FIRE_OVERWATCH': return { kind: 'overwatch', unit, target: String(a.payload?.enemy_unit_id ?? a.enemy_unit_id) };
+    case 'DECLINE_FIRE_OVERWATCH': return { kind: 'no overwatch' };
+    default: return null;
+  }
+}
+
+/** How many ways to share one unit's guns are listed at most. */
+export const LIMIT = 100;
+/** How often a gun of a random plan stays silent. */
+const SILENT = 0.1;
+
+/** One gun of one model and everything it may do. A gun a single model carries several times counts as one. */
+interface Gun { readonly model: string; readonly cq: boolean; readonly gun: string; readonly at: Aim[] }
+
+function gunsOf(all: readonly Aim[]): Gun[] {
+  const out = new Map<string, Gun>();
+  for (const a of all) for (const model of a.models) {
+    const key = `${model}|${a.weapon.gun}`;
+    let g = out.get(key);
+    if (!g) out.set(key, (g = { model, gun: a.weapon.gun, cq: a.weapon.closeQuarters, at: [] }));
+    g.at.push(a);
+  }
+  return [...out.values()];
+}
+
+/** Hand-outs: for each gun the aim it takes, or null for silent. */
+type Hand = readonly (readonly [Gun, Aim | null])[];
+
+/** 24.07: a model fires its [CLOSE-QUARTERS] weapons or its others; a MONSTER or VEHICLE may fire both. The unit-wide choices. */
+function sides(b: Body, guns: readonly Gun[]): Gun[][] {
+  if (isBig(b)) return [[...guns]];
+  const both = new Set(guns.filter((g) => g.cq).map((g) => g.model).filter((m) => guns.some((g) => g.model === m && !g.cq)));
+  if (both.size === 0) return [[...guns]];
+  return [guns.filter((g) => !(g.cq && both.has(g.model))), guns.filter((g) => !(!g.cq && both.has(g.model)))];
+}
+
+/** Guns that are the same and may do the same are interchangeable. */
+function alike(guns: readonly Gun[]): Gun[][] {
+  const out = new Map<string, Gun[]>();
+  for (const g of guns) {
+    const key = `${g.gun}|${g.at.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join()}`;
+    const l = out.get(key);
+    if (l) l.push(g); else out.set(key, [g]);
+  }
+  return [...out.values()];
+}
+
+const choose2 = (n: number, k: number): number => { let v = 1; for (let i = 1; i <= k; i++) v = (v * (n - k + i)) / i; return Math.round(v); };
+
+/** Every way: for each group, how many of its guns take each of its aims (the rest stay silent). */
+function every(groups: readonly Gun[][]): Hand[] {
+  let out: Hand[] = [[]];
+  for (const group of groups) {
+    const at = group[0]!.at;
+    const ways: Hand[] = [];
+    const deal = (from: number, used: number, hand: Hand): void => {
+      if (from === at.length) { ways.push([...hand, ...group.slice(used).map((g) => [g, null] as const)]); return; }
+      for (let n = group.length - used; n >= 0; n--) deal(from + 1, used + n, [...hand, ...group.slice(used, used + n).map((g) => [g, g.at.find((a) => a.weapon.id === at[from]!.weapon.id && a.target === at[from]!.target)!] as const)]);
+    };
+    deal(0, 0, []);
+    out = out.flatMap((h) => ways.map((w) => [...h, ...w]));
+  }
+  return out;
+}
+
+/** A fair part of the ways, where all of them are too many: by rule, never by a worth. */
+function grid(groups: readonly Gun[][]): Hand[] {
+  const targets = [...new Set(groups.flatMap((g) => g[0]!.at.map((a) => a.target)))];
+  const profiles = Math.max(...groups.map((g) => Math.max(...targets.map((t) => g[0]!.at.filter((a) => a.target === t).length))));
+  /** The aim of a gun at the first of these targets it can reach, with its p-th profile there. */
+  const aim = (g: Gun, order: readonly Body[], p: number): Aim | null => {
+    for (const t of order) { const at = g.at.filter((a) => a.target === t); if (at.length > 0) return at[p % at.length]!; }
+    return null;
+  };
+  const all = (order: readonly Body[], p: number): Hand => groups.flat().map((g) => [g, aim(g, order, p)] as const);
+  const whole: Hand[] = [];
+  const pairs: Hand[] = [];
+  const splits: Hand[] = [];
+  const silent: Hand[] = [];
+  for (let p = 0; p < profiles; p++) for (const t of targets) {
+    whole.push(all([t], p)); // only at it
+    for (const u of targets) if (u !== t) pairs.push(all([t, u], p)); // what cannot reach it goes elsewhere
+  }
+  for (const t of targets) for (const u of targets) if (u !== t) for (const group of groups) {
+    for (let k = 1; k < group.length; k++) splits.push(groups.flat().map((g) => {
+      const i = group.indexOf(g);
+      return [g, aim(g, i >= 0 && i < k ? [u, t] : [t, u], 0)] as const;
+    }));
+    if (group.length === 1) splits.push(groups.flat().map((g) => [g, aim(g, group[0] === g ? [u, t] : [t, u], 0)] as const));
+  }
+  for (const t of targets) for (const group of groups) silent.push(groups.flat().map((g) => [g, group.includes(g) ? null : aim(g, [t, ...targets], 0)] as const));
+  // one of each kind in turn, so that a cap cuts all of them alike
+  const lists = [whole, pairs, splits, silent];
+  const out: Hand[] = [];
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i]) out.push(l[i]!);
+  return out;
+}
+
+/** The rows of a hand-out, by weapon and target. */
+function rows(hand: Hand): Aim[] {
+  const out = new Map<string, Aim>();
+  for (const [g, a] of hand) {
+    if (!a) continue;
+    const key = `${a.weapon.id}>${a.target.id}`;
+    const row = out.get(key);
+    if (row) (row.models as string[]).push(g.model); else out.set(key, { ...a, models: [g.model] });
+  }
+  return [...out.values()];
+}
+
+const keyOfRows = (l: readonly Aim[]): string => l.map((a) => `${a.weapon.id}>${a.target.id}x${a.models.length}`).sort().join();
+
+/** The plans as options. What each is expected to do is worked out only when somebody asks. */
+function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
+  const volley = aimer(previewEnv(look.rules.ctx, look.rules.state as Dict), b.id);
+  const done = new Map<string, Damage>();
+  const exactly = (a: Aim): Aim => {
+    const key = `${a.weapon.id}>${a.target.id}>${a.models.join()}`;
+    let damage = done.get(key);
+    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, a.models, asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
+    return { ...a, damage };
+  };
+  return plans.map((plan) => {
+    const names = [...new Set(plan.map((a) => a.target.name))].join(' and ');
+    const assignments = plan.map((a) => ({ weapon_id: a.weapon.id, target_unit_id: a.target.id, model_ids: [...a.models] }));
+    let outcomes: Option['outcomes'] | null = null;
+    return { by: NAME, label: `${b.name} shoots ${names}`, unit: b.id, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], get outcomes() { return (outcomes ??= fire(look, b, plan.map(exactly)).outcomes); } };
+  });
+}
+
+/** The ways the model may share a unit's guns. */
+export function shotIdeas(look: Look, b: Body): Option[] {
+  const plans = new Map<string, Aim[]>();
+  const choices = sides(b, gunsOf(aims(look, b))).filter((g) => g.length > 0);
+  for (const guns of choices) {
+    const groups = alike(guns);
+    const ways = groups.reduce((n, g) => n * choose2(g.length + g[0]!.at.length, g[0]!.at.length), 1);
+    let left = Math.ceil(LIMIT / choices.length);
+    for (const hand of ways <= left ? every(groups) : grid(groups)) {
+      const plan = rows(hand);
+      const key = keyOfRows(plan);
+      if (plan.length === 0 || plans.has(key)) continue;
+      plans.set(key, plan);
+      if (--left === 0) break;
+    }
+  }
+  return firing(look, b, [...plans.values()]);
+}
+
+/** Legal ways to share the guns by chance: every model its own side of 24.07, every gun any of its aims, now and then silent. */
+export function anyShots(look: Look, b: Body, count: number, random: () => number): Option[] {
+  const guns = gunsOf(aims(look, b));
+  if (guns.length === 0) return [];
+  const plans: Aim[][] = [];
+  for (let i = 0; i < count; i++) {
+    const close = new Map<string, boolean>();
+    for (const g of guns) if (!close.has(g.model)) close.set(g.model, guns.some((x) => x.model === g.model && !x.cq) ? guns.some((x) => x.model === g.model && x.cq) && random() < 0.3 : true);
+    const plan = rows(guns.map((g) => [g, (!isBig(b) && g.cq !== close.get(g.model)) || random() < SILENT ? null : g.at[Math.floor(random() * g.at.length)]!] as const));
+    if (plan.length > 0) plans.push(plan);
+  }
+  return firing(look, b, plans);
+}
+
+/** 15.05 Explosives at every enemy the rules allow. */
+function explosives(look: Look, b: Body): Option[] {
+  if (!(has(b, 'GRENADES') || has(b, 'EXPLOSIVES')) || look.world.cp[look.seat] < 1) return [];
+  const out: Option[] = [];
+  for (const e of enemies(look)) {
+    if (!onTable(e) || bodyGap(b, e) / PX > 8.5) continue;
+    const actions = [{ type: 'USE_STRATAGEM', stratagem_id: 'explosives', target_unit_id: b.id, context: { enemy_unit_id: e.id }, player: look.seat }];
+    if (!look.rules.rehearse(actions).ok) continue;
+    const world = { ...look.world, cp: { ...look.world.cp, [look.seat]: look.world.cp[look.seat] - 1 } };
+    out.push({ by: NAME, label: `${b.name} throws explosives at ${e.name}`, unit: b.id, actions, outcomes: outcomesOf(world, e, { mean: 3, variance: 1.5 }) });
+  }
+  return out;
+}
+
+/** Holding this unit's fire (it gives up its shooting and its action, and stays hidden). */
+export const holdIdea = (look: Look, b: Body): Option => ({ ...step(look, NAME, `${b.name} holds its fire`, [{ type: 'SKIP_UNIT', actor_unit_id: b.id, player: look.seat }], look.world), unit: b.id });
+
+/** An action: the points go into the expected battle, so that the judge sees them. */
+function actionIdea(look: Look, b: Body, a: Dict): Option {
+  const option = step(look, NAME, `${b.name}: ${String(a.payload?.action_name ?? a.type)}`, [clean(a, look.seat)], look.world);
+  const vp = shootingPlan(option)!.vp!;
+  const world = { ...look.world, vp: { ...look.world.vp, [look.seat]: look.world.vp[look.seat] + vp } };
+  return { ...option, unit: b.id, outcomes: [{ p: 1, world }] };
+}
+
+/** The units that may do something of their own now. */
+export function actors(look: Look): Body[] {
+  const ids = look.offers.filter((a) => a.type === 'SELECT_SHOOTER' || a.type === 'START_ACTION' || a.type === 'PERFORM_SECONDARY_ACTION').map((a) => String(a.actor_unit_id));
+  return [...new Set(ids)].flatMap((id) => look.world.bodies.get(id) ?? []);
+}
+
+/** Everything one unit may do besides sharing its guns. */
+export function otherIdeas(look: Look, b: Body): Option[] {
+  const out: Option[] = [];
+  const mine = look.offers.filter((a) => String(a.actor_unit_id) === b.id);
+  if (mine.some((a) => a.type === 'SKIP_UNIT')) out.push(holdIdea(look, b));
+  // the same action is offered in two ways; START_ACTION names the place
+  const started = new Set(mine.filter((a) => a.type === 'START_ACTION').map((a) => String(a.payload?.action_name).toLowerCase()));
+  for (const a of mine) if (a.type === 'START_ACTION' || (a.type === 'PERFORM_SECONDARY_ACTION' && !started.has(String(a.payload?.action_name).toLowerCase()))) out.push(actionIdea(look, b, a));
+  if (mine.some((a) => a.type === 'SELECT_SHOOTER')) out.push(...explosives(look, b));
+  return out;
+}
+
+const ideasOf = (l: readonly Option[]): Idea[] => l.map((option) => ({ plan: shootingPlan(option)!, option }));
+
+/** The trained model's expert: every unit's moves in one list; the model scores all, the best few go to the judge. */
+export function createShootingExpert({ model, keep }: { readonly model: ActModel; readonly keep: number }): Expert {
+  return {
+    ...shootingExpert,
+    name: `${NAME} (${model.name})`,
+    suggest(look) {
+      const units = actors(look);
+      // an extra move or an attack half done is today's business
+      if (units.length === 0 || extraMove(look, NAME) || look.offers.some((a) => CARRY_ON.includes(String(a.type)))) return shootingExpert.suggest(look);
+      const score = model.scorer(look);
+      const kept = new Map<Plan, number>();
+      const once = (p: Plan): number => { let v = kept.get(p); if (v === undefined) kept.set(p, (v = score(p))); return v; };
+      const all: Idea[] = [];
+      let worth = false;
+      for (const b of units) {
+        const ideas = ideasOf([...shotIdeas(look, b), ...otherIdeas(look, b)]);
+        const held = once({ kind: 'hold', unit: b.id });
+        for (const i of ideas) if (i.plan.kind !== 'hold' && once(i.plan) > held) worth = true;
+        all.push(...ideas);
+      }
+      // the phase is ended only when no unit has anything the model likes better than holding its fire
+      if (!worth && look.offers.some((a) => a.type === 'END_SHOOTING')) return [step(look, NAME, 'end shooting', [{ type: 'END_SHOOTING', player: look.seat }])];
+      return bestActs(look, { ...model, scorer: () => once }, all, keep);
+    },
+  };
 }
