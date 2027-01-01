@@ -1,0 +1,6 @@
+2c94361 Merge branch 'claude/magical-euler-r2aat9' of https://github.com/BigBobbo/warhammer-40k-godot into claude/new-ai-games-8
+files: 37
+pass 398
+cancelled 0
+fail 0
+skipped 0
