@@ -200,6 +200,62 @@ function checkDeploymentCoherency(state: State, positions: Array<V | null>, rota
   return [`Unit coherency broken: ${reason} (${r.offenders.length} model(s) out of coherency).`];
 }
 
+/**
+ * A legal place for an undeployed unit, or null when none is found (RES-UNDECLARED). Models are put one by one on a
+ * 0.5" grid, each nearest the first, then the whole is checked as DEPLOY_UNIT checks it (without the turn and reserves
+ * checks). Attached characters are left to processDeployUnit, which puts them beside the unit.
+ */
+export function findDeploymentPlace(ctx: EngineContext, state: State, unitId: string): { positions: V[]; rotations: number[] } | null {
+  const unit = getUnit(state, unitId);
+  const models = (unit.models ?? []) as Dict[];
+  if (models.length === 0) return null;
+  const owner = Number(unit.owner ?? 0);
+  const zone = deploymentZoneForPlayer(state, owner);
+  const infiltrators = unitHasInfiltrators(ctx, state, unitId);
+  const poly = zonePolyPx(zone);
+  const xs = infiltrators ? [0, Number(state.board.size.width) * 40] : poly.map((p) => p.x);
+  const ys = infiltrators ? [0, Number(state.board.size.height) * 40] : poly.map((p) => p.y);
+  const STEP = 20;
+  for (const turn of [0, Math.PI / 2]) {
+    const rotations = models.map(() => turn);
+    const legal = (p: V, i: number): boolean =>
+      (infiltrators ? validateInfiltratorsPosition(ctx, state, p, unit, i, owner, turn) : validateModelPosition(ctx, state, p, unit, i, zone, turn)).length === 0;
+    const shapes = models.map((m) => makeShape(m as GeomModel));
+    const radius = models.map((m) => Number(m.base_mm ?? 32) / 2 / 25.4 * 40);
+    const across = Math.max(...radius);
+    // the grid starts a base radius inside the zone, so that a base that only just fits is found
+    const grid: V[] = [];
+    for (let y = Math.min(...ys) + Math.min(...radius) + 0.5; y <= Math.max(...ys); y += STEP) for (let x = Math.min(...xs) + Math.min(...radius) + 0.5; x <= Math.max(...xs); x += STEP) grid.push(vec(x, y));
+    const memo = new Map<string, V[]>();
+    const spots = (i: number): V[] => {
+      const key = JSON.stringify([models[i].base_mm, models[i].base_type, models[i].base_dimensions]);
+      let found = memo.get(key);
+      if (!found) memo.set(key, (found = grid.filter((p) => legal(p, i))));
+      return found;
+    };
+    for (const seed of grid) {
+      if (!legal(seed, 0)) continue;
+      const placed: V[] = [seed];
+      for (let i = 1; i < models.length; i++) {
+        let best: V | null = null;
+        let near = Infinity;
+        for (const p of spots(i)) {
+          const from = Math.hypot(p.x - seed.x, p.y - seed.y);
+          if (from >= near) continue;
+          if (!placed.some((q, j) => Math.hypot(p.x - q.x, p.y - q.y) <= radius[i] + radius[j] + 80 + across)) continue;
+          if (placed.some((q, j) => shapesOverlapPx(shapes[i], p, turn, shapes[j], q, turn))) continue;
+          best = p;
+          near = from;
+        }
+        if (best === null) break;
+        placed.push(best);
+      }
+      if (placed.length === models.length && (models.length === 1 || checkDeploymentCoherency(state, placed, rotations, unit).length === 0)) return { positions: placed, rotations };
+    }
+  }
+  return null;
+}
+
 function validateDeployUnit(ctx: EngineContext, state: State, action: Action): Validation {
   const errors: string[] = [];
   for (const field of ['unit_id', 'model_positions']) if (!has(action, field)) errors.push('Missing required field: ' + field);
@@ -310,6 +366,14 @@ function validatePlaceInReserves(ctx: EngineContext, state: State, action: Actio
   if (action.stuck_unit_fallback && ctx.seats.isAi(owner) && owner === currentPlayer(state)) return { valid: true, errors: [] };
   const active = currentPlayer(state);
   if ((unit.owner ?? 0) != active) return { valid: false, errors: ['Unit does not belong to active player'] };
+  // GODOT DEFECT RES-UNDECLARED (switch): Godot lets an undeclared unit go to reserves here, up to the caps. 11e 20.01:
+  // reserves are selected "in the Declare Battle Formations step"; Deploy Armies sets up every other unit. A unit with no
+  // legal place in its zone has no published way on: it may go to reserves (past the caps), so no game can get stuck.
+  if (!godotDefect(ctx, 'RES-UNDECLARED') && !unitMustStartInReserves(state, unitId)) {
+    if (findDeploymentPlace(ctx, state, unitId) !== null) return { valid: false, errors: ['Reserves are declared in Declare Battle Formations (20.01): this unit must be set up in your deployment zone'] };
+    if (reserveType === 'deep_strike' && !unitHasDeepStrike(ctx, state, unitId)) return { valid: false, errors: ['Unit does not have Deep Strike ability: ' + unitId] };
+    return { valid: true, errors: [] };
+  }
   if (unitIsFortification(state, unitId)) return { valid: false, errors: ['Fortification units cannot be placed in reserves — they must be deployed on the battlefield'] };
   if (reserveType === 'deep_strike' && !unitHasDeepStrike(ctx, state, unitId)) return { valid: false, errors: ['Unit does not have Deep Strike ability: ' + unitId] };
   const riders: string[] = [];
