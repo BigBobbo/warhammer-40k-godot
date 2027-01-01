@@ -42,10 +42,21 @@ export interface Imagined {
   readonly actions: number;
 }
 
+/** Nobody knows the order of the secondary decks (redact puts them in the order of the alphabet): every imagined turn has one of its own. */
+function shuffleDecks(state: Dict, dice: number): void {
+  const players = ((state.secondary_missions as Dict | undefined)?.player_state ?? {}) as Record<string, { deck?: unknown[] }>;
+  for (const [player, { deck }] of Object.entries(players)) {
+    if (!Array.isArray(deck)) continue;
+    const rng = new SameDice(dice * 10 + Number(player)).newRng();
+    for (let i = deck.length - 1; i > 0; i--) { const j = rng.randiRange(0, i); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  }
+}
+
 /** Plays `from` (what the AI may know: see redact) to the end of the turn it is in, or of a later one. `from` itself is not changed. */
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const state = copyState(from as Dict) as State;
   const dice = new SameDice(o.dice);
+  shuffleDecks(state as Dict, o.dice);
   const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: dice, seats: { isAi: () => false, networked: false, apart: true } });
   const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
   const seats = ([1, 2] as const).map((seat) => {
