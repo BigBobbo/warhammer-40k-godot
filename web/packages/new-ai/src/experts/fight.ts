@@ -2,13 +2,14 @@
 // the enemy will do in reply (units still to fight, 12.04).
 import type { Decision } from '@w40k/net';
 import { generateWeaponId } from '@w40k/engine/data';
-import { eligibleMeleeModelIndices } from '@w40k/engine/rules/fight';
+import { fightLegalStrikes, fightMeleeTargetsForComponent } from '@w40k/engine/phases/fight';
+import { modelsEngagedWithTarget } from '@w40k/engine/rules/fight';
 import { addDamage, chanceToLose, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
 import { gap, PX } from '../facts/geometry.ts';
 import { bodyGap, brawl, engaged, ENGAGED } from '../facts/threat.ts';
 import { asTarget, centre, placed, withBodies } from '../facts/world.ts';
-import type { Body } from '../facts/world.ts';
+import type { Body, World } from '../facts/world.ts';
 import type { Layout } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
 import { extraMove } from './extra.ts';
@@ -142,20 +143,46 @@ function toObjective(look: Look, b: Body): Option[] {
 
 interface Blow { readonly unit: string; readonly weapon: Weapon; readonly models: string[]; readonly target: Body }
 
-/** For each choice of main enemy: every model strikes it if it can, else another enemy in reach (12.05). */
+/** Which enemies a model is itself engaged with: it strikes only those (04.02 "Each target must be engaged with the model that has that weapon"). */
+type Reach = (m: Body['models'][number], foes: readonly Body[]) => Body[];
+
+/** The fighter's choices: whom to strike, and an overrun fighter's extra pile-in first (12.06). Skipping only when nobody can strike (12.01). */
 function strike(look: Look, b: Body): Option[] {
-  const prices = new Prices(look);
-  const foes = facing(look, b);
-  const back = (e: Body): number => (e.flags.has_fought ? 0 : prices.hit(b, brawl(e, b)));
-  const skip = step(look, NAME, `${b.name} strikes nobody`, [{ type: 'SKIP_UNIT', unit_id: b.id, player: look.seat }], look.world, foes.reduce((s, e) => s + back(e), 0) - 0.0005);
-  const units = look.rules.state.units as Dict;
-  const able = b.parts.flatMap((p) => {
-    const u = units[p] as Dict;
-    if (!((u.models ?? []) as Dict[]).some((m) => m.alive !== false)) return [];
-    return eligibleMeleeModelIndices(u, look.rules.state as Dict).map((i) => ({ unit: p, id: String((u.models as Dict[])[i].id), model: b.models.find((m) => m.unit === p && m.index === i) })).filter((x) => x.model);
+  const { ctx, state } = look.rules;
+  const units = state.units as Dict;
+  const near = new Map<string, number[]>();
+  // as the engine measures it where the unit stands now
+  const now: Reach = (m, foes) => foes.filter((e) => {
+    const key = `${m.unit}|${e.id}`;
+    if (!near.has(key)) near.set(key, fightMeleeTargetsForComponent(ctx, state, m.unit, [e.id]).length > 0 ? modelsEngagedWithTarget(units[m.unit] as Dict, e.id, state as Dict) : []);
+    return near.get(key)!.includes(m.index);
   });
-  // the unit part as a whole must be engaged with its target; the engine sorts out who can reach
-  const partFaces = (part: string, e: Body): boolean => b.models.some((m) => m.unit === part && e.models.some((x) => gap(m.base, x.base) <= ENGAGED));
+  const out = strikes(look, b, look.world, now);
+  if (look.offers.some((a) => a.type === 'PILE_IN')) {
+    const after: Reach = (m, foes) => foes.filter((e) => e.models.some((x) => gap(m.base, x.base) <= ENGAGED));
+    const worth = (o: Option): number => o.outcomes.reduce((sum, x) => sum + x.p * (look.judge.winChance(x.world, look.seat) + (x.bonus ?? 0)), 0);
+    for (const o of closer(look, b, 'PILE_IN')) {
+      if (Object.keys(o.actions[0].movements ?? {}).length === 0) continue;
+      // worth what the best strike from there is worth
+      const { world } = o.outcomes[0];
+      const best = strikes(look, world.bodies.get(b.id)!, world, after).map((x) => ({ x, v: worth(x) })).sort((x, y) => y.v - x.v)[0];
+      out.push(best ? { ...o, outcomes: best.x.outcomes } : o);
+    }
+  }
+  if (out.some((o) => o.actions[0].type === 'ASSIGN_ATTACKS')) return out;
+  const say = (a: Dict): Dict => ({ ...a, player: look.seat });
+  const left = fightLegalStrikes(ctx, state, b.id);
+  if (left.length > 0) out.push(step(look, NAME, `${b.name} strikes what it can`, [...left.map((a) => say({ type: 'ASSIGN_ATTACKS', ...a })), say({ type: 'CONFIRM_AND_RESOLVE_ATTACKS' })]));
+  else out.push(step(look, NAME, `${b.name} strikes nobody`, [say({ type: 'SKIP_UNIT', unit_id: b.id })], look.world, -0.0005));
+  return out;
+}
+
+/** For each choice of main enemy: every model strikes it if it can, else another enemy in reach (12.05). */
+function strikes(look: Look, b: Body, world: World, reaches: Reach): Option[] {
+  const prices = new Prices(look);
+  const foes = enemies(look).filter((e) => engaged(b, e));
+  const back = (e: Body): number => (e.flags.has_fought ? 0 : prices.hit(b, brawl(e, b)));
+  const able = b.models.map((m) => ({ unit: m.unit, id: m.id, index: m.index, near: reaches(m, foes) })).filter((x) => x.near.length > 0);
   const out: Option[] = [];
   const plans = new Set<string>();
   // asked for more ideas: also with each model's second-best weapon, and with half the models on somebody else
@@ -163,10 +190,7 @@ function strike(look: Look, b: Body): Option[] {
     const blows = new Map<string, Blow>();
     const dealt = new Map<Body, Damage>();
     for (const [nth, a] of able.entries()) {
-      const reach = foes.filter((e) => partFaces(a.unit, e));
-      const mineNow = reach.filter((e) => e.models.some((x) => gap(a.model!.base, x.base) <= ENGAGED));
-      const target = reach.includes(main) && (mineNow.length === 0 || mineNow.includes(main)) ? (style === 'shared' && nth % 2 === 1 ? mineNow.find((e) => e !== main) ?? main : main) : mineNow[0];
-      if (!target) continue;
+      const target = a.near.includes(main) ? (style === 'shared' && nth % 2 === 1 ? a.near.find((e) => e !== main) ?? main : main) : a.near[0];
       const armed = b.stats.melee.filter((c) => c.unit === a.unit && c.models.includes(a.id));
       const per = (w: Weapon): Damage => damageOf(w, 1, asTarget(target), { charged: Boolean(b.flags.charged_this_turn) });
       const mainHand = armed.filter((c) => !c.weapon.extra).sort((x, y) => per(y.weapon).mean - per(x.weapon).mean).at(style === 'other weapon' ? 1 : 0) ?? armed.find((c) => !c.weapon.extra);
@@ -181,7 +205,7 @@ function strike(look: Look, b: Body): Option[] {
     const plan = [...blows].map(([k, x]) => `${k}${x.models.join()}`).sort().join();
     if (blows.size === 0 || plans.has(plan)) continue;
     plans.add(plan);
-    let outcomes = [{ p: 1, world: look.world, bonus: 0 }];
+    let outcomes = [{ p: 1, world, bonus: 0 }];
     for (const [e, dmg] of dealt) {
       outcomes = outcomes.flatMap((o) => outcomesOf(o.world, e, dmg).map((x) => ({ p: o.p * x.p, world: x.world, bonus: 0 })));
     }
@@ -193,9 +217,7 @@ function strike(look: Look, b: Body): Option[] {
     acts.push({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: look.seat });
     out.push({ by: NAME, label: `${b.name} strikes ${[...dealt.keys()].map((e) => e.name).join(' and ')}`, actions: acts, outcomes });
   }
-  // an overrun fighter may pile in first (12.06)
-  if (out.length === 0 && look.offers.some((a) => a.type === 'PILE_IN')) return [...closer(look, b, 'PILE_IN').filter((o) => Object.keys(o.actions[0].movements ?? {}).length > 0), skip];
-  return [...out, skip];
+  return out;
 }
 
 // ── stratagems ──────────────────────────────────────────────────────────

@@ -131,7 +131,8 @@ export class Brain {
     const who = PHASE_EXPERT[this.world.phase] ?? 'setup';
     // some questions only announce that it is this seat's go: they are answered by an ordinary step
     const asks = decision !== null && (decision.responses.length > 0 || KIND_EXPERT[decision.kind] !== undefined);
-    const asked = asks ? KIND_EXPERT[decision!.kind] ?? who : who;
+    const claimed = asks ? (Object.keys(this.team) as (keyof ExpertTeam)[]).find((k) => this.team[k].claims?.(decision!, this.world!)) : undefined;
+    const asked = asks ? claimed ?? KIND_EXPERT[decision!.kind] ?? who : who;
     this.wide = this.o.wide?.expert === asked ? this.o.wide.times : 1;
     const look: Look = { seat: this.seat, world: this.world, rules: this.rules, judge: this.judge, place: this.place(this.rules, this.world), offers, wide: this.wide, random: this.random };
     const options = asks ? this.team[asked].answer?.(look, decision!) ?? [] : this.team[asked].suggest(look);
