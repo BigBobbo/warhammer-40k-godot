@@ -1921,6 +1921,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'CONSOLIDATE-CHOICE')` a move is legal if it is legal for one choice of targets (`selections` in `move-rules.ts`; an action may name its own in `chosen_targets`), the drag preview follows (`preview.ts`), and the Objective mode ends unengaged (`rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
 
+#### FIGHT-MOVE-WALL — INFANTRY can end a pile-in or consolidation standing in a wall
+- **Rule**: 11e 13.06.01: "a model cannot end a move such that any part of it is through any enclosed part of that terrain feature that is 3" or less from ground level" (read 2027-01-01).
+- **Class**: `rules bug`. The fight moves ask whether the unit may move through the terrain; INFANTRY may, so they may end in it (as EMERGENCY-IN-WALL).
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-MOVE-WALL')` the end of a fight move is asked without keywords (`endsInWall`, `engine/phases/fight/move-rules.ts`, used by `validate.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L. Found by a practice game of the new AI (seed 31600029, not reproduced here). Normal moves of INFANTRY can still end in a wall (left open at EMERGENCY-IN-WALL).
+
 #### CONSOLIDATE-OTHERWISE — a unit within 3" of an enemy can be moved to an objective
 - **Rule**: 11e 12.08, BEFORE MOVING: "Engaging Consolidation: Otherwise, if your unit is within 3" of one or more enemy units, you must select this mode"; "Objective Consolidation: Otherwise, if your unit is within 3" of one or more objectives, you must select this mode" (read 2027-01-01).
 - **Class**: `rules bug`. The 3" is measured with Godot's distance, up to 0.14" long between bases that are not round, so a unit 2.96" off gets the Objective mode; and an action naming a mode that does not apply is accepted and judged as the one that does.

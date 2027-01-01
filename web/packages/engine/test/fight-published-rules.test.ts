@@ -13,7 +13,7 @@ import { onPhaseEnd } from '../src/stratagems/effects.ts';
 import { fightGame } from './support/fight-harness.ts';
 import type { FightGame, Obj } from './support/fight-harness.ts';
 
-const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'CONSOLIDATE-OTHERWISE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
+const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'CONSOLIDATE-OTHERWISE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-MOVE-WALL', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
 const CHOPPA = { name: 'Test Choppa', type: 'Melee', range: 'Melee', attacks: '2', weapon_skill: '2', strength: '4', ap: '0', damage: '1', special_rules: '' };
 const CLAW = { ...CHOPPA, name: 'Test Claw', attacks: '5', strength: '8', damage: '3' };
 const CHOPPA_ID = 'test_choppa_melee';
@@ -301,5 +301,20 @@ for (const fixed of [false, true]) {
     (us.X as Obj).models[0].base_mm = 40;
     const v = toObjective(ready(us), { x: 370, y: 400 });
     assert.equal(v.valid, !fixed, why(v));
+  });
+}
+
+// 13.06.01: INFANTRY walk through a wall but do not end a move in one (new AI, practice seed 31600029).
+for (const fixed of [false, true]) {
+  const as = fixed ? 'fixed (new games)' : 'Godot-faithful';
+  const wall = { id: 'T_WALL', type: 'ruins', piece_class: 'feature', category: 'dense', height_inches: 5, can_move_through: { INFANTRY: true }, walls: [], polygon: [{ x: 478, y: 380 }, { x: 492, y: 380 }, { x: 492, y: 420 }, { x: 478, y: 420 }] };
+  test(`${as}: INFANTRY ${fixed ? 'may not' : 'may'} end a consolidation standing in a wall`, () => {
+    const g = game(units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[560, 400]])), fixed);
+    (g.state.board as Obj).terrain_features = [wall];
+    (g.state.units.SQUAD as Obj).flags.was_eligible_to_fight = true;
+    g.setFp((L) => { L.pile_in_step_11e = 2; L.consolidation_step_11e = 1; L.consolidating_player_11e = 1; });
+    const v = g.validate({ type: 'CONSOLIDATE', unit_id: 'SQUAD', movements: { '0': { x: 485, y: 400 } }, player: 1 } as unknown as Action);
+    assert.equal(v.valid, !fixed, why(v));
+    if (fixed) assert.match(why(v), /overlap with walls/);
   });
 }

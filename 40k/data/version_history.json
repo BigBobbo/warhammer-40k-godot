@@ -17,6 +17,7 @@
       "date": "2027-01-01",
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
+        "New games: infantry can no longer end a pile-in or consolidation move standing in a wall.",
         "New games: at the end of a fight, a unit within 3\" of an enemy can no longer consolidate to an objective instead, also when its oval base made the game read it as farther away.",
         "Army Builder: wargear options that exclude each other no longer stack. Picking another choice of the same swap (or taking the default weapon back) now hands the first one back, so a Telemon cannot carry both a desolator and a storm cannon; a loadout that already does is reported.",
         "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
