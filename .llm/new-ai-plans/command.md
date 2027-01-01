@@ -190,7 +190,7 @@ HOW A MISSION CARD IS TOLD, WITHOUT ANY NEW NUMBER
 - Hold: the card stays, VP 0 now. Score: VP up, card gone.
 - Primary progress: the change of the primary marks in the same battle card.
 - 'Hold' and 'end' differ only by kind plus VP, which is right.
-- Report this under 'Different': it is the battle card shown before and after, as units are. The approved text names unit cards only, so confirm with the user that the battle card may be shown before/after too.
+- Report this under 'Different': it is the battle card shown before and after, as units are. The approved text names unit cards only, so confirm with the user that the battle card may be shown before/after too. (Answered 2027-01-01: the user allowed 27 numbers for the COMMAND model only, `battle.myCp`, `battle.myCardCount` and `secondary.<id>` for 25 cards; the agreement, addition 6. `ActCard.battle` is the list of names; shooting, fight and charge have none.)
 
 WOULD BE NEW POSITION INPUT (forbidden without approval)
 - Which unit carries the beacon, guards, is condemned or marked.
@@ -289,7 +289,7 @@ A. REPAIRS FIRST, each as its own change with a test and its own short match. Th
 2. new-ai/src/imagine.ts. Shuffle both secondary decks with the play-out's dice at the start. Test: two dice numbers give different draws, the same number gives the same draw, hidden.test.ts still passes.
 3. new-ai/src/experts/movement.ts:150 doing(). Also ask for the active doctrine (engine/src/codex/astartes/common.ts:435 activeDoctrines), so advance and charge, and fall back and shoot, are really used.
 4. Engine rules: no Command Re-roll on battle-shock; swap once per battle, any active card, at the end of the phase; no discard before the score is booked.
-5. Ask the user: may 'wanted' and the missing <id>_vp be repaired (a position number that was always 0)? May the battle card be shown before and after, as units are?
+5. Ask the user: may 'wanted' and the missing <id>_vp be repaired (a position number that was always 0)? May the battle card be shown before and after, as units are? (Answered 2027-01-01: the user allowed 27 numbers for the COMMAND model only, `battle.myCp`, `battle.myCardCount` and `secondary.<id>` for 25 cards; the agreement, addition 6. `ActCard.battle` is the list of names; shooting, fight and charge have none.)
 
 B. SHARED CODE (builder of shared code)
 6. new src/models/deed.ts, next to general-movement.ts:25 GeneralReader.

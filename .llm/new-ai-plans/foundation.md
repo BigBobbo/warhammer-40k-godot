@@ -36,7 +36,7 @@ Totals: shooting 45, fight 48, command 48.
 
 PER TARGET (9): target.enemy, target.friend, target.gone (group 1); target.objective, target.area (4); target.sent = share of the guns or models that attack it (5); target.damage = expected wounds /10, target.share = the same as a share of its remaining wounds (at most 1.5), target.kill = chance to destroy it (3).
 
-SWITCHED OFF: change.battle.* (178 numbers, group 4), how the move changes the battle card (Command Points, cards held). It works and is tested, but ActCard.battle is false in all three phases until the user says yes.
+SWITCHED OFF: change.battle.* (178 numbers, group 4), how the move changes the battle card (Command Points, cards held). It works and is tested, but ActCard.battle is false in all three phases until the user says yes. (Answered 2027-01-01: the user allowed 27 numbers for the COMMAND model only, `battle.myCp`, `battle.myCardCount` and `secondary.<id>` for 25 cards; the agreement, addition 6. `ActCard.battle` is the list of names; shooting, fight and charge have none.)
 
 NOT an input: today's bonus, the nudges, any judge's estimate, names, anything hidden. A test checks that other names and another order of the real mission decks leave the score unchanged to the last digit, and that no number on the card is called bonus, nudge, judge, lean or chance.
 
@@ -93,7 +93,7 @@ Measured on a machine about four times overloaded by others (load 16 to 19), so 
 
 ## Open points
 
-- ASK THE USER: may the command model be shown how a move changes the battle card (Command Points, mission cards held)? It is built and switched off. Without it, which card is thrown away is not shown at all: two discards get the same score.
+- ASK THE USER: may the command model be shown how a move changes the battle card (Command Points, mission cards held)? It is built and switched off. Without it, which card is thrown away is not shown at all: two discards get the same score. (Answered 2027-01-01: the user allowed 27 numbers for the COMMAND model only, `battle.myCp`, `battle.myCardCount` and `secondary.<id>` for 25 cards; the agreement, addition 6. `ActCard.battle` is the list of names; shooting, fight and charge have none.)
 - ASK THE USER, or list under "Different": the four numbers about what the attacks do to a target (share of guns sent, expected wounds, share of its wounds, chance to destroy). They are facts from the damage tables that the pair cards already use, but here for the exact attacks of this move.
 - DIFFERENT: these lessons draw both players' mission cards by chance (the same for every move compared). The movement and charge lessons draw them in the order of the alphabet, because that is how the decks are kept secret. --alphabet gives the old way. I left the old lessons alone because charge lessons are being played right now.
 - DIFFERENT: when the question comes in the enemy's turn, a play-out lasts three turns (the rest of this one, ours, the enemy's next). I read "the end of the enemy's next turn" that way; --turns changes it.

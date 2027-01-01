@@ -4,6 +4,7 @@
 import { getUnitMeleeWeapons, getUnitWeapons, getWeaponProfile } from '@w40k/engine/weapons';
 import { killsThisTurn } from '@w40k/engine/missions/primary';
 import { UnitStatus } from '@w40k/engine/state';
+import { cannotBeMoved } from '@w40k/engine/rules/immobile';
 import { unitMove } from '@w40k/engine/rules/movement';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { weaponFrom } from './attack.ts';
@@ -196,7 +197,7 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
     stats: {
       toughness: n(st.toughness, 4), save: n(st.save, 7), invuln: invuln >= 7 ? 0 : invuln, fnp: fnp ? Number(fnp[1]) : 0,
       // 03.01.01: each model has its own M; the unit keeps together at the slowest one's, bonuses included
-      move: Math.min(...parts.filter((p) => ((units[p].models ?? []) as Dict[]).some((m) => m.alive !== false)).map((p) => unitMove({ ctx, state } as never, units[p]))),
+      move: Math.min(...parts.filter((p) => ((units[p].models ?? []) as Dict[]).some((m) => m.alive !== false)).map((p) => (cannotBeMoved(ctx, units[p]) ? 0 : unitMove({ ctx, state } as never, units[p])))),
       keywords: new Set(parts.flatMap((p) => ((units[p].meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase()))),
       abilities, points, startWounds, startModels, startOc, leadership: n(st.leadership, 7), capacity: n(head.transport_data?.capacity), ranged, melee,
     },
