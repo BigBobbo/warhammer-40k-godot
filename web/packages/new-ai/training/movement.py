@@ -46,6 +46,7 @@ gameOf = deck.momentOf[deck.decisionOf[:, 0], 0]; seeds = np.array([g['seed'] fo
 exam_seeds = set()
 for f in a.exam:
     raw = np.memmap(f, dtype=np.uint8, mode='r'); n = int(np.frombuffer(raw[:4].tobytes(), '<u4')[0]); exam_seeds |= {g['seed'] for g in json.loads(raw[4:4 + n].tobytes())['games']}
+if ACTS: assert all(g['seed'] in exam_seeds for g in deck.games if g['exam']), 'exam games are never learned from: give their files after --exam'
 te = np.isin(seeds, list(exam_seeds)) | ((seeds * 7919 // 7) % 10 == a.hold); va = ((seeds * 7919 // 7) % 10 == a.fold) & ~te
 if not va.any(): va = ~te  # a trial run on a handful of games
 tr = ~te & (~va | (va.sum() == (~te).sum()))
