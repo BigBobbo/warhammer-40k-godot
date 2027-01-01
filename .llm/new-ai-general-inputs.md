@@ -584,3 +584,14 @@ match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest
 Result of the exam (20:17 UTC): 6,181 practice games on the repaired rules (5,289 to learn from, 892 for the exam; 98 games left out because they never ended). `general-judge-3` **0.3642** against 0.4198 for `general-judge-2` (lower is better):
 better by 0.0556 (0.0351 to 0.0743); it names the winner in 83.6% of the positions, `general-judge-2` in 80.1%, the points alone in 67.3%. First half passed. Two things to know: `general-judge-2` learned from games in which melee hardly worked;
 the practice games still have the gun faults found at 20:00 (two profiles, several copies, a leader's gun). The match: `scripts/match.ts`, 20 minutes on 9 helpers, seeds 30,000,000 + 20,000 a helper, all finished games counted once all are in.
+
+Result of the match (20:47 UTC): 1,248 games, all ended: **50.9%** wins (49.0 to 52.9), **+1.5 points** a game (0.6 to 2.5). Not clearly worse, better on points: **`general-judge-3` is the judge of the lessons from now on** (`--judge=mix:0.5:weights/general-judge-3.json`,
+and the start of every new net's position part). `general-judge-2` stays where it was trained in: as an input of the movement model. Nothing changes in the game players have.
+
+**Charge, lessons and exams again, written down before any is played (20:50 UTC).** Everything as fixed on 2027-01-01, 13:30 UTC (above), with these differences: judge `general-judge-3`, new names and seeds, and the rules of the web game frozen first.
+- **Frozen rules:** lessons start once three rule repairs are in: a leader's weapon of the same name as the unit's (LEADER-WEAPON), several copies of a gun on one model, units that cannot move and charge. The commit is named in the job's first line here.
+  After that no change of the rules reaches the lessons, because dealing plays the games again.
+- "What's missing" again: `cnw-16`, `cnw-17`, 40 minutes, seeds 34,000,000 and 34,010,000, `--mix=4,0,4,8 --dice=4 --share=0.5 --all`. Same rule: the list is mended if the best random end beats the best listed one (95% range above 0). It may run before the freeze: it is about places.
+- Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
+- Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000, aim 10,000 questions, or what 300 minutes of one helper times six give, without `--all`, `--share=0.5`), `cnd-*` default (from 34,900,000), `cnu-*` unseen (from 34,950,000).
+- Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
