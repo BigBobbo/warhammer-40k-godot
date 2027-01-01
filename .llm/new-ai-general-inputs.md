@@ -424,6 +424,43 @@ Unseen units `gs1u-*`, `gs1ub-*` (21 to 23): half the general, half the hand-wri
 
 **Check 4** with the candidate: all test suites, full games with referee, the web game in the browser.
 
+**Check 2, the one look at the exam (07:40 UTC): passed.** Same choice as the harder thinking, against the deployment today's expert really makes (any move: 11.5%):
+
+| Group | Deployments (games) | Model | Judge alone on the same places | Today | Model against today (95% range) | Win chance of its pick against today's |
+|---|---|---|---|---|---|---|
+| Mixed lists (**decides**) | 11,501 (1,579) | 15.7% | 14.5% | 12.8% | **+2.8 (+2.0 to +3.7)** | +0.6% (+0.4 to +0.9) |
+| Default lists | 1,396 (257) | 17.3% | 15.5% | 14.1% | +3.2 (+0.7 to +5.6) | +1.0% (+0.1 to +2.0) |
+| Units it never saw | 660 (79) | 14.2% | 13.9% | 11.8% | +2.4 (-1.8 to +6.6) | -0.4% (-1.7 to +0.9): not shown |
+
+More than half of the lead on mixed lists is there without the model too, because the judge compares more places than today's expert does; the model adds about 1.2 points to that.
+
+**Checks 1 and 4 with the candidate (08:30 UTC): passed.** New-AI tests 137 of 137 (check 1 among them), web tests 756 of 756, build, typecheck, lint; the other packages' 7,227 tests passed on 1.248.4, before the
+weights were added. Crowded armies with the model: 617 set up, none stuck. In the real web game, with the setup model switched on in a local build only: full games on boards A, B and C, two with mixed lists and one
+thinking ahead, and turns against a person from either seat; every action taken, no page errors. **The player's AI does not use the model yet**: that is the user's decision.
+
+**Check 3 (11:18 UTC, one look, after all 23 helpers had handed in both rounds): passed.** The setup expert is the only difference.
+
+| Group | Against | Games | Wins (95% range) | Points a game |
+|---|---|---|---|---|
+| Mixed lists (**decides**) | the version players have now | 13,190 | **53.8% (53.2 to 54.4)** | +3.4 (+3.2 to +3.7) |
+| The two default lists | the version players have now | 6,912 | 52.2% (51.6 to 52.9) | +3.1 (+2.7 to +3.5) |
+| Units it never saw | the same AI without the model | 1,704 | 54.6% (52.9 to 56.4) | +2.3 (+1.6 to +3.1) |
+
+Two games with unseen units stopped early (seed 15460015 in round 5, in the fight phase; seed 15436012 in round 3, in the movement phase) and count as they stood; without those pairs 54.5% (52.8 to 56.3).
+Helpers 5 and 9 had a container restart at the end of their first round: helper 9 lost the last 15 minutes, helper 5 played the next pair of seeds of each process instead. No seed counts twice.
+
+Why the two games stopped (replayed; neither is a deployment fault; **not fixed yet**): (1) 15436012: the Aquilon Terminators had already arrived from reserves in round 2, used their once-a-battle teleport in round 3
+and then must arrive again that phase; the AI's movement expert offers no place for them, though its own placement tool finds over 100, and the game does not let the phase end without it. Likely the flag left from
+the first arrival; not proven. (2) 15460015: the game still asks player 2 to fight with a Stormraven that the last attack destroyed, while only player 1 has units left that may fight, so it waits for ever. That one is in the
+web engine, not in the AI.
+
+**Result of the setup model: all four checks passed on the first counted try. Status: done.** It covers deployment only: not reserves, transports, leaders, the Warlord, who deploys first or Scout moves.
+
+**Switched on in the game (2027-01-01, approved by the user: "Yes, switch it on, fix both faults, then start charge"), 1.249.0.** Both versions of the new AI deploy with the model, keep 2, setup nudges off. The version that
+thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
+Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
+unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
