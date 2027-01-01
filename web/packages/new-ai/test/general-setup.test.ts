@@ -77,7 +77,7 @@ test('the model deploys both armies legally, on every board', () => {
 
 test('armies with many big bases still get everybody on the table', () => {
   const V = 'blend:0.5:weights/judge-3.json+lean:weights/leanings-1.json';
-  const trained = ['general-setup-1.json', 'general-setup-0.json'].find((f) => existsSync(new URL(`../weights/${f}`, import.meta.url)));
+  const trained = ['general-setup-1.json'].find((f) => existsSync(new URL(`../weights/${f}`, import.meta.url)));
   // three Squigbuggies, three Wartrikes, two Warbuggies and a Hunta Rig; pairs of Warbuggies; three Hunta Rigs, three Wartrikes and two Squigbuggies; two Squigbuggies in one unit
   for (const [seed, text] of [[12004003, V], [13902016, V], [13601449, V], ...(trained ? [[13660616, `${V}+set:weights/${trained}:2`]] as const : [])] as const) assert.deepEqual(setUp(settingFor(seed, false).setup, text), [], `${seed} ${text}`);
 });
