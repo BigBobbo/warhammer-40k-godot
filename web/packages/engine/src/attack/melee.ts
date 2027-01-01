@@ -90,7 +90,9 @@ export function meleeWeaponSwingers(env: AttackEnv, unit: Dict, weaponId: string
     if (idx < 0 || idx >= models.length) continue;
     if (getModelWeaponIds(unit, models[idx], 'Melee').includes(weaponId)) carriers.push(idx);
   }
-  if (carriers.length === 0) return selected;
+  // GODOT DEFECT FIGHT-CARRIER: a weapon whose carriers are all dead or out of reach is swung by everyone else. 04.01:
+  // "You must select one melee weapon that model has." Fixed: nobody swings it (data with no carrier at all: as before).
+  if (carriers.length === 0) return !godotDefect(env.ctx, 'FIGHT-CARRIER') && models.some((m) => getModelWeaponIds(unit, m, 'Melee').includes(weaponId)) ? [] : selected; // GODOT DEFECT FIGHT-CARRIER fixed
   return carriers;
 }
 
