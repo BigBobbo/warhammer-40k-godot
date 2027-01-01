@@ -61,6 +61,15 @@ A phase is "done" only when all four pass. Otherwise its status is "not built" o
 5. **The movement model may see the trained judge's win estimate for each move** (the user's words: "Yes, add the trained judge's win estimate as an input").
    Only the trained general judge's; nothing of the hand-written one. Still one model for movement, one move in, one score out, and the same four checks.
 
+## Addition approved by the user on 2027-01-01
+
+6. **The command model may see your own Command Points and the mission cards you hold, before and after each move.** The question was: "May I let the command model see your Command Points and the mission cards you
+   hold, before and after each move?" The answer: "Yes, let the command model see them".
+   - Only the **command** model; shooting, fight and charge stay without it.
+   - Exactly these 27 numbers of the battle card, as the change the move makes (the position already shows them as they are before): `battle.myCp`, `battle.myCardCount`, and for each of the 25 cards whether it is held
+     (`secondary.<id>`). **Not** part of the yes: what a card would pay (`<id>_vp`), anything of the opponent's, points, the primary mission and the other numbers of that card.
+   - No hidden information: a card still to be drawn is not shown. Reported under "Different" in every report of the command model.
+
 ## If something does not work
 
 - Report it as failed, with the numbers. **Do not replace it with another method**, even one that wins more games. Offer that as an option and wait.
