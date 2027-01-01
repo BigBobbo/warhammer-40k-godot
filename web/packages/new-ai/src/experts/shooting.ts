@@ -2,6 +2,7 @@
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
+import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { hasFiredOneShot } from '@w40k/engine/weapons';
 import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
@@ -217,7 +218,9 @@ export function shootingPlan(o: Option): ShootingPlan | null {
     case 'SKIP_UNIT': return { kind: 'hold', unit };
     case 'END_SHOOTING': return { kind: 'end' };
     case 'USE_FIRE_OVERWATCH': return { kind: 'overwatch', unit, target: String(a.payload?.enemy_unit_id ?? a.enemy_unit_id) };
-    case 'DECLINE_FIRE_OVERWATCH': return { kind: 'no overwatch' };
+    case 'DECLINE_FIRE_OVERWATCH':
+    case 'DECLINE_WINDOW_STRATAGEM': return { kind: 'no overwatch' };
+    case 'USE_WINDOW_STRATAGEM': return String(a.stratagem_id).startsWith('fire_overwatch') ? { kind: 'overwatch', unit: String(a.target_unit_id), target: String(a.context?.secondary_id) } : null;
     default: return null;
   }
 }
@@ -424,11 +427,47 @@ export function otherIdeas(look: Look, b: Body): Option[] {
 
 const ideasOf = (l: readonly Option[]): Idea[] => l.map((option) => ({ plan: shootingPlan(option)!, option }));
 
+// ── Fire Overwatch (15.08), asked in the enemy's turn ───────────────────
+
+/** The window that offers Fire Overwatch and nothing else. */
+export const isOverwatch = (d: Decision): boolean => {
+  const offers = (d.data?.offers ?? []) as Dict[];
+  return d.kind === 'stratagem_window' && offers.length > 0 && offers.every((o) => String(o.stratagem_id).startsWith('fire_overwatch'));
+};
+
+/** Not now, and every unit the window names at every enemy it may shoot at (all of them, not the first few). */
+export function overwatchIdeas(look: Look, d: Decision): Option[] {
+  const open = (getPendingStratagemWindow(look.rules.state) ?? d.data) as Dict;
+  const id = String(open.window_id ?? '');
+  const out: Option[] = [step(look, NAME, 'no stratagem', [{ type: 'DECLINE_WINDOW_STRATAGEM', window_id: id, player: d.actingPlayer }])];
+  for (const o of (open.offers ?? []) as Dict[]) for (const t of (o.targets ?? []) as Dict[]) {
+    const b = look.world.bodies.get(String(t.unit_id));
+    if (!b) continue;
+    for (const second of (t.secondary?.options ?? []) as Dict[]) {
+      const e = look.world.bodies.get(String(second.id));
+      if (!e || !onTable(e)) continue;
+      const actions = [{ type: 'USE_WINDOW_STRATAGEM', window_id: id, stratagem_id: String(o.stratagem_id), target_unit_id: b.id, context: { secondary_id: e.id }, player: d.actingPlayer }];
+      let outcomes: Option['outcomes'] | null = null;
+      out.push({ by: NAME, label: `${String(o.name)}: ${b.name}`, unit: b.id, actions, get outcomes() {
+        const world = { ...look.world, cp: { ...look.world.cp, [look.seat]: look.world.cp[look.seat] - Number(o.cp_cost ?? 1) } };
+        return (outcomes ??= outcomesOf(world, e, bestVolley(b, e, bodyGap(b, e) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)));
+      } });
+    }
+  }
+  return out;
+}
+
 /** The trained model's expert: every unit's moves in one list; the model scores all, the best few go to the judge. */
 export function createShootingExpert({ model, keep }: { readonly model: ActModel; readonly keep: number }): Expert {
   return {
     ...shootingExpert,
     name: `${NAME} (${model.name})`,
+    claims: isOverwatch,
+    answer(look, d) {
+      if (!isOverwatch(d)) return shootingExpert.answer!(look, d);
+      const ideas = ideasOf(overwatchIdeas(look, d));
+      return ideas.length > 1 ? bestActs(look, model, ideas, keep) : ideas.map((i) => i.option);
+    },
     suggest(look) {
       const units = actors(look);
       // an extra move or an attack half done is today's business

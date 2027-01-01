@@ -2,7 +2,7 @@
 // guns, others of the model's list, any legal one, its actions, Explosives, holding its fire), and the first move of one or two other units,
 // so that "who shoots first" and "who waits" can be learned.
 import { shootingPart, shootingPlan } from '../../src/acts/shooting.ts';
-import { actors, anyShots, holdIdea, otherIdeas, shootingExpert, shotIdeas } from '../../src/experts/shooting.ts';
+import { actors, anyShots, holdIdea, isOverwatch, otherIdeas, overwatchIdeas, shootingExpert, shotIdeas } from '../../src/experts/shooting.ts';
 import { hidden } from '../../src/facts/threat.ts';
 import type { Body } from '../../src/facts/world.ts';
 import type { Look, Option } from '../../src/index.ts';
@@ -23,8 +23,15 @@ const rare = (look: Look, b: Body): boolean => hidden(b, look.world.table)
 export const shootingHook: Hook = {
   phase: 'shooting',
   byUnit: true,
+  claims: isOverwatch,
   consider(ask) {
     const { look } = ask;
+    // Fire Overwatch (15.08): rare, so every window is a lesson: today's few, every other shot, and not now
+    if (ask.question && isOverwatch(ask.question)) {
+      const list = planned(overwatchIdeas(look, ask.question));
+      const moves = mixed(ask, { today: planned(shootingExpert.answer!(look, ask.question)), list, stay: list[0]! });
+      return moves.length < 2 ? null : { type: 'OVERWATCH', unit: null, listed: list.length, moves };
+    }
     if (ask.question || !look.offers.some((a) => a.type === 'END_SHOOTING')) return null;
     const units = actors(look);
     let seen = asked.get(look.rules);

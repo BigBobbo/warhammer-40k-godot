@@ -6,7 +6,7 @@ import { ACTS, createActExpert, createActModel, createJudge } from '../src/index
 import type { Expert, Look, Option } from '../src/index.ts';
 import { shootingPlan } from '../src/acts/shooting.ts';
 import type { ShootingPlan } from '../src/acts/shooting.ts';
-import { actors, anyShots, otherIdeas, shootingExpert, shotIdeas } from '../src/experts/shooting.ts';
+import { actors, anyShots, isOverwatch, otherIdeas, overwatchIdeas, shootingExpert, shotIdeas } from '../src/experts/shooting.ts';
 import { PX } from '../src/facts/geometry.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { readWorld } from '../src/facts/world.ts';
@@ -108,6 +108,7 @@ for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custode
   test(`${one} against ${two} with a made-up shooting model: a complete, legal game, every listed and random plan accepted (seed ${game})`, (t) => {
     const count = { listed: 0, random: 0, refused: 0 };
     const why: string[] = [];
+    const overwatch = { windows: 0, plans: 0 };
     const expert = createActExpert('shooting', createActModel('shooting', madeUpActs(3, ACTS.shooting.card)), 3);
     const checked = (look: Look): void => {
       if (!look.offers.some((a) => a.type === 'END_SHOOTING')) return;
@@ -120,13 +121,23 @@ for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custode
         }
       }
     };
-    const watching: Expert = { ...expert, suggest: (look) => { checked(look); return expert.suggest(look); } };
+    const watching: Expert = { ...expert, suggest: (look) => { checked(look); return expert.suggest(look); }, answer: (look, d) => {
+      if (isOverwatch(d)) for (const o of overwatchIdeas(look, d)) {
+        overwatch.plans++;
+        const run = look.rules.rehearse(o.actions);
+        if (!run.ok) { count.refused++; why.push(`${o.label}: ${run.error}`); }
+        const plan = shootingPlan(o)!;
+        if (plan.kind === 'overwatch') assert.ok(ACTS.shooting.card.actOf(look, plan).after.cp[look.seat] < look.world.cp[look.seat], 'it costs Command Points');
+      }
+      if (isOverwatch(d)) overwatch.windows++;
+      return expert.answer!(look, d);
+    } };
     let referee: Referee | null = null;
     const r = playGame({ board: 'A', first: 'custodes', seed: game, lists: [randomRoster(one, game, { points: 2000 }), randomRoster(two, game + 500000, { points: 2000 })] }, {
       brain: () => ({ experts: { shooting: watching } }),
       onSend: (_seat, action, before, now, ok) => { referee ??= new Referee(before); if (ok) referee.saw(action, now.state); },
     });
-    t.diagnostic(`${count.listed} listed and ${count.random} random plans, ${count.refused} refused`);
+    t.diagnostic(`${count.listed} listed and ${count.random} random plans, ${overwatch.windows} overwatch windows with ${overwatch.plans} moves, ${count.refused} refused`);
     assert.equal(count.refused, 0, why.slice(0, 8).join('\n'));
     assert.ok(count.listed > 50 && count.random > 20);
     assert.ok(r.ended, `stopped in round ${r.round}`);

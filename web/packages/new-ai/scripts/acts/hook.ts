@@ -34,6 +34,8 @@ export interface Hook {
   readonly phase: ActPhase;
   /** A unit rolls the same dice whomever it attacks (src/same-dice.ts). */
   readonly byUnit?: boolean;
+  /** Questions outside the phase that are the phase's to learn (Expert.claims). The game between the lessons answers them as it always has. */
+  readonly claims?: (d: Decision) => boolean;
   readonly consider: (ask: Ask) => Lesson | null;
 }
 
