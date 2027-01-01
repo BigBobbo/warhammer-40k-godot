@@ -23,6 +23,8 @@ export interface ChargeOptions {
   readonly keep?: number;
   /** Declaring has two answers only. 1: the model's goes; 2: both go to the judge. */
   readonly declare?: 1 | 2;
+  /** Every unit that can declares: it costs nothing, the unit may still stay where it is (11.02). For lesson games. */
+  readonly everyone?: boolean;
 }
 
 /** What a charge is on the card of a move, which has no kinds of its own for this phase: before the roll the unit stays where it is and
@@ -58,10 +60,10 @@ export const createChargeExpert = (o: ChargeOptions = {}): Expert => ({
       const b = look.world.bodies.get(id);
       if (!b || isAircraft(b)) continue;
       const says = score ? score(b, b, DECLARING.kind, false, DECLARING.can) > score(b, b, NOT_CHARGING.kind, false, NOT_CHARGING.can) : true;
-      if (says || o.declare === 2) out.push(...declare(look, b, targets, score !== null));
+      if (says || o.declare === 2) out.push(...declare(look, b, targets, score !== null || o.everyone));
     }
     // the model wants a charge: the phase ends only if the rules refuse every one of them
-    if (score && o.declare !== 2 && out.some((x) => x.actions[0]?.type === 'DECLARE_CHARGE')) return out.map((x) => (x.actions[0]?.type === 'END_CHARGE' ? step(look, NAME, 'end charges', [...x.actions], look.world, -1) : x));
+    if ((score || o.everyone) && o.declare !== 2 && out.some((x) => x.actions[0]?.type === 'DECLARE_CHARGE')) return out.map((x) => (x.actions[0]?.type === 'END_CHARGE' ? step(look, NAME, 'end charges', [...x.actions], look.world, -1) : x));
     return out;
   },
   answer(look, d) {
