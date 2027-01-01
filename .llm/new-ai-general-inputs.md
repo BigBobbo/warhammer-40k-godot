@@ -398,9 +398,10 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 - 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
 
 - 05:00 UTC, final quick matches with the trial model: keep 1 51.2% (50.0 to 52.4), 2 50.7% (49.8 to 51.6), 6 50.9% (49.8 to 51.9), 15 49.4% (48.0 to 50.8), 40 47.6% (46.6 to 48.6).
-- 05:05 UTC: the third round of lessons also tries three places the trial model likes best out of its whole list (`moves.ts --favourites`, one random place fewer). Until now nothing told the model when a favourite of
-  its own is a mistake: it picks out of some 600 places, its lessons tried nine. Input, output and what it learns from (play-outs to the end of both first turns) stay the same; only which places are tried changes.
-  The exam keeps the old places. This goes in the report's last column.
+- 05:16 UTC, **taken back, never used**: for about 15 minutes the plan and `moves.ts` had lessons that also try three places the model itself likes best (`--favourites`). That may change what the model learns from,
+  which needs the user's approval first. Only a two-game trial was run with it, outside the lessons; no helper played it and no model was trained on it. The third round uses the agreed lessons, unchanged.
+  **Option for the user:** the model picks out of some 600 places while its lessons try about ten, so nothing tells it when a favourite of its own is a mistake; lessons with its own favourites would.
+- Averaging nine differently trained nets, 15,295 left-out lesson decisions: same choice 15.7% (+2.7 over today, 1.9 to 3.5; single nets +2.2 to +2.8); the judge alone on the same places 14.4%. So the candidate is nine nets averaged.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
