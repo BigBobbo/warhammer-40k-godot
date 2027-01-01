@@ -278,6 +278,25 @@ export function dangerMap(a: Body, table: Table): Uint8Array {
 const sightOf = new WeakMap<object, Uint8Array>();
 const partsOf = new WeakMap<object, readonly number[]>();
 
+/** The last unit asked about, and the cells its models could shoot from, none of them twice: a unit imagined somewhere is held against every enemy in turn. */
+let reaching: { readonly grid: DangerGrid; readonly models: object; readonly from: Uint16Array } | null = null;
+function reachOf(grid: DangerGrid, a: Body): Uint16Array {
+  if (reaching?.models === a.models && reaching.grid === grid) return reaching.from;
+  const starts = new Set<number>();
+  for (const { base } of a.models) starts.add(grid.cell(base.x, base.y));
+  const all = [...starts].map((c) => grid.reachFrom(c, a));
+  let from = all[0];
+  if (all.length > 1) {
+    const seen = new Uint8Array(grid.w * grid.h);
+    from = new Uint16Array(all.reduce((n, l) => n + l.length, 0));
+    let n = 0;
+    for (const l of all) for (let i = 0; i < l.length; i++) if (seen[l[i]] === 0) { seen[l[i]] = 1; from[n++] = l[i]; }
+    from = from.subarray(0, n);
+  }
+  reaching = { grid, models: a.models, from };
+  return from;
+}
+
 /** The cells some part of the unit is in. */
 function parts(grid: DangerGrid, d: Body): readonly number[] {
   let c = partsOf.get(d.spot);
@@ -307,10 +326,8 @@ export function closestShot(a: Body, d: Body, table: Table): number {
   } else {
     let sight = sightOf.get(d.spot);
     if (!sight) sightOf.set(d.spot, (sight = grid.seenFrom(parts(grid, d))));
-    for (const m of a.models) {
-      const from = grid.reachFrom(grid.cell(m.base.x, m.base.y), a);
-      for (let i = 0; i < from.length; i++) if (sight[from[i]] < q) q = sight[from[i]];
-    }
+    const from = reachOf(grid, a);
+    for (let i = 0; i < from.length && q > 0; i++) if (sight[from[i]] < q) q = sight[from[i]];
   }
   if (q === SAFE) return SAFE;
   const edge = wayOf(a).edge;
