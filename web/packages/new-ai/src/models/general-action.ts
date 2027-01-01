@@ -243,6 +243,8 @@ export interface GeneralActionWeights extends CardScales {
 export interface ActModel {
   readonly name: string;
   readonly phase: ActPhase;
+  /** What its moves are, and what each is expected to lead to. */
+  readonly card: ActCard;
   /** For one position; the answer scores one move after the other. */
   readonly scorer: (s: Sight) => (p: Plan) => number;
 }
@@ -259,6 +261,7 @@ export function createGeneralActionModel(k: GeneralActionWeights, card: ActCard,
   return {
     name: `general ${k.phase} model, ${k.decisions} decisions`,
     phase: k.phase,
+    card,
     scorer(s) {
       const reader = new ActReader({ world: exactly(s.world), seat: s.seat, rules: s.rules }, card);
       if (!known) {

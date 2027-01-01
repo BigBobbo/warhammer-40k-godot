@@ -148,8 +148,11 @@ function onwards(state: Dict, actions: readonly Dict[], asked: Dict | undefined)
 function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; gone: string[]; patches: Patch[] } | null {
   let out: { cp: number; vp: number; gone: string[]; patches: Patch[] } | null = null;
   let more: Dict[] = [];
+  const units = new Set(Object.keys(look.rules.state.units as Dict));
   const run = look.rules.rehearse(actions, (state, last) => {
     more = onwards(state as Dict, actions, last.events.find((e) => e.type === 'decision_required') as Dict | undefined);
+    // A split (Unleash the Lions) makes units the cards of this move don't have: the models go into them, none is lost.
+    const split = Object.keys((state as Dict).units as Dict).some((id) => !units.has(id));
     const was = look.world;
     const now = readWorld(look.rules.ctx, state, was.table, was, was.bodies.values().next().value?.exact ?? false);
     const patches: Patch[] = [];
@@ -164,7 +167,7 @@ function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; g
         id,
         ...(Object.keys(flags).length > 0 ? { flags } : {}), ...(Object.keys(stats).length > 0 ? { stats } : {}),
         ...(a.shocked !== b.shocked ? { shocked: b.shocked } : {}), ...(a.where !== b.where ? { where: b.where } : {}),
-        ...(b.models.length < a.models.length ? { keep: b.models.length } : {}),
+        ...(!split && b.models.length < a.models.length ? { keep: b.models.length } : {}),
       };
       if (Object.keys(p).length > 1) patches.push(p);
     }
@@ -197,6 +200,17 @@ function shockTest(look: Look, a: Dict): Idea | null {
   const pass = twoD6(b.stats.leadership);
   const result = (shocked: boolean): World => actOf(look, { kind: 'battle-shock test', unit: b.id, patches: [{ id: b.id, shocked }] } as CommandPlan).after;
   return idea(look, `battle-shock test: ${b.name}`, { kind: 'battle-shock test', unit: b.id, patches: [{ id: b.id, shocked: pass < 0.5 }] }, [say(look, a)], [{ p: pass, world: result(false) }, { p: 1 - pass, world: result(true) }]);
+}
+
+/** Ending the phase takes every test that is still open (08.03): each of them can go both ways; the card shows the likelier one. */
+function endPhase(look: Look, a: Dict): Idea {
+  const open = look.offers.filter((x) => x.type === 'BATTLE_SHOCK_TEST').flatMap((x) => bodyOf(look.world, String(x.unit_id)) ?? []);
+  if (open.length === 0) return idea(look, 'command phase done', { kind: 'end' }, [say(look, a)]);
+  const tests = open.map((b) => ({ id: b.id, pass: twoD6(b.stats.leadership) }));
+  let ways: { p: number; patches: Patch[] }[] = [{ p: 1, patches: [] }];
+  for (const t of tests) ways = ways.flatMap((w) => [false, true].map((shocked) => ({ p: w.p * (shocked ? 1 - t.pass : t.pass), patches: [...w.patches, { id: t.id, shocked }] })));
+  const outcomes = ways.map(({ p, patches }) => ({ p, world: actOf(look, { kind: 'end', patches } as CommandPlan).after }));
+  return idea(look, 'command phase done', { kind: 'end', patches: tests.map((t) => ({ id: t.id, shocked: t.pass < 0.5 })) }, [say(look, a)], outcomes);
 }
 
 /** Every move of the Command phase: what the engine offers now. While battle-shock tests are open, going on is taking one. */
@@ -234,7 +248,7 @@ function commandIdeas(look: Look): Idea[] {
       case 'SKIP_COMBAT_DOCTRINE': out.push(tried(look, 'no doctrine', { kind: 'no doctrine' }, [say(look, a)])); break;
       case 'USE_UNLEASH_THE_LIONS': out.push(tried(look, `split: ${b?.name ?? id}`, { kind: 'stratagem', ...who }, [say(look, a)])); break;
       // 'Not now' for a once-a-battle call is ending the phase, so that is on the list beside one even while tests are open (it takes them).
-      case 'END_COMMAND': if (!testing || look.offers.some((x) => CALLS.has(String(x.type)))) out.push(idea(look, 'command phase done', { kind: 'end' }, [say(look, a)])); break;
+      case 'END_COMMAND': if (!testing || look.offers.some((x) => CALLS.has(String(x.type)))) out.push(endPhase(look, a)); break;
       default: if (!LEFT_OUT.has(type)) drop(type, 'no kind of move for it');
     }
   }

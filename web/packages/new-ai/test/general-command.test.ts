@@ -50,6 +50,12 @@ function watched(model: Expert): Expert {
     seen.decisions++;
     seen.moves += ideas.length;
     for (const i of ideas) {
+      // a discard pays a Command Point unless that would be one too many this round: only the game's own offer says which
+      const a = i.option.actions[0]!;
+      if (a.type === 'DISCARD_SECONDARY') {
+        const offer = look.offers.find((x) => x.type === a.type && Number(x.mission_index) === Number(a.mission_index))!;
+        assert.equal(i.plan.cp ?? 0, String(offer.description).includes('gain 1 CP') ? 1 : 0, String(offer.description));
+      }
       const run = look.rules.rehearse(i.option.actions);
       if (!run.ok) seen.refused.push(`${i.option.label}: ${run.error}`);
       seen.kinds.set(i.plan.kind, (seen.kinds.get(i.plan.kind) ?? 0) + 1);
@@ -208,4 +214,49 @@ test('a once-a-battle call is the model\'s decision: use it now, or end the phas
   assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
   assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
   assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
+});
+
+test('ending the phase with battle-shock tests still open shows the tests it takes', () => {
+  // END_COMMAND takes every open test (08.03): 'end' must not look like a board on which nobody can be shocked
+  const room = atMovement(5);
+  const state = redact(room.state, 1);
+  const rules = new Rules(room.ctx.data as never, state);
+  const world = readWorld(rules.ctx, state, tableOf((state as Dict).board as Dict), undefined, true);
+  const unit = [...world.bodies.values()].find((b) => b.owner === 1 && !b.shocked)!;
+  const offers = [{ type: 'BATTLE_SHOCK_TEST', unit_id: unit.id, player: 1 }, { type: 'USE_HOWLING_ONSLAUGHT', player: 1 }, { type: 'END_COMMAND', player: 1 }];
+  const ideas = commandIdeasFor({ seat: 1, world, rules, offers } as unknown as Look, null);
+  const [test_, end] = [ideas.find((i) => i.plan.kind === 'battle-shock test')!, ideas.find((i) => i.plan.kind === 'end')!];
+  const shocked = (i: Idea): number => i.option.outcomes.reduce((a, o) => a + (o.world.bodies.get(unit.id)!.shocked ? o.p : 0), 0);
+  assert.ok(shocked(test_) > 0);
+  assert.equal(shocked(end), shocked(test_));
+});
+
+/** Plays two brains with the model in the command seat until `found` says so; `change` may alter the new game first. */
+function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): { refused: number } {
+  const room = newRoom(setup, true);
+  change(room.state as Dict);
+  room.start();
+  const model = createActModel('command', madeUpActs(11, card));
+  let done = false;
+  let refused = 0;
+  const seats = ([1, 2] as const).map((seat) => {
+    const expert = createCommandExpert({ model });
+    const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
+    const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command }, onRefused: () => { refused++; } }));
+    return { ai, host: roomHost(room, seat) };
+  });
+  for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
+  assert.ok(done, 'the position never came up');
+  return { refused };
+}
+
+test('Unleash the Lions splits the unit: nobody is expected to die of it', () => {
+  const lists = [randomRoster('custodes', 31500013, { need: ['Allarus Custodians'] }), randomRoster('orks', 31500013)] as const;
+  const mine = (w: Look['world'], seat: number): number => [...w.bodies.values()].filter((b) => b.owner === seat).reduce((a, b) => a + b.wounds, 0);
+  untilCommand({ board: (['A', 'B', 'C'] as const)[31500013 % 3]!, first: 'custodes', seed: 31500013, lists }, (look, d) => {
+    if (d !== null || !look.offers.some((a) => a.type === 'USE_UNLEASH_THE_LIONS')) return false;
+    const split = commandIdeasFor(look, d).find((i) => i.option.actions[0]!.type === 'USE_UNLEASH_THE_LIONS')!;
+    assert.equal(mine(split.option.outcomes[0]!.world, look.seat), mine(look.world, look.seat));
+    return true;
+  });
 });

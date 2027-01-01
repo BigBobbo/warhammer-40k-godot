@@ -1,6 +1,7 @@
 // The fight model's moves (.llm/new-ai-phase-models.md): what a plan is, and what it is expected to lead to.
 // A first version that shows how a phase plugs in: it chooses from today's list. The phase's own work goes on in this file, in
 // experts/fight.ts and in scripts/acts/fight.ts.
+import { generateWeaponId } from '@w40k/engine/data';
 import { addDamage, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { engaged } from '../facts/threat.ts';
@@ -13,13 +14,16 @@ import type { Dict } from '../position.ts';
 import { choosing, harmed } from './part.ts';
 import type { ActPart } from './part.ts';
 
-/** Which models strike whom with what. */
-export interface Blow { readonly weapon: string; readonly target: string; readonly models: readonly string[] }
+/** Which models strike whom with what. `unit`: whose models they are, in an Attached unit: its leader may carry a weapon of the same name with a profile
+ *  of its own (02.04). */
+export interface Blow { readonly unit?: string; readonly weapon: string; readonly target: string; readonly models: readonly string[] }
 export type FightPlan = Plan & {
   readonly kind: (typeof KINDS)[number]; readonly unit?: string; readonly blows?: readonly Blow[];
   /** Where models end, by "index" for the unit's own and "unit:index" for its characters' (as the game writes them). */
   readonly to?: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
   readonly objective?: string;
+  /** Command Points it costs (less than 0). */
+  readonly cp?: number;
 };
 
 const KINDS = ['pile in', 'consolidate', 'stand', 'fight next', 'strike', 'pass', 'use', 'decline', 'end'] as const;
@@ -36,10 +40,10 @@ export function fightPlan(o: Option): FightPlan | null {
       return { kind: a.type === 'PILE_IN' ? 'pile in' : 'consolidate', unit, to, ...(a.chosen_objective ? { objective: String(a.chosen_objective) } : {}) };
     }
     case 'SELECT_FIGHTER': return { kind: 'fight next', unit };
-    case 'ASSIGN_ATTACKS': return { kind: 'strike', unit, blows: o.actions.filter((x) => x.type === 'ASSIGN_ATTACKS').map((x: Dict) => ({ weapon: String(x.weapon_id), target: String(x.target_id), models: (x.attacking_models as unknown[]).map(String) })) };
+    case 'ASSIGN_ATTACKS': return { kind: 'strike', unit, blows: o.actions.filter((x) => x.type === 'ASSIGN_ATTACKS').map((x: Dict) => ({ unit: String(x.unit_id), weapon: String(x.weapon_id), target: String(x.target_id), models: (x.attacking_models as unknown[]).map(String) })) };
     case 'SKIP_UNIT': return { kind: 'pass', unit };
-    case 'USE_EPIC_CHALLENGE':
-    case 'USE_COUNTER_OFFENSIVE': return { kind: 'use', unit };
+    case 'USE_EPIC_CHALLENGE': return { kind: 'use', unit, cp: -1 }; // 15.03
+    case 'USE_COUNTER_OFFENSIVE': return { kind: 'use', unit, cp: -2 }; // 15.12
     case 'DECLINE_EPIC_CHALLENGE':
     case 'DECLINE_COUNTER_OFFENSIVE': return { kind: 'decline' };
     case 'END_PILE_IN':
@@ -65,7 +69,8 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
     const hits = new Map<Body, Damage>();
     const sent = new Map<Body, number>();
     for (const s of p.blows) {
-      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.weapon.id === s.weapon)?.weapon];
+      // the game takes a melee weapon by its name and by the id it makes of that
+      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.unit === (s.unit ?? c.unit) && (c.weapon.id === s.weapon || generateWeaponId(c.weapon.id, 'Melee') === s.weapon))?.weapon];
       if (!d || !weapon) continue;
       hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, damageOf(weapon, s.models.length, asTarget(d), { charged: Boolean(b.flags.charged_this_turn) })));
       sent.set(d, (sent.get(d) ?? 0) + s.models.length);
@@ -76,7 +81,7 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
       after: withBodies(world, [[b.id, { ...b, flags: { ...b.flags, has_fought: true } }], ...[...hits].map(([d, damage]) => [d.id, harmed(d, damage.mean)] as const)]),
     };
   }
-  return { kind: p.kind, unit: b.id, targets: facing(world, b).map((d): ActTarget => ({ unit: d.id })), after: p.kind === 'use' ? { ...world, cp: { ...world.cp, [seat]: world.cp[seat] - 1 } } : world };
+  return { kind: p.kind, unit: b.id, targets: facing(world, b).map((d): ActTarget => ({ unit: d.id })), after: p.cp === undefined ? world : { ...world, cp: { ...world.cp, [seat]: world.cp[seat] + p.cp } } };
 }
 
 const card: ActCard = { phase: 'fight', kinds: KINDS, more: [], battle: [], actOf };
