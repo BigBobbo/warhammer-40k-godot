@@ -19,6 +19,7 @@ import type { WindowEntry } from '../../engine/windows/state.ts';
 import type { DecisionKind } from '../../engine/events.ts';
 import { onPhaseStart as uamPhaseStart, isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { counterOffensiveEligibleUnits, isCounterOffensiveAvailable, isEpicChallengeAvailable } from '../../stratagems/core/charge-fight.ts';
+import { activeEffects, setActiveEffectsDiffs } from '../../stratagems/registry.ts';
 import { useStratagem } from '../../stratagems/use.ts';
 import { FLAG_PRECISION_MELEE } from '../../effects/vocabulary.ts';
 import {
@@ -33,12 +34,12 @@ import { getUnitMeleeWeapons } from '../../weapons/catalog.ts';
 import { hasExtraAttacks, weaponDataHasExtraAttacks } from '../../weapons/keywords.ts';
 import { generateWeaponId } from '../../data/loadout/stamping.ts';
 import { averageDiceNotation } from '../../attack/preview.ts';
-import { eligibleMeleeModelIndices } from '../../rules/fight.ts';
+import { eligibleMeleeModelIndices, modelsEngagedWithTarget } from '../../rules/fight.ts';
 import type { FightRt, Dict } from './runtime.ts';
 import { FIGHT, assignedTargetName, STEP_ACTIVE, STEP_DONE, STEP_NOT_STARTED, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, other, truthy } from './runtime.ts';
 import {
-  attachedCharIds, attachedDisplayName, clearFightEligibilityStamps, eligibleMeleeTargets, eraseFlag, fightIsAttachedCharacter, foldedBoard, groupIds, hasKw,
-  isUnitInCombat, moveChanges, moveGroupIds, movementsFromAction, payloadForModel, reachableMeleeTargetFor, rotationsFromAction, setEngagementFlags,
+  attachedCharIds, attachedDisplayName, attackingModelRefs, clearFightEligibilityStamps, eligibleMeleeTargets, eraseFlag, fightIsAttachedCharacter, foldedBoard, groupIds, hasKw,
+  isUnitInCombat, meleeTargetsForComponent, moveChanges, moveGroupIds, movementsFromAction, payloadForModel, reachableMeleeTargetFor, rotationsFromAction, setEngagementFlags,
   stampFightEligibility, unitDestroyed, unitsInER, writeFlag, ownerOf,
 } from './helpers.ts';
 import { fodIntercept, fodRemove, fodRemoveAll, checkKillDiffs } from './kill.ts';
@@ -68,9 +69,30 @@ function decision(rt: FightRt, kind: DecisionKind, player: number, data: Dict): 
  */
 export const EPIC_PENDING = '_epic_challenge_pending';
 
+/**
+ * The CHARACTER parts of an Attached unit that may take the EPIC CHALLENGE, the likeliest first: engaged, then the strongest
+ * melee weapon (attacks x damage).
+ */
+export function epicCharacters(rt: FightRt, unitId: string): string[] {
+  const worth = (cid: string): number => {
+    const u = rt.unit(cid);
+    const melee = ((get(get(u, 'meta', {}), 'weapons', []) ?? []) as Dict[]).filter((w) => String(get(w, 'type', '')).toLowerCase() === 'melee');
+    const blow = Math.max(0, ...melee.map((w) => averageDiceNotation(String(get(w, 'attacks', '1'))) * averageDiceNotation(String(get(w, 'damage', '1')))));
+    return blow + (eligibleMeleeModelIndices(u, rt.state).length > 0 ? 1e6 : 0);
+  };
+  return groupIds(rt, unitId).filter((cid) => hasKw(rt.unit(cid), 'CHARACTER') && modelsOf(rt.unit(cid)).some(aliveModel)).sort((a, b) => worth(b) - worth(a));
+}
+
+/** The offer's extra field when the player has a choice (15.03 "Select one CHARACTER model in your unit"). */
+function epicChoice(rt: FightRt, unitId: string): Dict {
+  const ids = godotDefect(rt.ctx, 'EPIC-ONE-MODEL') ? [] : epicCharacters(rt, unitId); // GODOT DEFECT EPIC-ONE-MODEL fixed
+  return ids.length > 1 ? { epic_challenge_characters: ids.map((id) => ({ unit_id: id, name: metaName(rt.unit(id), id) })) } : {};
+}
+
 function offerEpicChallenge(rt: FightRt, unitId: string, player: number): void {
-  (rt.L as unknown as Dict)[EPIC_PENDING] = { unit_id: unitId, player };
-  decision(rt, 'epic_challenge', player, { unit_id: unitId });
+  const choice = epicChoice(rt, unitId);
+  (rt.L as unknown as Dict)[EPIC_PENDING] = { unit_id: unitId, player, ...choice };
+  decision(rt, 'epic_challenge', player, { unit_id: unitId, ...choice });
 }
 
 function closeEpicChallenge(rt: FightRt): void {
@@ -364,7 +386,7 @@ function afterSelectedToFightWindows(rt: FightRt, fighterId: string): Result {
   if (epic.available) {
     rt.log(() => `EPIC CHALLENGE available for ${fighterId} (CHARACTER unit)`);
     offerEpicChallenge(rt, fighterId, rt.L.current_selecting_player);
-    return createResult(true, [], '', { trigger_epic_challenge: true, epic_challenge_unit_id: fighterId, epic_challenge_player: rt.L.current_selecting_player });
+    return createResult(true, [], '', { trigger_epic_challenge: true, epic_challenge_unit_id: fighterId, epic_challenge_player: rt.L.current_selecting_player, ...epicChoice(rt, fighterId) });
   }
   return proceedToFightMoves(rt, fighterId);
 }
@@ -432,7 +454,9 @@ export function requestAttackAssignment(rt: FightRt, unitId: string, result: Res
   const pending = (result.changes ?? []) as Change[];
   if (pending.length > 0) rt.apply(pending);
   const targets = eligibleMeleeTargets(rt, unitId);
-  if (Object.keys(targets).length === 0) {
+  // FIGHT-SKIP fixed: a unit without a usable melee weapon "just makes no attacks and then the fight type is resolved" (12.04 FAQ);
+  // nobody has to skip it
+  if (Object.keys(targets).length === 0 || (!godotDefect(rt.ctx, 'FIGHT-SKIP') && legalStrikes(rt, unitId).length === 0)) { // GODOT DEFECT FIGHT-SKIP fixed
     rt.log(() => `[11e] ${unitId} has no enemies within Engagement Range after its fight moves — no attacks possible, activation ends`);
     {
       // GameEventLog.add_combat_result (FightPhase.gd:1216)
@@ -624,13 +648,14 @@ export function processAssignAttacks(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
   const tid = String(get(action, 'target_id', ''));
   const wid = String(get(action, 'weapon_id', ''));
-  const conflict = findOneWeaponRuleConflict(rt, wid, (get(action, 'attacking_models', []) ?? []) as unknown[], uid);
+  const models = attackingModelRefs(rt, uid, (get(action, 'attacking_models', []) ?? []) as unknown[]);
+  const conflict = findOneWeaponRuleConflict(rt, wid, models, uid);
   if (conflict !== '') {
     rt.log(() => `REJECTED assignment ${wid} → ${tid}: each model fights with only ONE melee weapon per activation ('${conflict}' already assigned)`);
     rt.ctx.logger.warn(`[FightPhase] One-weapon rule: dropped ${wid} for ${uid} — '${conflict}' already assigned`);
     return createResult(true, []);
   }
-  rt.L.pending_attacks.push({ attacker: uid, target: tid, weapon: wid, models: cloneStructured(get(action, 'attacking_models', []) ?? []) });
+  rt.L.pending_attacks.push({ attacker: uid, target: tid, weapon: wid, models: cloneStructured(models) });
   rt.log(() => `Assigned ${wid} attacks to ${tid}`);
   return createResult(true, []);
 }
@@ -643,6 +668,7 @@ export function processConfirmAndResolveAttacks(rt: FightRt): Result {
   rt.L.pending_attacks = [];
   autoInjectExtraAttacksWeapons(rt);
   autoAssignUnassignedModels(rt);
+  splitWholeUnitPicks(rt);
   // _show_mathhammer_predictions: a log line only (Mathhammer.analytic_forecast); not ported (model/ owns it).
   rt.log(() => `Attack assignments confirmed for ${rt.L.active_fighter_id} - ready to roll dice!`);
   const etf = enemyTargetsUnitFightTargets(rt);
@@ -733,6 +759,82 @@ function autoAssignUnassignedModels(rt: FightRt): void {
   for (const mid of groupIds(rt, rt.L.active_fighter_id)) autoAssignForUnit(rt, mid);
 }
 
+/**
+ * GODOT DEFECT FIGHT-MODEL-TARGET: an attack assignment is checked for its unit only, so a model engaged with X strikes Y
+ * because a mate of its stands next to Y. 04.02: "Each target must be engaged with the model that has that weapon."
+ * Fixed: these models by the target each strikes: `preferred` if the model itself is engaged with it, else the first
+ * enemy unit it is engaged with (none: it does not strike).
+ */
+function byReach(rt: FightRt, unitId: string, models: readonly number[], preferred: string): Map<string, string[]> {
+  if (godotDefect(rt.ctx, 'FIGHT-MODEL-TARGET')) return new Map([[preferred, models.map(String)]]); // GODOT DEFECT FIGHT-MODEL-TARGET
+  const unit = rt.unit(unitId);
+  const reach = [preferred, ...meleeTargetsForComponent(rt, unitId).filter((t) => t !== preferred)].map((t) => ({ t, near: modelsEngagedWithTarget(unit, t, rt.state) }));
+  const out = new Map<string, string[]>();
+  for (const i of models) {
+    const t = reach.find((r) => r.near.includes(i))?.t;
+    if (t === undefined) continue;
+    if (!out.has(t)) out.set(t, []);
+    out.get(t)!.push(String(i));
+  }
+  return out;
+}
+
+/** FIGHT-MODEL-TARGET for a pick without a model list (the whole unit, [EXTRA ATTACKS] included): who cannot reach the target strikes what it can. */
+function splitWholeUnitPicks(rt: FightRt): void {
+  if (godotDefect(rt.ctx, 'FIGHT-MODEL-TARGET')) return; // GODOT DEFECT FIGHT-MODEL-TARGET
+  const out: Dict[] = [];
+  for (const a of rt.L.confirmed_attacks as Dict[]) {
+    const uid = String(get(a, 'attacker', rt.L.active_fighter_id));
+    const target = String(get(a, 'target', ''));
+    const unit = rt.unit(uid);
+    const able = ((get(a, 'models', []) ?? []) as unknown[]).length > 0 ? [] : eligibleMeleeModelIndices(unit, rt.state);
+    const near = able.length === 0 ? [] : modelsEngagedWithTarget(unit, target, rt.state);
+    if (able.every((i) => near.includes(i))) {
+      out.push(a);
+      continue;
+    }
+    const wid = String(get(a, 'weapon', ''));
+    const byIndex = meleeByIndex(getUnitMeleeWeapons(uid, rt.state, rt.loadout));
+    const armed = able.filter((i) => (byIndex.get(i) ?? []).some((n) => generateWeaponId(String(n), 'Melee') === wid));
+    for (const [t, models] of byReach(rt, uid, armed.length > 0 ? armed : able, target)) {
+      out.push({ ...a, target: t, models });
+      if (t !== target) rt.log(() => `[04.02] ${models.length} model(s) of ${uid} are not engaged with ${target} — they strike ${t}`);
+    }
+  }
+  rt.L.confirmed_attacks = out as typeof rt.L.confirmed_attacks;
+}
+
+/**
+ * What the activation can still do: for each part of the Attached unit, each enemy it is engaged with and the best melee
+ * weapon of the models engaged with it (one enemy per model). Empty: no attack is possible.
+ */
+export function legalStrikes(rt: FightRt, unitId: string): Dict[] {
+  const out: Dict[] = [];
+  const candidates = Object.keys(eligibleMeleeTargets(rt, unitId));
+  if (candidates.length === 0) return out;
+  for (const cid of groupIds(rt, unitId)) {
+    const unit = rt.unit(cid);
+    if (isEmpty(unit)) continue;
+    const byIndex = meleeByIndex(getUnitMeleeWeapons(cid, rt.state, rt.loadout));
+    const all = ((get(get(unit, 'meta', {}), 'weapons', []) ?? []) as Dict[]).filter((w) => String(get(w, 'type', '')).toLowerCase() === 'melee').map((w) => get(w, 'name', ''));
+    const done = new Set<number>();
+    for (const t of meleeTargetsForComponent(rt, cid, candidates)) {
+      const byWeapon = new Map<string, string[]>();
+      for (const i of modelsEngagedWithTarget(unit, t, rt.state)) {
+        if (done.has(i)) continue;
+        const names = (byIndex.size === 0 ? all : byIndex.get(i)) ?? [];
+        const wid = names.length === 0 ? '' : bestMeleeWeaponId(rt, unit, names) || generateWeaponId(String(names[0]), 'Melee');
+        if (wid === '' || isEmpty(profileOf(rt.attackEnv, wid, rt.state))) continue;
+        done.add(i);
+        if (!byWeapon.has(wid)) byWeapon.set(wid, []);
+        byWeapon.get(wid)!.push(String(i));
+      }
+      for (const [wid, models] of byWeapon) out.push({ unit_id: cid, target_id: t, weapon_id: wid, attacking_models: models });
+    }
+  }
+  return out;
+}
+
 function meleeByIndex(perModel: Dict): Map<number, unknown[]> {
   const by = new Map<number, unknown[]>();
   for (const key of Object.keys(perModel)) {
@@ -798,7 +900,7 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
       }
     }
   }
-  const extra = new Map<string, string[]>();
+  const extra = new Map<string, number[]>();
   for (const idx of eligible) {
     if (covered.has(idx) || !byIndex.has(idx)) continue;
     const names = byIndex.get(idx)!;
@@ -806,11 +908,11 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
     const wid = generateWeaponId(String(names[0]), 'Melee');
     if (hasExtraAttacks(wid, rt.state, tables)) continue;
     if (!extra.has(wid)) extra.set(wid, []);
-    extra.get(wid)!.push(String(idx));
+    extra.get(wid)!.push(idx);
   }
-  for (const [wid, models] of extra) {
-    rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target, models });
-    rt.log(() => `Auto-assigned ${wid} for ${models.length} model(s) the unit's weapon pick left out → ${target}`);
+  for (const [wid, idxs] of extra) for (const [tid, models] of byReach(rt, fighterId, idxs, target)) {
+    rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target: tid, models });
+    rt.log(() => `Auto-assigned ${wid} for ${models.length} model(s) the unit's weapon pick left out → ${tid}`);
   }
 }
 
@@ -823,17 +925,17 @@ function autoAssignGroupWeaponForUnit(rt: FightRt, fighterId: string, targetId: 
     return;
   }
   const byIndex = meleeByIndex(getUnitMeleeWeapons(fighterId, rt.state, rt.loadout));
-  const byWeapon = new Map<string, string[]>();
+  const byWeapon = new Map<string, number[]>();
   for (const idx of eligible) {
     if (!byIndex.has(idx)) continue;
     const wid = bestMeleeWeaponId(rt, unit, byIndex.get(idx)!);
     if (wid === '') continue;
     if (!byWeapon.has(wid)) byWeapon.set(wid, []);
-    byWeapon.get(wid)!.push(String(idx));
+    byWeapon.get(wid)!.push(idx);
   }
-  for (const [wid, models] of byWeapon) {
-    rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target: targetId, models });
-    rt.log(() => `[19.03] ${metaName(rt.unit(fighterId), fighterId)} fights with the Attached unit: ${wid} for ${models.length} model(s) → ${targetId}`);
+  for (const [wid, idxs] of byWeapon) for (const [tid, models] of byReach(rt, fighterId, idxs, targetId)) {
+    rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target: tid, models });
+    rt.log(() => `[19.03] ${metaName(rt.unit(fighterId), fighterId)} fights with the Attached unit: ${wid} for ${models.length} model(s) → ${tid}`);
   }
 }
 
@@ -1119,7 +1221,7 @@ export function processUseCounterOffensive(rt: FightRt, action: Dict): Result {
   if (isEpicChallengeAvailable(rt.ctx, rt.state, player, uid).available) {
     rt.log(() => `EPIC CHALLENGE available for ${uid} (CHARACTER unit)`);
     offerEpicChallenge(rt, uid, player);
-    return createResult(true, sd, '', { trigger_epic_challenge: true, epic_challenge_unit_id: uid, epic_challenge_player: player });
+    return createResult(true, sd, '', { trigger_epic_challenge: true, epic_challenge_unit_id: uid, epic_challenge_player: player, ...epicChoice(rt, uid) });
   }
   const res = proceedToFightMoves(rt, uid);
   if (sd.length > 0) res.changes = [...sd, ...((res.changes ?? []) as Change[])];
@@ -1140,20 +1242,37 @@ export function processDeclineCounterOffensive(rt: FightRt, action: Dict): Resul
   return result;
 }
 
-/** USE_EPIC_CHALLENGE: [PRECISION] on the CHARACTER components (19.03). */
+/**
+ * USE_EPIC_CHALLENGE: [PRECISION] on the CHARACTER components (19.03).
+ *
+ * GODOT DEFECT EPIC-ONE-MODEL: every CHARACTER in the Attached unit gets it, its bodyguard too, and only the bodyguard loses
+ * it when the phase ends. 15.03: "Select one CHARACTER model in your unit.
+ * Until the end of the phase, that model's melee weapons have the [PRECISION] ability." Fixed: the one named in
+ * `character_id`, else the first of epicCharacters.
+ */
 export function processUseEpicChallenge(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
   closeEpicChallenge(rt);
   const player = gdInt(get(action, 'player', rt.L.current_selecting_player));
+  const had = truthy(get(flagsOf(rt.unit(uid)), FLAG_PRECISION_MELEE, false));
   const strat = useStratagem(rt.ctx, rt.state, rt.tx, player, 'epic_challenge', uid);
   if (!strat.success) return createResult(false, [], `Failed to use Epic Challenge: ${String(get(strat, 'reason', 'unknown'))}`);
   rt.log(() => `Player ${player} uses EPIC CHALLENGE on ${metaName(rt.unit(uid), uid)} — melee attacks gain [PRECISION]`);
   const pc: Change[] = [];
-  for (const cid of groupIds(rt, uid)) if (hasKw(rt.unit(cid), 'CHARACTER')) pc.push({ op: 'set', path: `units.${cid}.flags.${FLAG_PRECISION_MELEE}`, value: true });
+  const named = String(get(action, 'character_id', '') ?? '');
+  const one = !godotDefect(rt.ctx, 'EPIC-ONE-MODEL'); // GODOT DEFECT EPIC-ONE-MODEL fixed
+  const takers = one ? (named !== '' ? [named] : epicCharacters(rt, uid).slice(0, 1)) : groupIds(rt, uid).filter((cid) => hasKw(rt.unit(cid), 'CHARACTER'));
+  if (one && takers.length > 0 && takers[0] !== uid) {
+    // the stratagem flagged its target, the bodyguard: the ability is its CHARACTER's, until the end of the phase
+    if (!had) pc.push({ op: 'remove', path: `units.${uid}.flags.${FLAG_PRECISION_MELEE}` });
+    const mine = activeEffects(rt.state).findLast((e) => String(get(e, 'stratagem_id', '')).startsWith('epic_challenge') && get(e, 'target_unit_id', '') === uid);
+    pc.push(...setActiveEffectsDiffs(rt.state, activeEffects(rt.state).map((e) => (e === mine ? { ...e, target_unit_id: takers[0] } : e))));
+  }
+  for (const cid of takers) pc.push({ op: 'set', path: `units.${cid}.flags.${FLAG_PRECISION_MELEE}`, value: true });
   if (pc.length === 0) pc.push({ op: 'set', path: `units.${uid}.flags.${FLAG_PRECISION_MELEE}`, value: true });
   rt.apply(pc);
   const res = proceedToFightMoves(rt, uid);
-  const sd = (strat.diffs ?? []) as Change[];
+  const sd = ((strat.diffs ?? []) as Change[]).filter((c) => !one || takers.includes(uid) || takers.length === 0 || c.path !== `units.${uid}.flags.${FLAG_PRECISION_MELEE}`);
   if (sd.length > 0) res.changes = [...sd, ...((res.changes ?? []) as Change[])];
   return res;
 }
