@@ -15,6 +15,7 @@
 
 import { GodotRng } from './pcg32.ts';
 import { godotHash } from './godot-hash.ts';
+import type { DiceRng } from '../rules/dice.ts';
 
 export type SeedSourceOptions = {
   /** Godot RulesEngine.set_test_seed(seed); null/undefined/negative = off. */
@@ -82,6 +83,13 @@ export class SeedSource {
     if (n >= 0) return new GodotRng(n);
     return new GodotRng(this.fresh());
   }
+
+  /**
+   * The dice of one gun at one target (`what`: its attacks or the saves against them), out of `rng`, the stream of the
+   * whole action. The game rolls them from that one stream, in order. Imagined turns (new-ai same-dice.ts) give each
+   * gun and target a stream of its own, so that they can compare volleys.
+   */
+  forGun(rng: DiceRng, _what: 'attacks' | 'saves', _unit: string, _weapon: string, _target: string): DiceRng { return rng; }
 
   /** What to store in game state so a reload continues the same stream. */
   snapshot(): { testModeSeed: string | null; counter: number } {
