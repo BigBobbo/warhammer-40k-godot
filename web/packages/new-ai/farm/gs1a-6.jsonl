@@ -3,3 +3,4 @@
 {"seed":16120002,"board":"A","first":"orks","factions":["marines","marines"],"asCustodes":[77,44],"asOrks":[60,62],"ended":true,"seconds":[547,545]}
 {"seed":16122000,"board":"priority_assets_vs_reconnaissance_a","first":"custodes","factions":["marines","orks"],"asCustodes":[71,54],"asOrks":[47,56],"ended":true,"seconds":[883,1496]}
 {"seed":16126000,"board":"B","first":"orks","factions":["marines","custodes"],"asCustodes":[55,82],"asOrks":[77,80],"ended":true,"seconds":[1095,1357]}
+{"seed":16126001,"board":"C","first":"custodes","factions":["marines","custodes"],"asCustodes":[57,81],"asOrks":[70,87],"ended":true,"seconds":[894,724]}
