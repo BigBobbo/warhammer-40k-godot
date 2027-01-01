@@ -55,7 +55,8 @@ export function weaponFrom(id: string, p: Dict): Weapon {
   return {
     id,
     name,
-    gun: name.split(' – ')[0],
+    // an attached character's own weapon of the same name ("<character>~<id>") is another gun than the unit's
+    gun: id.slice(0, id.indexOf('~') + 1) + name.split(' – ')[0],
     melee,
     range: melee ? 0 : num(p.range, 0),
     attacks: spreadOf(p.attacks_raw ?? p.attacks),

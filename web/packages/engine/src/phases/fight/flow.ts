@@ -48,6 +48,7 @@ import { stagedFightBegin, processRollDiceInteractive } from './staged.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { emitMeleeCombatLogPerWeapon, emitVerboseMeleeCombatLog, meleeHeader, meleeResultLine } from './combat-log.ts';
 import { profileOf } from '../../attack/env.ts';
+import { cannotBeMoved } from '../../rules/immobile.ts';
 
 export type Result = ProcessResult & Dict;
 
@@ -439,6 +440,7 @@ export function proceedToFightMoves(rt: FightRt, unitId: string): Result {
     rt.log(() => `[11e 12.05/12.06] ${unitId} fight check — Attached unit engaged now: ${engagedNow}, at step start: ${engagedAtStart}`);
   }
   if (truthy(get(flagsOf(rt.unit(unitId)), 'overrun_pile_in_made_this_phase', false))) overrun = false;
+  if (cannotBeMoved(rt.ctx, rt.unit(unitId))) overrun = false;
   if (overrun) {
     rt.L.overrun_pile_in_unit_11e = unitId;
     writeFlag(rt, unitId, 'selected_for_overrun_fight', true);
@@ -1308,6 +1310,7 @@ export function consolidationEligibleUnits(rt: FightRt, player: number): string[
     }
     if (!was) continue;
     if (hasKw(unit, 'AIRCRAFT')) continue;
+    if (cannotBeMoved(rt.ctx, unit)) continue;
     let anyAlive = false;
     for (const gid of moveGroupIds(rt, uid)) {
       if (modelsOf(rt.unit(gid)).some(aliveModel)) {
