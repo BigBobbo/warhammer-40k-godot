@@ -46,7 +46,9 @@ export function fightPlan(o: Option, look?: Look): FightPlan | null {
         const weapon = b?.stats.melee.find((c) => c.unit === String(x.unit_id) && generateWeaponId(c.weapon.id, 'Melee') === String(x.weapon_id))?.weapon.id ?? String(x.weapon_id);
         return { unit: String(x.unit_id), weapon, target: String(x.target_id), models: (x.attacking_models as unknown[]).map((i) => String((look?.rules.state.units as Dict | undefined)?.[String(x.unit_id)]?.models?.[Number(i)]?.id ?? i)) };
       });
-      return { kind: 'strike', unit: blows[0]!.unit!, blows };
+      // the whole unit, as on the model's list, also when only its character strikes: else the lessons hold the same move twice
+      const whole = look && [...look.world.bodies.values()].find((y) => y.parts.includes(blows[0]!.unit!));
+      return { kind: 'strike', unit: whole?.id ?? blows[0]!.unit!, blows };
     }
     case 'SKIP_UNIT': return { kind: 'pass', unit };
     case 'USE_EPIC_CHALLENGE': return { kind: 'epic challenge', unit };
