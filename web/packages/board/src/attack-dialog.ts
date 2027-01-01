@@ -1065,6 +1065,7 @@ export class AttackAssignmentModel {
 
   /** [CLEAVE X] dice of `models` strikers (24.06). Only with CLEAVE-PER-MODEL fixed: Godot's panel counts none. */
   private cleaveDice(weaponId: string, targetId: string, models: number, ownerId: string): number {
+    // GODOT DEFECT CLEAVE-PER-MODEL (copied): Godot's panel counts no [CLEAVE] dice. Fixed (24.06): shown.
     if (targetId === '' || godotDefect(this.ctx, 'CLEAVE-PER-MODEL')) return 0;
     return meleeCleavePreview(this.env as never, ownerId || this.unitId, targetId, weaponId, this.state as never, models);
   }
@@ -1207,6 +1208,7 @@ export class AttackAssignmentModel {
    * leader's weapon can share its name with the bodyguard's and differ (LEADER-WEAPON: the dice use the striker's own).
    */
   weaponOf(weaponId: string, ownerId = ''): Dict {
+    // GODOT DEFECT LEADER-WEAPON (copied): the panel lists the unit's profile. Fixed (04.01): the striker's own.
     if (ownerId !== '' && !godotDefect(this.ctx, 'LEADER-WEAPON')) {
       for (const w of (gget(gget(this.unit(ownerId), 'meta', {}), 'weapons', []) ?? []) as Dict[]) if (generateWeaponId(gstr(gget(w, 'name', '')), gstr(gget(w, 'type', ''))) === weaponId) return w;
     }
