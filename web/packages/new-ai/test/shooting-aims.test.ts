@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { previewAttack } from '@w40k/engine/attack';
 import { previewEnv } from '@w40k/engine/preview/shooting';
+import { dispatch } from '@w40k/engine/core';
 import { createJudge } from '../src/index.ts';
 import { aims } from '../src/experts/shooting.ts';
 import type { Look } from '../src/experts/types.ts';
@@ -13,6 +14,7 @@ import { PX } from '../src/facts/geometry.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { asTarget, readWorld } from '../src/facts/world.ts';
 import { Rules } from '../src/rules.ts';
+import { SameDice } from '../src/same-dice.ts';
 import { newRoom } from './support/game.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
@@ -130,4 +132,41 @@ test('indirect fire at a unit nobody sees hits on a 6, with a spotter and standi
   const spotted = stand({ ...at, [RAIDER]: [[20, 54]] }, LAUNCHERS, wall, still).look('Vengor Launcher', GROTS, { failTo: 3, cover: true, hit: 1 });
   near(spotted.mean, spotted.should, 'standing still with a spotter');
   assert.ok(spotted.mean > alone.mean && spotted.mean < seen.mean);
+});
+
+/** The dice of an imagined turn, and the saves it rolled against one gun. */
+class Watched extends SameDice {
+  readonly saves: number[] = [];
+  readonly gun: string;
+  constructor(seed: number, gun: string) { super(seed); this.gun = gun; }
+  override forGun(...a: Parameters<SameDice['forGun']>): ReturnType<SameDice['forGun']> {
+    const rng = super.forGun(...a);
+    if (a[1] !== 'saves' || a[3] !== this.gun) return rng;
+    const draw = rng.randi.bind(rng); // one number seeds the saves of a volley
+    rng.randi = () => { const r = draw(); this.saves.push(r); return r; };
+    return rng;
+  }
+}
+
+test('in an imagined turn a gun rolls the same dice at the same target, and so do the saves, whatever the other guns do', () => {
+  const [SPEEDER, NOBZ] = ['U_STORM_SPEEDER_HAMMERSTRIKE_A', 'U_MEGANOBZ_A'];
+  const at: Places = { [SPEEDER]: [[20, 20]], [NOBZ]: row(16, 34, 3, 2.5), [WAGON]: [[32, 24]] };
+  const gun = (weapon_id: string, target_unit_id: string): Dict => ({ weapon_id, target_unit_id, model_ids: ['m1'] });
+  const mine = 'krakstorm_grenade_launchers_ranged';
+  /** The dice of its grenade launchers at the Meganobz and the saves against them, with the missiles at `other` as well. */
+  const roll = (other: string | null, missilesFirst = false, seed = 9): Dict => {
+    const { rules } = stand(at, SPEEDER);
+    const dice = new Watched(seed, 'Krakstorm Grenade Launchers');
+    rules.ctx.seeds = dice;
+    const play = (a: Dict): Dict => { dice.about('2-1', a); const r = dispatch(rules.ctx, rules.state, a as never) as Dict; assert.ok(r.success, r.error); return r.result; };
+    const plan = [gun(mine, NOBZ), ...(other ? [gun('hammerstrike_missile_launcher_ranged', other)] : [])];
+    const shot = play({ type: 'SHOOT', actor_unit_id: SPEEDER, player: 1, payload: { assignments: missilesFirst ? plan.reverse() : plan } }).dice as Dict[];
+    while ((rules.state as Dict).phase_state.shooting?.pending_save_data?.length > 0) play({ type: 'ALLOCATE_SAVES', player: 2, payload: {} });
+    const i = shot.findIndex((d) => d.context === 'to_hit' && d.weapon_id === mine);
+    return { hit: shot[i]!.rolls_raw, wound: shot[i + 1]!.rolls_raw, saves: dice.saves };
+  };
+  const alone = roll(null);
+  assert.ok(alone.hit.length > 0 && alone.wound.length > 0 && alone.saves.length > 0, JSON.stringify(alone));
+  for (const [other, first] of [[WAGON, false], [WAGON, true], [NOBZ, false], [NOBZ, true]] as const) assert.deepEqual(roll(other, first), alone, `missiles at ${other}${first ? ', first' : ''}`);
+  assert.notDeepEqual(roll(null, false, 10), alone, 'other dice');
 });
