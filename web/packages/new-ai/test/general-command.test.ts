@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { commandIdeasFor, createCommandExpert, dropped, LEFT_OUT } from '../src/acts/command.ts';
-import { ACTS, createActModel, FIRST_TEAM } from '../src/index.ts';
+import { ACTS, createActModel, createBrain, FIRST_TEAM, NewAiSeat } from '../src/index.ts';
 import type { Expert, Look } from '../src/index.ts';
 import type { Idea } from '../src/acts/part.ts';
 import { cardsOf } from '../src/cards/build.ts';
@@ -14,7 +14,9 @@ import { quickMovement } from '../src/experts/movement.ts';
 import type { Decision } from '@w40k/net';
 import { settingFor } from '../scripts/practice.ts';
 import { madeUpActs } from './support/card-weights.ts';
-import { playGame } from './support/play.ts';
+import { playGame, roomHost } from './support/play.ts';
+import { newRoom } from './support/game.ts';
+import { randomRoster } from './support/roster.ts';
 import { Referee } from './support/referee.ts';
 import { atMovement } from './support/start.ts';
 import { tableOf } from '../src/facts/table.ts';
@@ -97,4 +99,27 @@ test('the same move in another position gets another score', () => {
 
 test('with no weights the command expert is as it was', () => {
   assert.equal(FIRST_TEAM.command.name, 'command');
+});
+
+test('a once-a-battle call is the model\'s decision: use it now, or end the phase without it', () => {
+  const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
+  const room = newRoom({ board: 'B', first: 'custodes', seed: 3, lists }, true);
+  room.start();
+  const model = createActModel('command', madeUpActs(11, card));
+  let asked: { ideas: Idea[]; chosen: string[] } | null = null;
+  const seats = ([1, 2] as const).map((seat) => {
+    const expert = createCommandExpert({ model });
+    const command: Expert = { ...expert, suggest: (look) => {
+      const out = expert.suggest(look);
+      if (look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) asked ??= { ideas: commandIdeasFor(look, null), chosen: out.map((o) => o.label) };
+      return out;
+    } };
+    return { ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command } })), host: roomHost(room, seat) };
+  });
+  for (let n = 0; n < 4000 && !asked && seats.some((s) => s.ai.act(s.host)); n++);
+  assert.ok(asked, 'Howling Onslaught was never offered');
+  const { ideas, chosen } = asked as { ideas: Idea[]; chosen: string[] };
+  assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
+  assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
+  assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
 });
