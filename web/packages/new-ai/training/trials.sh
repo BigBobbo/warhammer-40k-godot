@@ -17,7 +17,7 @@ ls "$work"/*.xz | xargs -P "$(nproc)" -I{} sh -c '[ -f {}.bin ] || { node --no-w
 echo "$(ls "$work"/*.bin | wc -l) files of lessons"
 while [ $# -ge 2 ]; do
   name=$1 options=$2; shift 2; rm -f "$work/$name"-*.pool
-  seq 0 9 | xargs -P "$(nproc)" -I{} sh -c "python3 training/movement.py $work/*.bin --hold {} --fold \$((({}+3)%10)) --seed {} --start weights/general-judge-2.json --threads 1 --pool $work/$name-{}.pool $options > $work/$name-{}.txt 2>&1"
+  seq 0 9 | xargs -P "$(nproc)" -I{} sh -c "python3 training/movement.py $work/*.bin --hold {} --fold \$((({}+3)%10)) --seed {} --start "${JUDGE:-weights/general-judge-3.json}" --threads 1 --pool $work/$name-{}.pool $options > $work/$name-{}.txt 2>&1"
   { echo "== $name: $options"; grep -h 'decisions from' "$work/$name-0.txt" | head -1; python3 training/pool.py "$work/$name"-*.pool; } | tee "farm/trial-$job-$name.txt"
   cat "$work/$name"-*.pool | xz -9 > "farm/trial-$job-$name.pool.xz"
   git add -f farm && git commit -qm "Trial trainings: $job $name" && for i in 1 2 3 4; do git push -q -u origin HEAD && break; sleep $((i * 4)); done
