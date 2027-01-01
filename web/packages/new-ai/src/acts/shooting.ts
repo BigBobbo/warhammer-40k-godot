@@ -1,6 +1,7 @@
 // The shooting model's moves (.llm/new-ai-phase-models.md, .llm/new-ai-plans/shooting.md): what a plan is expected to lead to.
 // The list of moves is in experts/shooting.ts, the lessons in scripts/acts/shooting.ts.
 import { previewEnv } from '@w40k/engine/preview/shooting';
+import { expandGunCopies } from '@w40k/engine/rules';
 import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { aimer } from '../facts/aimed.ts';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
@@ -64,11 +65,13 @@ function actOf(sight: Sight, plan: Plan): Act {
   if (p.kind === 'shoot') {
     const hits = new Map<Body, Damage>();
     const guns = new Map<Body, number>();
-    for (const s of p.shots ?? []) {
-      const d = world.bodies.get(s.target);
-      if (!d || !b.stats.ranged.some((c) => c.weapon.id === s.weapon)) continue;
-      hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, volley(sight, b, d, s.weapon, s.models)));
-      guns.set(d, (guns.get(d) ?? 0) + s.models.length);
+    // one id for every gun that fires, as the game itself counts them (GUN-COPIES)
+    const counted = expandGunCopies((p.shots ?? []).map((s) => ({ weapon_id: s.weapon, target_unit_id: s.target, model_ids: s.models })), b.id, sight.rules.state as Dict);
+    for (const s of counted) {
+      const [d, weapon, models] = [world.bodies.get(String(s.target_unit_id)), String(s.weapon_id), s.model_ids as string[]];
+      if (!d || !b.stats.ranged.some((c) => c.weapon.id === weapon)) continue;
+      hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, volley(sight, b, d, weapon, models)));
+      guns.set(d, (guns.get(d) ?? 0) + models.length);
     }
     const all = [...guns.values()].reduce((x, y) => x + y, 0);
     return struck(hits, (d) => guns.get(d)! / all, done(true), { charge });

@@ -236,7 +236,8 @@ export const LIMIT = 100;
 /** How often a gun of a random plan stays silent. */
 const SILENT = 0.1;
 
-/** One gun of one model and everything it may do. A gun a single model carries several times counts as one. */
+/** One gun of one model and everything it may do. A model named once fires every copy it carries (GUN-COPIES), so its copies go together:
+ *  aiming them at different targets is not on the list. */
 interface Gun { readonly model: string; readonly cq: boolean; readonly gun: string; readonly at: Aim[] }
 
 function gunsOf(all: readonly Aim[]): Gun[] {
@@ -344,7 +345,7 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
   const exactly = (a: Aim): Aim => {
     const key = `${a.weapon.id}>${a.target.id}>${a.models.join()}`;
     let damage = done.get(key);
-    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, a.models, asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
+    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, gunList(look.rules.state as Dict, b.id, a.weapon.id, a.models), asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
     return { ...a, damage };
   };
   return plans.map((plan) => {

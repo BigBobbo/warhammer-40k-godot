@@ -90,6 +90,25 @@ test('copies of a gun can be split between targets, and what a plan is expected 
   for (const o of shotIdeas(look, b).slice(0, 3)) assert.ok(o.outcomes.length > 0 && o.outcomes.every((x) => x.world !== look.world));
 });
 
+test('every copy of a gun counts: in the share of the guns and the expected damage (GUN-COPIES)', () => {
+  const RAIDER = 'U_LAND_RAIDER_A';
+  const at = (wargear: string[]) => {
+    const look = stand({ [RAIDER]: [[20, 20]], [GROTS]: row(10, 40, 11), [WAGON]: [[30, 40]] }, [], (s) => { s.units[RAIDER].meta.wargear = wargear; });
+    const b = look.world.bodies.get(RAIDER)!;
+    const id = (name: string): string => b.stats.ranged.find((c) => c.weapon.name === name)!.weapon.id;
+    const models = [...b.stats.ranged[0]!.models];
+    const plan: ShootingPlan = { kind: 'shoot', unit: RAIDER, shots: [{ weapon: id('Godhammer Lascannon'), target: WAGON, models }, { weapon: id('Twin Heavy Bolter'), target: GROTS, models }] };
+    const act = ACTS.shooting.card.actOf(look, plan);
+    return { look, b, of: (t: string) => act.targets.find((x) => x.unit === t)! };
+  };
+  const one = at(['1x Godhammer Lascannon', '1x Twin Heavy Bolter']);
+  const two = at(['2x Godhammer Lascannon', '1x Twin Heavy Bolter']);
+  assert.equal(one.of(WAGON).sent, 1 / 2);
+  assert.equal(two.of(WAGON).sent, 2 / 3);
+  assert.ok(Math.abs(two.of(WAGON).damage!.mean - 2 * one.of(WAGON).damage!.mean) < 1e-9);
+  for (const o of shotIdeas(two.look, two.b)) { const run = two.look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+});
+
 test('holding fire is on the list and keeps a hidden unit hidden', () => {
   const look = open();
   const b = look.world.bodies.get(SQUAD)!;
