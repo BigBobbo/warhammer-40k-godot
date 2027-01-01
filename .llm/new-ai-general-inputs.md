@@ -366,6 +366,9 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 - 2027-01-01, 01:42 UTC, before any exam game was read: six more helpers (11 to 16) play lessons too (`st-11` to `st-16`), then exam games. The exam may become larger than planned; its final size is written down before the look.
 - 01:50 UTC: everything that does not wait for something else runs at the same time, on 24 helpers: lessons (1 to 6, 11 to 16), exam games (7 to 10, 17 to 22; nobody looks at them) and trial trainings (23, 24; `training/trials.sh`, lessons only).
 - Exam, never trained on: jobs `sx-*` of mixed lists (about 12,000 deployments, same settings), and smaller ones of the default lists (`sd-*`) and the unseen units (`su-exam-*`).
+- First trial on 4,494 lessons (02:00 UTC), ten trainings that each leave a tenth of the games out: same choice as the harder thinking 14.6%, the deployment today's expert really makes 12.2% (+2.5, +1.1 to +3.8),
+  the judge alone on the same places, guides included, 14.0%. So a part of the lead comes from comparing more places, not from the model; the report says how much.
+- How many places go to the judge (2, 6 or 15) is chosen in trial matches with a trial model (`weights/general-setup-0.json`, jobs `kp*`, the same seeds for all three). They do not count for check 3.
 - One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
 - Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
 - Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
