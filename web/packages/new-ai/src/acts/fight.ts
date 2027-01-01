@@ -78,7 +78,8 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
     const hits = new Map<Body, Damage>();
     const sent = new Map<Body, Set<string>>();
     for (const s of p.blows) {
-      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.weapon.id === s.weapon && (!s.unit || c.unit === s.unit))?.weapon];
+      // the game takes a melee weapon by its name and by the id it makes of that
+      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.unit === (s.unit ?? c.unit) && (c.weapon.id === s.weapon || generateWeaponId(c.weapon.id, 'Melee') === s.weapon))?.weapon];
       if (!d || !weapon) continue;
       hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, damageOf(weapon, s.models.length, asTarget(d), { charged: Boolean(b.flags.charged_this_turn) })));
       const who = sent.get(d) ?? new Set<string>();
