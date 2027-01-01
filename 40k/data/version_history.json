@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.2",
+      "date": "2027-01-01",
+      "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",
+      "changes": [
+        "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
+        "Split fire now counts guns, not bearers, when a model carries several copies of a gun.",
+        "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's.",
+        "A unit that cannot move (Move 0) is no longer shown an advance distance."
+      ]
+    },
+    {
       "version": "1.250.1",
       "date": "2027-01-01",
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
