@@ -580,3 +580,7 @@ strikes, that list is mended before any lesson is made.
 **The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
 Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
 match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
+
+Result of the exam (20:17 UTC): 6,181 practice games on the repaired rules (5,289 to learn from, 892 for the exam; 98 games left out because they never ended). `general-judge-3` **0.3642** against 0.4198 for `general-judge-2` (lower is better):
+better by 0.0556 (0.0351 to 0.0743); it names the winner in 83.6% of the positions, `general-judge-2` in 80.1%, the points alone in 67.3%. First half passed. Two things to know: `general-judge-2` learned from games in which melee hardly worked;
+the practice games still have the gun faults found at 20:00 (two profiles, several copies, a leader's gun). The match: `scripts/match.ts`, 20 minutes on 9 helpers, seeds 30,000,000 + 20,000 a helper, all finished games counted once all are in.
