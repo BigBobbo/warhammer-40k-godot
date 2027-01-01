@@ -615,7 +615,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
 
-- All on one commit, named below once the full suite is green on it. Judge `mix:0.5:weights/general-judge-3.json`, mixed lists (the mended ones).
+- All on one commit, `d9f2524be` (full suite of the new AI green on it: 222 pass, 0 fail, 1 skipped; started 22:48 UTC on helpers 11, 19, 20, 26). Judge `mix:0.5:weights/general-judge-3.json`, mixed lists (the mended ones).
 - **Shooting, "what's missing":** `shw-*`, 40 minutes on 3 machines, seeds 21,000,000 + 20,000 a machine, `--share=0.5 --mix=3,3,6 --dice=8`. Rule as for the other phases: the best random plan is chosen on half of the throws and compared with the best listed
   one on the other half; if random is better (95% range above 0), the list is mended first. Nothing is trained for shooting before it is read. The fight's check is done (-0.7%, list stays); the command list is complete by its making (no random moves).
 - **Lessons:** fight `fil-*` from 23,200,000, `--share=0.5 --mix=3,3,2 --dice=2`; command `col-*` from 25,200,000, `--share=0.3 --mix=3,3,0 --dice=2`; shooting `shl-*` from 21,200,000, `--share=0.3 --mix=3,3,3 --dice=1`; + 20,000 a machine.
