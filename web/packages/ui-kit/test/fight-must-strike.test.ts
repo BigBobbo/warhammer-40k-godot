@@ -38,7 +38,7 @@ test('the form: Skip only where the engine takes it; one row sends the whole uni
   const req = attackAssignmentRequest(ctx, s, 'SQUAD')!;
   assert.equal(req.decline, undefined);
   const map = { [req.assign!.rows[0].id]: 'X' };
-  assert.equal(req.assign!.problem(map), null);
+  assert.equal(req.assign!.problem!(map), null);
   const after = cloneValue(s) as State;
   assert.ok(dispatch(ctx, after, req.assign!.submit(map) as Action).success);
 });

@@ -554,6 +554,6 @@ Written down before anything is built.
 - Both phase models stay as they are. They were checked on mixed lists only; the two default lists and the unseen units were not repeated.
 - C: `judge-3` learned from games of the two default lists with broken melee. On mixed lists it adds nothing any more. Nothing is swapped in the game for that: the judge is no part of a phase model, and a swap is the user's decision.
 
-**The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 29 helpers, 30 minutes, seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
+**The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
 Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
 match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
