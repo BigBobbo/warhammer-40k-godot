@@ -933,7 +933,7 @@ export function unitHasCover11e(
     if (p === null) return false;
     const inArea = qualifiesKw && areaAtPx(p, pieces) !== null;
     let nfv = false;
-    if (hasAttacker) {
+    if (hasAttacker && !inArea) { // either is enough, and the lines cost the time
       const v = visibilityLines11ePx(attacker!, m, pieces, groupMap);
       nfv = !(v.total > 0 && v.clear === v.total);
     }
