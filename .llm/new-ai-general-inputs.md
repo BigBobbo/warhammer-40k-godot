@@ -424,6 +424,16 @@ Unseen units `gs1u-*`, `gs1ub-*` (21 to 23): half the general, half the hand-wri
 
 **Check 4** with the candidate: all test suites, full games with referee, the web game in the browser.
 
+**Check 2, the one look at the exam (07:40 UTC): passed.** Same choice as the harder thinking, against the deployment today's expert really makes (any move: 11.5%):
+
+| Group | Deployments (games) | Model | Judge alone on the same places | Today | Model against today (95% range) | Win chance of its pick against today's |
+|---|---|---|---|---|---|---|
+| Mixed lists (**decides**) | 11,501 (1,579) | 15.7% | 14.5% | 12.8% | **+2.8 (+2.0 to +3.7)** | +0.6% (+0.4 to +0.9) |
+| Default lists | 1,396 (257) | 17.3% | 15.5% | 14.1% | +3.2 (+0.7 to +5.6) | +1.0% (+0.1 to +2.0) |
+| Units it never saw | 660 (79) | 14.2% | 13.9% | 11.8% | +2.4 (-1.8 to +6.6) | -0.4% (-1.7 to +0.9): not shown |
+
+More than half of the lead on mixed lists is there without the model too, because the judge compares more places than today's expert does; the model adds about 1.2 points to that.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
