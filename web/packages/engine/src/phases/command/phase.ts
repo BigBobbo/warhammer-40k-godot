@@ -53,6 +53,7 @@ import {
 } from './battle-shock.ts';
 import { commandOnEnter } from './entry.ts';
 import { commandAvailableActions } from './actions.ts';
+import { secondarySwapped, secondarySwapRefusal } from './swap.ts';
 import { freshSection, L, SECTION, setL } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
 import { withInteractionResponses } from './interactions.ts';
@@ -158,6 +159,14 @@ function resumeAfterBattleShockStepWindow(w: WindowCtx): ProcessResult {
         return createResult(true, []);
       }
       return handleBattleShockTest(w.ctx, w.state, w.tx, deferred as Action);
+    }
+    case 'REPLACE_SECONDARY_MISSION': {
+      const errs = validateReplaceSecondaryMission(w.ctx, w.state, deferred as Action);
+      if (errs.length > 0) {
+        w.ctx.logger.info(`CommandPhase: deferred REPLACE_SECONDARY_MISSION no longer valid after the window — ${JSON.stringify(errs)}`);
+        return createResult(true, []);
+      }
+      return handleReplaceSecondaryMission(w.ctx, w.state, w.tx, deferred as Action);
     }
     default:
       return createResult(true, []);
@@ -342,6 +351,11 @@ function handleUseNewOrders(ctx: EngineContext, state: State, tx: Tx, action: Ac
 /** CommandPhase._validate_replace_secondary_mission. */
 function validateReplaceSecondaryMission(ctx: EngineContext, state: State, action: Action): string[] {
   const player = currentPlayer(state);
+  // GODOT DEFECT SECONDARY-SWAP: any time, in every Command phase. Fixed: "(Once per battle) At the end of your Command phase"
+  if (!godotDefect(ctx, 'SECONDARY-SWAP')) {
+    const refusal = secondarySwapRefusal(ctx, state, player);
+    if (refusal !== '') return [refusal];
+  }
   const errors = missionIndexErrors(ctx, state, player, action);
   if (errors === null) return ['Secondary missions not initialized'];
   const cp = get(dictOf(get(dictOf(get(state, 'players', {})), String(player), {})), 'cp', 0);
@@ -358,7 +372,7 @@ function handleReplaceSecondaryMission(ctx: EngineContext, state: State, tx: Tx,
   ctx.logger.info(`CommandPhase: Player ${player} spent 1 CP to replace secondary mission (CP: ${cp} -> ${cp - 1})`);
   const result = withInteractionResponses(ctx, state, tx, player, () => commandMissionsOf(ctx).replace_drawn_mission(ctx, state, tx, player, idx));
   if (get(result, 'success', false)) {
-    logPhase(ctx, state, `Player ${player} replaced secondary mission ${gdStr(get(result, 'replaced', '?'))} (back to deck), drew ${gdStr(get(result, 'drawn', '?'))} (1 CP)`);
+    logPhase(ctx, state, `Player ${player} replaced secondary mission ${gdStr(get(result, 'replaced', '?'))} (${secondarySwapped(ctx, state) ? 'discarded' : 'back to deck'}), drew ${gdStr(get(result, 'drawn', '?'))} (1 CP)`);
     addActionToPhaseLog(state, tx, { type: 'REPLACE_SECONDARY_MISSION', player, replaced: get(result, 'replaced', ''), drawn: get(result, 'drawn', ''), turn: battleRoundOf(state) });
     setL(tx, '_newly_drawn_missions', []);
     ctx.logger.info('CommandPhase: newly drawn list cleared after the replacement (one per Command phase)');
@@ -584,6 +598,10 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
   if (!godotDefect(ctx, 'Y2-1') && L(state)._awaiting_reroll_decision && type !== 'USE_COMMAND_REROLL' && type !== 'DECLINE_COMMAND_REROLL') {
     return { valid: false, errors: ['Awaiting the Command Re-roll decision for a battle-shock test (Use or Decline it first)'] };
   }
+  // the swap is the last thing in the Command phase: after it only its own questions and the end are left
+  if (secondarySwapped(ctx, state) && type !== 'END_COMMAND' && type !== 'BEGIN_BATTLE_SHOCK_STEP' && !/^(RESOLVE|DISMISS)_/.test(type)) {
+    return { valid: false, errors: [type === 'REPLACE_SECONDARY_MISSION' ? secondarySwapRefusal(ctx, state, currentPlayer(state)) : 'You swapped a secondary card, and that is done at the end of your Command phase: end the phase now'] };
+  }
   const player = currentPlayer(state);
   let errors: string[] = [];
   switch (type) {
@@ -678,8 +696,13 @@ export function processCommand(ctx: EngineContext, state: State, action: Action,
       return handleDeclineCommandReroll(ctx, state, tx);
     case 'USE_NEW_ORDERS':
       return handleUseNewOrders(ctx, state, tx, action);
-    case 'REPLACE_SECONDARY_MISSION':
-      return handleReplaceSecondaryMission(ctx, state, tx, action);
+    case 'REPLACE_SECONDARY_MISSION': {
+      // GODOT DEFECT SECONDARY-SWAP: at once. Fixed: the phase's own stratagem questions come first, as before END_COMMAND
+      if (godotDefect(ctx, 'SECONDARY-SWAP')) return handleReplaceSecondaryMission(ctx, state, tx, action);
+      const s = startBattleShockStep(w, action as Dict);
+      if (s.paused) return s.result as ProcessResult;
+      return prependChanges(handleReplaceSecondaryMission(ctx, state, tx, action), s.diffs);
+    }
     case 'SELECT_COMBAT_DOCTRINE':
     case 'SKIP_COMBAT_DOCTRINE':
       return handleSw11eDoctrine(ctx, state, tx, action);
