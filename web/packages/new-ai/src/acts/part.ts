@@ -28,14 +28,14 @@ export function harmed(b: Body, wounds: number): Body | null {
 
 /**
  * An option as the judge is asked about it: what today's expert adds by hand (its bonus) is left out, and with it goes what the expert took off for the
- * price. So where the option's worlds show what the move achieves (the enemy Fire Overwatch hurts), they also get the Command Points and points the plan
+ * price. So where the option's worlds show what the move achieves (the enemy Fire Overwatch hurts, or misses), all of them also get the Command Points and points the plan
  * says it costs or brings. Where they show nothing, they stay the same as now and the model's order decides.
  */
 export function asJudged(look: Pick<Look, 'world' | 'seat' | 'rules'>, card: ActCard, { plan, option }: Idea, bonus = 0): Option {
   const { cp, vp } = card.actOf(look, plan).after;
   const now = look.world;
-  const pay = (w: World): World => (w === now || (w.cp === cp && w.vp === vp) ? w : { ...w, cp: w.cp === now.cp ? cp : w.cp, vp: w.vp === now.vp ? vp : w.vp });
-  const bare = (o: Option): Option => ({ ...o, outcomes: o.outcomes.map(({ p, world }) => ({ p, world: pay(world), bonus })) });
+  const pay = (w: World): World => (w.cp === cp && w.vp === vp ? w : { ...w, cp: w.cp === now.cp ? cp : w.cp, vp: w.vp === now.vp ? vp : w.vp });
+  const bare = (o: Option): Option => { const shows = o.outcomes.some((x) => x.world !== now); return { ...o, outcomes: o.outcomes.map(({ p, world }) => ({ p, world: shows ? pay(world) : world, bonus })) }; };
   const { finish } = option;
   return { ...bare(option), ...(finish ? { finish: () => { const o = finish(); return o && bare(o); } } : {}) };
 }

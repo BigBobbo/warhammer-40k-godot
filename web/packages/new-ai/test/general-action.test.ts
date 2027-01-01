@@ -258,6 +258,8 @@ test('the judge is told what a move costs along with what it achieves', () => {
   const told = (world: typeof w) => asJudged(now as never, ACTS.shooting.card, { plan, option: option(world) }).outcomes[0]!;
   assert.deepEqual([told(hurt).world.cp[1], told(hurt).world.cp[2], told(hurt).bonus], [w.cp[1] - 1, w.cp[2], 0]);
   assert.equal(told({ ...hurt, cp: { ...w.cp, 1: 0 } }).world.cp[1], 0, 'not twice');
+  const missed = asJudged(now as never, ACTS.shooting.card, { plan, option: { ...option(hurt), outcomes: [{ p: 0.6, world: w }, { p: 0.4, world: hurt }] } });
+  assert.deepEqual(missed.outcomes.map((x) => x.world.cp[1]), [w.cp[1] - 1, w.cp[1] - 1], 'paid for when it misses too');
   assert.equal(told(w).world, w, 'where today\'s list shows nothing of it the model\'s order decides');
 });
 
