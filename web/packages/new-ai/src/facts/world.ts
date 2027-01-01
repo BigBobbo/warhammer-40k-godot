@@ -104,7 +104,8 @@ export interface World {
 const n = (v: unknown, d = 0): number => { const x = Number(v); return Number.isFinite(x) ? x : d; };
 const abilityText = (u: Dict): string => ((u.meta?.abilities ?? []) as unknown[]).map((a) => (typeof a === 'string' ? a : String((a as Dict)?.name ?? ''))).join('; ');
 
-function carried(ctx: EngineContext, state: State, id: string): { ranged: Carried[]; melee: Carried[] } {
+/** `head`: the unit `id` is attached to, or itself. */
+function carried(ctx: EngineContext, state: State, id: string, head: string): { ranged: Carried[]; melee: Carried[] } {
   const loadout = (ctx.data as Dict).loadout;
   const u = (state.units as Dict)[id] as Dict;
   const models = (u.models ?? []) as Dict[];
@@ -118,7 +119,11 @@ function carried(ctx: EngineContext, state: State, id: string): { ranged: Carrie
     }
     return [...by].map(([w, ms]) => ({ weapon: weaponFrom(w, getWeaponProfile(w, state as Dict, ctx.data as Dict, id) as Dict), unit: id, models: ms }));
   };
-  return { ranged: gather(getUnitWeapons(id, state as Dict, loadout) as Dict, false), melee: gather(getUnitMeleeWeapons(id, state as Dict, loadout) as Dict, true) };
+  // an attached character's guns by the ids they go by in the Attached unit ("<character>~<id>" where the unit has another
+  // profile of that name, LEADER-WEAPON): the engine knows them by no other name when the unit shoots
+  const shot = id === head ? getUnitWeapons(id, state as Dict, loadout) as Dict
+    : Object.fromEntries(Object.entries(getUnitWeapons(head, state as Dict, loadout) as Dict).flatMap(([k, w]) => (k.startsWith(`${id}:`) ? [[k.slice(id.length + 1), w]] : [])));
+  return { ranged: gather(shot, false), melee: gather(getUnitMeleeWeapons(id, state as Dict, loadout) as Dict, true) };
 }
 
 export function groupOf(state: State, id: string): string[] {
@@ -166,7 +171,7 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
       models.push({ unit: p, id: String(m.id), index, base: baseOf(m), wounds: n(m.current_wounds, n(m.wounds, 1)), max: n(m.wounds, 1), oc: n(u.meta?.stats?.objective_control, 0) });
     });
     if (alive.length > 0) {
-      const c = carried(ctx, state, p);
+      const c = carried(ctx, state, p, id);
       ranged.push(...c.ranged);
       melee.push(...c.melee);
     }
