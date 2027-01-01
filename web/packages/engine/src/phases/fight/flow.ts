@@ -48,6 +48,7 @@ import { stagedFightBegin, processRollDiceInteractive } from './staged.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { emitMeleeCombatLogPerWeapon, emitVerboseMeleeCombatLog, meleeHeader, meleeResultLine } from './combat-log.ts';
 import { profileOf } from '../../attack/env.ts';
+import { cannotBeMoved } from '../../rules/immobile.ts';
 
 export type Result = ProcessResult & Dict;
 
@@ -439,6 +440,7 @@ export function proceedToFightMoves(rt: FightRt, unitId: string): Result {
     rt.log(() => `[11e 12.05/12.06] ${unitId} fight check — Attached unit engaged now: ${engagedNow}, at step start: ${engagedAtStart}`);
   }
   if (truthy(get(flagsOf(rt.unit(unitId)), 'overrun_pile_in_made_this_phase', false))) overrun = false;
+  if (cannotBeMoved(rt.ctx, rt.unit(unitId))) overrun = false;
   if (overrun) {
     rt.L.overrun_pile_in_unit_11e = unitId;
     writeFlag(rt, unitId, 'selected_for_overrun_fight', true);
@@ -628,14 +630,15 @@ function normalizeModelRefs(models: unknown[]): string[] {
 
 /** _find_one_weapon_rule_conflict */
 export function findOneWeaponRuleConflict(rt: FightRt, weaponId: string, attackingModels: unknown[], attackerUnitId = ''): string {
-  if (hasExtraAttacks(weaponId, rt.state, rt.attackEnv.tables)) return '';
   const attackerId = attackerUnitId !== '' ? attackerUnitId : rt.L.active_fighter_id;
+  // the attacker's own weapon (D-CAT-2): another datasheet's weapon of that name may have [EXTRA ATTACKS] where this one has not
+  if (hasExtraAttacks(weaponId, rt.state, rt.attackEnv.tables, attackerId)) return '';
   const nm = normalizeModelRefs(attackingModels);
   for (const p of rt.L.pending_attacks as Dict[]) {
     const pw = String(get(p, 'weapon', ''));
     if (pw === '') continue;
     if (String(get(p, 'attacker', rt.L.active_fighter_id)) !== attackerId) continue;
-    if (hasExtraAttacks(pw, rt.state, rt.attackEnv.tables)) continue;
+    if (hasExtraAttacks(pw, rt.state, rt.attackEnv.tables, attackerId)) continue;
     const pm = normalizeModelRefs((get(p, 'models', []) ?? []) as unknown[]);
     if (nm.length === 0 || pm.length === 0) return pw;
     for (const m of nm) if (pm.includes(m)) return pw;
@@ -823,7 +826,7 @@ export function legalStrikes(rt: FightRt, unitId: string): Dict[] {
       for (const i of modelsEngagedWithTarget(unit, t, rt.state)) {
         if (done.has(i)) continue;
         const names = (byIndex.size === 0 ? all : byIndex.get(i)) ?? [];
-        const wid = names.length === 0 ? '' : bestMeleeWeaponId(rt, unit, names) || generateWeaponId(String(names[0]), 'Melee');
+        const wid = names.length === 0 ? '' : bestMeleeWeaponId(rt, cid, unit, names) || generateWeaponId(String(names[0]), 'Melee');
         if (wid === '' || isEmpty(profileOf(rt.attackEnv, wid, rt.state))) continue;
         done.add(i);
         if (!byWeapon.has(wid)) byWeapon.set(wid, []);
@@ -853,7 +856,7 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
   const regular: Dict[] = [];
   for (const a of rt.L.confirmed_attacks as Dict[]) {
     if (String(get(a, 'attacker', rt.L.active_fighter_id)) !== fighterId) continue;
-    if (hasExtraAttacks(String(get(a, 'weapon', '')), rt.state, tables)) continue;
+    if (hasExtraAttacks(String(get(a, 'weapon', '')), rt.state, tables, fighterId)) continue;
     if (((get(a, 'models', []) ?? []) as unknown[]).length > 0) return;
     regular.push(a);
   }
@@ -906,7 +909,7 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
     const names = byIndex.get(idx)!;
     if (names.length !== 1) continue;
     const wid = generateWeaponId(String(names[0]), 'Melee');
-    if (hasExtraAttacks(wid, rt.state, tables)) continue;
+    if (hasExtraAttacks(wid, rt.state, tables, fighterId)) continue;
     if (!extra.has(wid)) extra.set(wid, []);
     extra.get(wid)!.push(idx);
   }
@@ -928,7 +931,7 @@ function autoAssignGroupWeaponForUnit(rt: FightRt, fighterId: string, targetId: 
   const byWeapon = new Map<string, number[]>();
   for (const idx of eligible) {
     if (!byIndex.has(idx)) continue;
-    const wid = bestMeleeWeaponId(rt, unit, byIndex.get(idx)!);
+    const wid = bestMeleeWeaponId(rt, fighterId, unit, byIndex.get(idx)!);
     if (wid === '') continue;
     if (!byWeapon.has(wid)) byWeapon.set(wid, []);
     byWeapon.get(wid)!.push(idx);
@@ -940,12 +943,12 @@ function autoAssignGroupWeaponForUnit(rt: FightRt, fighterId: string, targetId: 
 }
 
 /** _best_melee_weapon_id: highest avg attacks x damage (x100) + strength; [EXTRA ATTACKS] skipped. */
-function bestMeleeWeaponId(rt: FightRt, unit: Dict, names: unknown[]): string {
+function bestMeleeWeaponId(rt: FightRt, unitId: string, unit: Dict, names: unknown[]): string {
   let bestId = '';
   let best = -1.0;
   for (const n of names) {
     const wid = generateWeaponId(String(n), 'Melee');
-    if (hasExtraAttacks(wid, rt.state, rt.attackEnv.tables)) continue;
+    if (hasExtraAttacks(wid, rt.state, rt.attackEnv.tables, unitId)) continue;
     let profile: Dict = {};
     for (const w of (get(get(unit, 'meta', {}), 'weapons', []) ?? []) as Dict[]) {
       if (String(get(w, 'name', '')) === String(n)) {
@@ -1307,6 +1310,7 @@ export function consolidationEligibleUnits(rt: FightRt, player: number): string[
     }
     if (!was) continue;
     if (hasKw(unit, 'AIRCRAFT')) continue;
+    if (cannotBeMoved(rt.ctx, unit)) continue;
     let anyAlive = false;
     for (const gid of moveGroupIds(rt, uid)) {
       if (modelsOf(rt.unit(gid)).some(aliveModel)) {

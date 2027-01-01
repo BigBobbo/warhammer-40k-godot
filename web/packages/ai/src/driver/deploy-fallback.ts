@@ -8,6 +8,9 @@
 
 import { gdFormat, str, vec } from '@w40k/engine/compat';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
+import { godotDefectOn } from '@w40k/engine/engine';
+import { findDeploymentPlace } from '@w40k/engine/phases/setup';
+import type { State } from '@w40k/engine/core';
 import type { AiContext } from '../context.ts';
 import { gdFloat, get, isEmpty, type Dict } from '../gd.ts';
 import { aiRandf } from '../rng.ts';
@@ -88,14 +91,14 @@ export function handleFailedDeployment(c: AiContext, snapshot: Dict, player: num
     }
     c.log(`AIPlayer: Deployment retry ${attempt + 1} failed for ${unitName}: ${str(r.error ?? '')}`);
   }
-  const fb = fallbackToReserves(c, player, unitId, unitName, submit);
+  const fb = fallbackToReserves(c, player, unitId, unitName, submit, snapshot);
   out.submitted.push(...fb.submitted);
   out.accepted = fb.accepted;
   return out;
 }
 
 /** _fallback_to_reserves(player, unit_id, unit_name) */
-export function fallbackToReserves(c: AiContext, player: number, unitId: string, unitName: string, submit: Submit): FallbackOutcome {
+export function fallbackToReserves(c: AiContext, player: number, unitId: string, unitName: string, submit: Submit, snapshot?: Dict): FallbackOutcome {
   const out: FallbackOutcome = { submitted: [], accepted: null };
   c.log(`AIPlayer: All deployment retries failed for ${unitName}, placing in reserves`);
   const action: Dict = { type: 'PLACE_IN_RESERVES', unit_id: unitId, reserve_type: 'strategic_reserves', player, _ai_description: `${unitName} placed in reserves (fallback)` };
@@ -115,6 +118,17 @@ export function fallbackToReserves(c: AiContext, player: number, unitId: string,
   if (s.success) {
     out.accepted = stuck;
     return out;
+  }
+  // GODOT DEFECT RES-UNDECLARED (switch): the engine refuses reserves while the unit has a legal place, so take that place.
+  const place = snapshot && !godotDefectOn(snapshot, 'RES-UNDECLARED') ? findDeploymentPlace(c.engine, snapshot as State, unitId) : null;
+  if (place !== null) {
+    const found: Dict = { type: 'DEPLOY_UNIT', unit_id: unitId, model_positions: place.positions, model_rotations: place.rotations, player, _ai_description: `Deployed ${unitName} (searched the zone)` };
+    c.mem.driver.currentPhaseActions += 1;
+    out.submitted.push(found);
+    if (submit(found).success) {
+      out.accepted = found;
+      return out;
+    }
   }
   c.log(`AIPlayer: Failed to place ${unitName} in reserves: ${str(r.error ?? '')} / ${str(s.error ?? '')} — marking as failed to prevent infinite loop`);
   c.mem.driver.failedDeployUnitIds.push(unitId);

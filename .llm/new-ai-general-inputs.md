@@ -541,3 +541,74 @@ Written down before anything is built.
   without it. (B) setup model, `rs-*`, helpers 11 to 20, from 27,200,000, the same way. (C) trained judge, `rj-*`, helpers 21 to 28, from 27,400,000: the player version against the same with the hand-written judge. (D) `rc-29`, 27,560,000: 1.249.1 against
   1.249.0. Rule: D36 as before. What fails is reported as failed.
 - **Then, in this order:** the rule repairs the three plans ask for (below), new practice games, the same judge trained again on them, and only then new lessons, so that nothing is taught twice. Model shapes, inputs, teacher and checks stay as agreed.
+
+**Results of the checks on the repaired melee** (1.249.1; whole games, random lists of the trained armies, both seats; 18:30 UTC):
+
+| Check | Games | Wins (95% range) | Points (95% range) | Rule D36 |
+|---|---|---|---|---|
+| A. Movement model (version 3) against the same without it | 2,024 | **55.9%** (54.4 to 57.4) | +4.4 (3.6 to 5.2) | passed |
+| B. Setup model against the same without it | 2,504 | **52.4%** (50.9 to 53.9) | +2.7 (2.0 to 3.5) | passed |
+| C. The trained judge in the player version (`judge-3`, half and half) against the hand-written one | 2,080 | 49.3% (47.8 to 50.8) | −0.2 (−1.0 to 0.5) | **failed** |
+| D. 1.249.1 against 1.249.0 | 232 | **76.5%** (72.0 to 80.8) | +16.2 (14.1 to 18.2) | passed |
+
+- Both phase models stay as they are. They were checked on mixed lists only; the two default lists and the unseen units were not repeated.
+- C: `judge-3` learned from games of the two default lists with broken melee. On mixed lists it adds nothing any more. Nothing is swapped in the game for that: the judge is no part of a phase model, and a swap is the user's decision.
+
+**The re-checks on the other lists, written down before the games (19:30 UTC).** While the judge is trained, the movement and the setup model are checked again on the two groups A and B left out: the default lists (`rmd-*`, `rsd-*`,
+the version players have now with and without the model) and the unseen units (`rmu-*`, `rsu-*`, the half general, half hand-written judge on both sides). `scripts/recheck-others.sh`, 40 minutes, seeds 27,600,000 + 20,000 a helper,
+every finished game counted once all are in. Asked: not clearly worse on the default lists (the 95% range of wins not wholly below 50%); the unseen units are only reported.
+
+Results (20:15 UTC; 16 helpers, every game ended, none broke off):
+
+| Model | Lists | Games | Wins (95% range) | Points a game | |
+|---|---|---|---|---|---|
+| Movement | default | 1,748 | 49.7% (47.7 to 51.6) | +2.2 (1.2 to 3.2) | passed: not clearly worse |
+| Setup | default | 1,920 | 52.9% (50.9 to 54.9) | +2.2 (1.3 to 3.2) | passed |
+| Movement | unseen units | 488 | 52.2% (48.9 to 55.6) | +1.2 (-0.4 to 2.7) | reported |
+| Setup | unseen units | 864 | 51.8% (49.1 to 54.5) | +0.9 (-0.4 to 2.2) | reported |
+
+Played before these later rule repairs: two profiles of one gun (1.250.1), several copies of a gun on one model, a leader's gun of the same name as the unit's.
+
+**Step 1 again for the fight and the charge, written down before the games (20:20 UTC).** Their first numbers (fight 48.0%, charge 51.9%) come from games in which strikes hardly did anything. The same test with the same settings
+(`+boost:<expert>:3:8x6` on one side, the version without trained models on both, because `+boost` leaves those out; default lists, as then): `w2f-*` and `w2c-*`, 45 minutes on 4 helpers each, seeds 32,800,000 + 20,000 a helper,
+all finished games counted once all are in. It only says what may be expected: it changes nothing about the order of work or the checks.
+
+Result (21:55 UTC), all games counted: thinking harder in the **fight** wins 52.9% (50.4 to 55.4), +1.6 points a game (+0.4 to +2.8), 1,024 games; in the **charge** 55.1% (52.4 to 57.9), +4.9 points (+3.4 to +6.3), 722 games. So with working strikes there is
+room in both. The command phase (51.0%) and shooting (46.8%) were not measured again; their numbers come from games with the old, broken strikes too. One batch of fight games lost 2 pairs to the "not a number" fault, and that fault can have cost the harder thinking a little in others.
+
+**What's missing, the fight (20:20 UTC).** `fiw-*` on 4 helpers, 40 minutes, mixed lists, the fight builder's list (2b036f2), seeds 23,000,000 + 20,000 a helper, judge `mix:0.5:weights/general-judge-2.json`, `--share=0.5 --mix=3,3,6 --dice=8`.
+The rule is the one used for movement and setup: the best random legal move is chosen on half of the throws and compared with the best listed one on the other half; if random is better (95% range above 0) for pile-ins, consolidations or
+strikes, that list is mended before any lesson is made.
+
+Result (21:25 UTC): 52 games, 354 decisions, 198 of them with enough moves of both kinds to compare. Best random minus best listed: **-0.7% win chance** (-1.4 to +0.0). Consolidations -1.4% (-2.5 to -0.3), pile-ins +0.1% (-1.1 to +1.3),
+strikes -0.3% (-2.2 to +1.5, only 16 decisions: little evidence). Nowhere above 0, so by the rule the list is not changed. Random moves stay among the lessons, so a gap in the strikes would still show there.
+Also seen: what today's expert picks first is worth no more than the average legal move (-0.1%, -0.3 to +0.1). So either there is much to learn here or the choices of this phase hardly matter; the exam will tell.
+
+**The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
+Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
+match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
+
+Result of the exam (20:17 UTC): 6,181 practice games on the repaired rules (5,289 to learn from, 892 for the exam; 98 games left out because they never ended). `general-judge-3` **0.3642** against 0.4198 for `general-judge-2` (lower is better):
+better by 0.0556 (0.0351 to 0.0743); it names the winner in 83.6% of the positions, `general-judge-2` in 80.1%, the points alone in 67.3%. First half passed. Two things to know: `general-judge-2` learned from games in which melee hardly worked;
+the practice games still have the gun faults found at 20:00 (two profiles, several copies, a leader's gun). The match: `scripts/match.ts`, 20 minutes on 9 helpers, seeds 30,000,000 + 20,000 a helper, all finished games counted once all are in.
+
+Result of the match (20:47 UTC): 1,248 games, all ended: **50.9%** wins (49.0 to 52.9), **+1.5 points** a game (0.6 to 2.5). Not clearly worse, better on points: **`general-judge-3` is the judge of the lessons from now on** (`--judge=mix:0.5:weights/general-judge-3.json`,
+and the start of every new net's position part). `general-judge-2` stays where it was trained in: as an input of the movement model. Nothing changes in the game players have.
+
+**Charge, lessons and exams again, written down before any is played (20:50 UTC).** Everything as fixed on 2027-01-01, 13:30 UTC (above), with these differences: judge `general-judge-3`, new names and seeds, and the rules of the web game frozen first.
+- **Frozen rules:** lessons start once three rule repairs are in: a leader's weapon of the same name as the unit's (LEADER-WEAPON), several copies of a gun on one model, units that cannot move and charge. The commit is named in the job's first line here.
+  After that no change of the rules reaches the lessons, because dealing plays the games again.
+- **Frozen at 21:17 UTC: commit `122df7b87`.** Lessons and exams are played and dealt on these rules. If the running review of the gun repairs still finds a real fault, it is mended and written here, and what was played before is dealt on the frozen commit or thrown away, before any exam is read.
+- 21:28 UTC: the review of the gun repairs found one real fault: since LEADER-WEAPON the new AI did not fire a leader's own version of a gun. Mended; **the frozen commit is now `57d15a80e`**. The lessons of the first minutes (`cn-3, 4, 5, 6, 7, 15, 21`) were thrown away and started again with the same names and seeds.
+- 21:50 UTC: three more faults found by the reviews, and what they mean for the running lessons (`cn-*`, all played on `3b90568dd`):
+  (a) the Army Builder let exclusive wargear options stack, so 40% of the random lists hold a unit with more weapons than its datasheet allows (4% of the units). Mended for players and for all lists made from now on. The running lessons keep their lists:
+  the rules and the places are right, a few units shoot better than they may. Exams and matches use the mended lists. (b) a rehearsed attack could leave its wounds on the AI's own copy (about 1 in 200 rehearsals: mines, Tank Shock, some shots). Charge moves do no damage, so the charge lessons are not touched.
+  (c) a destroyed model that is still to fight ("Too Arrogant to Die") made every estimate "not a number" until it had fought: 0 cases in 43,164 estimates of two charge-lesson games. Because of (a) the lessons are dealt, and the trial nets trained, on a checkout of `3b90568dd`, not on a later commit.
+- Order: every free machine plays lessons first (200 minutes each); the exam games are played while the trial nets train, on machines that are free then: mixed on six, default on one, unseen on one.
+- "What's missing" again: `cnw-16`, `cnw-17`, 40 minutes, seeds 34,000,000 and 34,010,000, `--mix=4,0,4,8 --dice=4 --share=0.5 --all`. Same rule: the list is mended if the best random end beats the best listed one (95% range above 0). It may run before the freeze: it is about places.
+  **Result (21:55 UTC):** 34 games, 624 decisions, 316 with enough moves of both kinds: best random minus best listed **+0.3%** win chance (-0.6 to +1.3). The list stays; the charge model may be trained. On average the listed `first` ends are +0.2%, `grid` +0.3%, random +0.4%
+  and standing still -1.9% against the average of all moves. What it cannot exclude: a gap of up to 1.3%.
+- Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
+- Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
+  All exam games are played, and later dealt, on commit `ccd5441a0` (the mended lists). `cnx-1` started 22:15 UTC. State of the lessons then: 707 games, 6,190 decisions that are no tie, from 19 machines.
+- Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.

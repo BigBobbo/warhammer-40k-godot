@@ -26,10 +26,13 @@ export const shootingHook: Hook = {
     const b = id !== undefined && ask.due(id) ? look.world.bodies.get(id) : undefined;
     if (!b) return null;
     const of = (l: { plan: Plan; option: Option }[]): { plan: Plan; option: Option }[] => l.filter((m) => m.plan.unit === b.id);
-    const today = of(planned(shootingExpert.suggest(look)));
+    const options = shootingExpert.suggest(look);
+    const today = of(planned(options));
     const list = of(planned(shootingExpert.suggest({ ...look, wide: 3 })));
     const stay = step(look, 'shooting', `${b.name} holds its fire`, [{ type: 'SKIP_UNIT', actor_unit_id: b.id, player: seat }]);
-    const moves = mixed(ask, { today, list, random: (n) => planned(anyShots(look, b, n, ask.random)).map((m) => expected(ask, shootingPart.card, m.plan, m.option)), stay: expected(ask, shootingPart.card, shootingPlan(stay)!, stay) });
+    // today's expert holds a unit's fire by ending the phase: when that is worth more to it than any shot
+    const end = options.find((o) => o.actions[0]?.type === 'END_SHOOTING');
+    const moves = mixed(ask, { today, list, random: (n) => planned(anyShots(look, b, n, ask.random)).map((m) => expected(ask, shootingPart.card, m.plan, m.option)), stay: { ...expected(ask, shootingPart.card, shootingPlan(stay)!, stay), ...(end ? { now: ask.today(end) } : {}) } });
     return moves.length < 3 ? null : { type: 'SHOOT', unit: b.id, listed: list.length + 1, moves };
   },
 };

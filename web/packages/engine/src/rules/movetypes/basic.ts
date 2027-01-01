@@ -18,6 +18,7 @@ import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 import { hazardRolls } from '../battleshock.ts';
 import { flag, get, isEmpty, modelsOf, alive, onBattlefield, setFlag, unitOf } from './common.ts';
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng, MoveType } from './common.ts';
+import { cannotBeMoved } from '../immobile.ts';
 
 /** MoveType.after_moving_conditions: the universal 03.01 end condition (coherency). */
 export function baseAfterMovingConditions(board: Dict, unitId: string): EndConditions {
@@ -76,6 +77,7 @@ function unengagedOnBattlefield(env: MoveEnv, unitId: string, board: Dict): Elig
   const unit = unitOf(board, unitId);
   if (isEmpty(unit) || !onBattlefield(unit)) return { eligible: false, reasons: ['unit not on the battlefield'] };
   if (env.eng.isUnitEngaged(unitId, board)) return { eligible: false, reasons: ['unit is engaged'] };
+  if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
   return { eligible: true, reasons: [] };
 }
 
@@ -149,6 +151,7 @@ export class FallBackMove extends BaseMoveType {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit) || !onBattlefield(unit)) return { eligible: false, reasons: ['unit not on the battlefield'] };
     if (!env.eng.isUnitEngaged(unitId, board)) return { eligible: false, reasons: ['unit is not engaged'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     return { eligible: true, reasons: [] };
   }
   override maxDistanceInches(_env: MoveEnv, unit: Dict): number {
