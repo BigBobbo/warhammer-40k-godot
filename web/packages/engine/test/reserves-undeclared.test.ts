@@ -36,6 +36,9 @@ test('a unit with room to be set up cannot be put in reserves', () => {
   assert.equal(v.valid, false);
   assert.match(String(v.errors?.[0]), /Declare Battle Formations/);
   assert.equal(deploymentPhase.validate(ctx, s, { ...reserve(ID), stuck_unit_fallback: true }).valid, false);
+  // an AI that says it is stuck is held to the same rule
+  const ai = { ...ctx, seats: { ...ctx.seats, isAi: () => true } };
+  assert.equal(deploymentPhase.validate(ai, s, { ...reserve(ID), stuck_unit_fallback: true }).valid, false);
 });
 
 test('the place found is accepted by DEPLOY_UNIT', () => {
@@ -49,6 +52,8 @@ test('a unit with no legal place may go to reserves', () => {
   const { ctx, s } = rig(true, 0.5);
   assert.equal(findDeploymentPlace(ctx, s, ID), null);
   assert.equal(deploymentPhase.validate(ctx, s, reserve(ID)).valid, true);
+  const ai = { ...ctx, seats: { ...ctx.seats, isAi: () => true } };
+  assert.equal(deploymentPhase.validate(ai, s, { ...reserve(ID), stuck_unit_fallback: true }).valid, true);
 });
 
 test('faithful (Godot): reserves up to the caps', () => {

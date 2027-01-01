@@ -363,7 +363,8 @@ function validatePlaceInReserves(ctx: EngineContext, state: State, action: Actio
   if ((unit.status ?? 0) != UnitStatus.UNDEPLOYED) return { valid: false, errors: ['Unit is not available for reserves: ' + unitId] };
   if (action.auto_timeout) return { valid: true, errors: [] };
   const owner = Math.trunc(Number(unit.owner ?? 0));
-  if (action.stuck_unit_fallback && ctx.seats.isAi(owner) && owner === currentPlayer(state)) return { valid: true, errors: [] };
+  // (RES-UNDECLARED: an AI's stuck unit is held to the same search below)
+  if (action.stuck_unit_fallback && ctx.seats.isAi(owner) && owner === currentPlayer(state) && godotDefect(ctx, 'RES-UNDECLARED')) return { valid: true, errors: [] };
   const active = currentPlayer(state);
   if ((unit.owner ?? 0) != active) return { valid: false, errors: ['Unit does not belong to active player'] };
   // GODOT DEFECT RES-UNDECLARED (switch): Godot lets an undeclared unit go to reserves here, up to the caps. 11e 20.01:
