@@ -7,6 +7,7 @@
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
         "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
+        "Army Builder: wargear options that exclude each other no longer stack. Picking another choice of the same swap (or taking the default weapon back) now hands the first one back, so a Telemon cannot carry both a desolator and a storm cannon; a loadout that already does is reported.",
         "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
         "Shooting: a model with several copies of a gun now fires all of them (a Battlewagon's four Big shootas, a tank's two lascannons), at one target or split between targets.",
         "A Leader with a weapon of the same name as its unit's (a Warboss's Kustom Choppa with Nobz, a Captain's Bolt Pistol) now rolls its own attacks, skill and Strength, not the unit's. New games only.",
