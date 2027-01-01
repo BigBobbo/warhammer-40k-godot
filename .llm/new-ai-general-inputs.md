@@ -434,6 +434,10 @@ Unseen units `gs1u-*`, `gs1ub-*` (21 to 23): half the general, half the hand-wri
 
 More than half of the lead on mixed lists is there without the model too, because the judge compares more places than today's expert does; the model adds about 1.2 points to that.
 
+**Checks 1 and 4 with the candidate (08:30 UTC): passed.** New-AI tests 137 of 137 (check 1 among them), web tests 756 of 756, build, typecheck, lint; the other packages' 7,227 tests passed on 1.248.4, before the
+weights were added. Crowded armies with the model: 617 set up, none stuck. In the real web game, with the setup model switched on in a local build only: full games on boards A, B and C, two with mixed lists and one
+thinking ahead, and turns against a person from either seat; every action taken, no page errors. **The player's AI does not use the model yet**: that is the user's decision.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
