@@ -1,19 +1,50 @@
-// The command model's lessons. A first version (src/acts/command.ts): what today's expert has on its list.
-import { commandPlan } from '../../src/acts/command.ts';
+// The command model's lessons (.llm/new-ai-plans/command.md): at a decision of the command expert, which moves are played out.
+import { commandIdeasFor } from '../../src/acts/command.ts';
 import { commandExpert } from '../../src/experts/command.ts';
+import type { Idea } from '../../src/acts/part.ts';
 import type { Option } from '../../src/index.ts';
-import type { Plan } from '../../src/models/general-action.ts';
 import { mixed } from './hook.ts';
 import type { Hook } from './hook.ts';
+
+/** With this many moves or fewer, every one of them is played out. */
+const ALL = 8;
+/** Decisions that come up too seldom to leave any of them out. */
+const RARE = new Set(['call', 'doctrine: shoot after advancing', 'doctrine: charge after advancing', 'doctrine: act after falling back', 'choose', 'leave']);
+/** What was taught already in this turn, for the rare ones that don't go by the share. */
+const taught = new WeakMap<object, Set<string>>();
+
+const STAY = new Set(['end', 'no stratagem', 'no doctrine', 'no card action', 'battle-shock test', 'stay']);
+
+const typeOf = (question: string | undefined, ideas: readonly Idea[]): string =>
+  question ?? (ideas.some((i) => i.option.actions[0]!.type === 'END_SCORING') ? 'end of the turn' : 'Command phase');
 
 export const commandHook: Hook = {
   phase: 'command',
   consider(ask) {
+    const ideas = commandIdeasFor(ask.look, ask.question);
+    if (ideas.length < 2) return null;
+    const type = typeOf(ask.question?.kind, ideas);
+    const name = `${type} ${[...new Set(ideas.map((i) => i.plan.kind))].sort().join()}`;
+    if (ideas.some((i) => RARE.has(i.plan.kind))) {
+      let done = taught.get(ask.look.rules);
+      if (!done) taught.set(ask.look.rules, (done = new Set()));
+      const key = `${ask.look.world.round} ${ask.look.world.turn} ${name}`;
+      if (done.has(key)) return null;
+      done.add(key);
+    } else if (!ask.due(name)) return null;
+
     const options: readonly Option[] = ask.question ? commandExpert.answer!(ask.look, ask.question) : commandExpert.suggest(ask.look);
-    const today = options.flatMap((option): { plan: Plan; option: Option }[] => { const plan = commandPlan(option); return plan ? [{ plan, option }] : []; });
-    const type = ask.question?.kind ?? (today.some((m) => m.option.actions[0]!.type === 'END_SCORING') ? 'end of the turn' : 'Command phase');
-    if (today.length < 2 || !ask.due(`${type} ${today.map((m) => m.plan.kind).join()}`)) return null;
-    const moves = mixed(ask, { today, stay: today.find((m) => m.plan.kind === 'end' || m.plan.kind === 'decline') ?? null });
-    return moves.length < 2 ? null : { type, unit: null, listed: today.length, moves };
+    const sent = (o: Option): string => JSON.stringify(o.actions);
+    // today's list, in the model's plans: its own option for today's score, ours (the expected battle) for the play-out
+    const today = options.flatMap((option) => { const i = ideas.find((x) => sent(x.option) === sent(option)); return i ? [{ plan: i.plan, option }] : []; });
+    const mix = ideas.length <= ALL ? { ...ask.mix, first: ALL, grid: ALL } : ask.mix;
+    // beside a call, 'not now' is ending the phase: after any other step today's expert, playing on, makes the call at once
+    const call = ideas.some((i) => i.plan.kind === 'call');
+    const stay = (call ? ideas.find((i) => i.plan.kind === 'end' || i.plan.kind === 'no stratagem') : undefined) ?? ideas.find((i) => STAY.has(i.plan.kind)) ?? null;
+    const moves = mixed({ ...ask, mix }, { today, list: ideas, stay }).map((m) => {
+      const ours = ask.legal(ideas.find((i) => i.plan === m.plan)?.option ?? m.option);
+      return ours ? { ...m, option: ours } : m;
+    });
+    return moves.length < 2 ? null : { type, unit: null, listed: ideas.length, moves };
   },
 };
