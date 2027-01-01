@@ -379,6 +379,9 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   `scripts/crowded.ts` sets up only crowded armies, to look for more. Trial matches before this have one such seed.
 - 02:10 UTC: the networks now run side by side (1.248.2): movement about 2.7 times as fast, setup 1.7 times, same moves.
 
+- 03:15 UTC: a second round of lessons on 16 helpers (`st-1b` to `st-4b`, `st-11b` to `st-22b`, seeds 10NN0500) when their present jobs are done, so that there is one strong try instead of an early weak one.
+  The candidate is trained at about 05:45 UTC on every lesson that is in by then; the exam is every `sx-*`, `sd-*` and `su-exam-*` game that is in at that moment.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
