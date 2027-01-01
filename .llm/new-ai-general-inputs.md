@@ -456,6 +456,11 @@ web engine, not in the AI.
 
 **Result of the setup model: all four checks passed on the first counted try. Status: done.** It covers deployment only: not reserves, transports, leaders, the Warlord, who deploys first or Scout moves.
 
+**Switched on in the game (2027-01-01, approved by the user: "Yes, switch it on, fix both faults, then start charge"), 1.249.0.** Both versions of the new AI deploy with the model, keep 2, setup nudges off. The version that
+thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
+Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
+unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
