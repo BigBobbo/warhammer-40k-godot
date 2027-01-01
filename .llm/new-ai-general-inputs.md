@@ -611,6 +611,8 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
 - Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
   All exam games are played, and later dealt, on commit `ccd5441a0` (the mended lists). `cnx-1` started 22:15 UTC. State of the lessons then: 707 games, 6,190 decisions that are no tie, from 19 machines.
+- 23:00 UTC, 2,000 games with 17,742 decisions that are no tie: helper 17 trains the first trial model of this round, `charge-trial-2` (nine nets, `training/nine.sh`, started from general-judge-3), and then the trial settings `trial-c3-*`. The trial matches `ck-*` compare the same
+  four settings as written down at 16:50 UTC, with the same rule. They are played on the newest main branch, the same code on both sides. Once 30,000 decisions are in, most of the lesson machines go on with the other phases and the exams; the candidate is trained on every charge lesson there is.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
