@@ -12,9 +12,10 @@
 import { str } from '../compat/format.ts';
 import { truthy } from '../core/queries.ts';
 import { attachedUnitModels, isAttachedCharacter } from './attached.ts';
-import { alive, distIn, get, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, ENGAGEMENT_RANGE_INCHES } from './movetypes/common.ts';
+import { alive, distIn, positioned, get, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, ENGAGEMENT_RANGE_INCHES } from './movetypes/common.ts';
 import type { Dict } from './movetypes/common.ts';
 import type { Logger } from '../engine/context.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 
 const unitAt = (board: Dict, id: string): Dict => (get(unitsOf(board), id, {}) ?? {}) as Dict;
 const ownerRaw = (u: Dict): unknown => get(u, 'owner', 0);
@@ -97,6 +98,10 @@ export const BASE_CONTACT_TOLERANCE_INCHES = 0.1;
  * effect_fight_range_3), then models in base contact (<= 0.1") with a friendly
  * model that is itself in base contact with an enemy (one link). Order: the
  * engagement pass in index order, then the chain pass.
+ *
+ * GODOT DEFECT FIGHT-SECOND-RANK: no published 11e rule lets a model fight through a friend. 04.02: "Each target must be
+ * engaged with the model that has that weapon", and 03.04 engages models within 2" of each other, nobody else. Fixed: no
+ * chain pass.
  */
 export function eligibleMeleeModelIndices(attackerUnit: Dict, board: Dict, log?: Logger): number[] {
   const eligible: number[] = [];
@@ -135,7 +140,8 @@ export function eligibleMeleeModelIndices(attackerUnit: Dict, board: Dict, log?:
     }
     if (contact) inContact.push(i);
   }
-  for (let i = 0; i < models.length; i++) {
+  const chain = godotDefectOn(board, 'FIGHT-SECOND-RANK'); // GODOT DEFECT FIGHT-SECOND-RANK fixed: nobody fights through a friend
+  for (let i = 0; chain && i < models.length; i++) {
     const model = models[i];
     if (!alive(model)) continue;
     if (eligible.includes(i)) continue;
@@ -150,4 +156,18 @@ export function eligibleMeleeModelIndices(attackerUnit: Dict, board: Dict, log?:
   }
   log?.info(`RulesEngine: Per-model eligibility: ${eligible.length}/${models.length} models eligible (ER: ${inEr.length}, base-contact with enemy: ${inContact.length})`);
   return eligible;
+}
+
+/**
+ * 04.02 "Each target must be engaged with the model that has that weapon": the indices of the unit's own living models
+ * within engagement range of a living model of `targetId` (its whole Attached unit, 19.01).
+ */
+export function modelsEngagedWithTarget(attackerUnit: Dict, targetId: string, board: Dict): number[] {
+  const foes = (attachedUnitModels(targetId, board) as Dict[]).filter((m) => alive(m) && positioned(m));
+  const range = truthy(get(get(attackerUnit, 'flags', {}), 'effect_fight_range_3', false)) ? Math.max(ENGAGEMENT_RANGE_INCHES, 3.0) : ENGAGEMENT_RANGE_INCHES;
+  const out: number[] = [];
+  modelsOf(attackerUnit).forEach((m, i) => {
+    if (alive(m) && positioned(m) && foes.some((e) => inEngagementRange(m, e, range))) out.push(i);
+  });
+  return out;
 }

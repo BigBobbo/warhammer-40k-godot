@@ -28,6 +28,7 @@ import type { AiLogger, AiMemory } from '../memory.ts';
 import { get, gdInt, isEmpty, type Dict } from '../gd.ts';
 import { enginePorts } from '../ports/engine.ts';
 import { phasePlugin } from '../phases/registry.ts';
+import { skipOrStrike } from '../phases/fight.ts';
 import { registerAll } from '../phases/register.ts';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { shootingFor } from '@w40k/engine/phases/shooting';
@@ -874,7 +875,7 @@ export class AiDriver implements ScoutDriver {
         if (d.pileInRetryUnits.includes(uid)) {
           d.pileInRetryUnits.splice(d.pileInRetryUnits.indexOf(uid), 1);
           d.currentPhaseActions += 1;
-          this.submit({ type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — pile-in double failure` });
+          this.submit(skipOrStrike(this.engine, this.state, { type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — pile-in double failure` }));
         } else {
           d.pileInRetryUnits.push(uid);
           d.currentPhaseActions += 1;
@@ -894,7 +895,7 @@ export class AiDriver implements ScoutDriver {
         const uid = String(get(decision, 'unit_id', ''));
         if (uid === '') return;
         d.currentPhaseActions += 1;
-        this.submit({ type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — attack validation failed` });
+        this.submit(skipOrStrike(this.engine, this.state, { type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — attack validation failed` }));
         return;
       }
       case 'SHOOT': {

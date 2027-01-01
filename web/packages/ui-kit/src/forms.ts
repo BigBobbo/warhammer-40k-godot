@@ -21,11 +21,12 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
-import { checkConsolidationModelMove, consolidationContext, consolidationStepData, fightConsolidationDistance } from '@w40k/engine/phases/fight';
+import { checkConsolidationModelMove, consolidationContext, consolidationStepData, fightConsolidationDistance, fightLegalStrikes } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue, dispatch } from '@w40k/engine/core';
+import { godotDefect } from '@w40k/engine/engine';
 import { unitCapacityCost } from '@w40k/engine/rules/transports';
 import { setupQueries } from '@w40k/engine/phases/setup';
 import { engagementRangeInches } from '@w40k/engine/geometry';
@@ -712,12 +713,12 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
   if (!isDict(u) || loadout === undefined) return null;
   const player = Number(u.owner ?? 0);
   const targets = Object.entries(fightTargetsInEngagement(unitId, state)).map(([id]) => ({ id, label: unitLabel(state, id) }));
-  if (targets.length === 0) return null;
+  if (targets.length === 0) return strikeRequest(ctx, state, unitId);
   const board = { ...state, units: { ...state.units, [unitId]: cloneValue(u) } };
   const names = new Set<string>();
   for (const list of Object.values(getUnitMeleeWeapons(unitId, board, loadout as never))) for (const n of list) names.add(String(n));
   const rows = [...names].map((n) => ({ id: generateWeaponId(n, 'Melee'), label: n }));
-  if (rows.length === 0) return null;
+  if (rows.length === 0) return strikeRequest(ctx, state, unitId);
   // FightController._on_attacks_confirmed: ONE BATCH_FIGHT_ACTIONS — ASSIGN_ATTACKS per used weapon, then
   // CONFIRM_AND_RESOLVE_ATTACKS and ROLL_DICE — so the fight resolves in the one answer.
   const assignOf = (wid: string, tid: string): Action => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: wid, target_id: tid, attacking_models: [] }) as unknown as Action;
@@ -766,7 +767,24 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
       },
       submit: (map) => batchOf(map),
     },
-    decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_UNIT', player, unit_id: unitId } },
+    // 12.01 "you have to fight with all units that can": no Skip where the engine refuses it
+    decline: fightLegalStrikes(ctx, state, unitId).length > 0 && !godotDefect(ctx, 'FIGHT-SKIP') ? undefined : { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_UNIT', player, unit_id: unitId } }, // GODOT DEFECT FIGHT-SKIP fixed
+  };
+}
+
+/** Only the unit's attached CHARACTER can strike (the rows above are the bodyguard's): one button with what the engine says it can do. */
+function strikeRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
+  const strikes = godotDefect(ctx, 'FIGHT-SKIP') ? [] : fightLegalStrikes(ctx, state, unitId); // GODOT DEFECT FIGHT-SKIP fixed
+  if (strikes.length === 0) return null;
+  const player = Number((state.units?.[unitId] as Dict | undefined)?.owner ?? 0);
+  return {
+    key: `attacks:${unitId}`,
+    dialog: 'AttackAssignmentDialog',
+    variant: 'choose',
+    player,
+    title: `Fight — ${unitLabel(state, unitId)}`,
+    body: strikes.map((s) => `${unitLabel(state, String(s.unit_id))} strikes ${unitLabel(state, String(s.target_id))}`).join('. '),
+    options: [{ id: 'strike', label: 'Fight!', tone: 'primary', highlight: [unitId], action: { type: 'BATCH_FIGHT_ACTIONS', player, sub_actions: [...strikes.map((s) => ({ type: 'ASSIGN_ATTACKS', player, ...s })), { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player }, { type: 'ROLL_DICE', player }] } as unknown as Action }],
   };
 }
 

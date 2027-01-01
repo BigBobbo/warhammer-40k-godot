@@ -22,9 +22,9 @@ export class Pile<T extends Float32Array | Int32Array | Int8Array = Float32Array
 }
 export const f32 = (): Pile<Float32Array> => new Pile((n) => new Float32Array(n));
 export const i32 = (): Pile<Int32Array> => new Pile((n) => new Int32Array(n));
-const i8 = (): Pile<Int8Array> => new Pile((n) => new Int8Array(n));
+export const i8 = (): Pile<Int8Array> => new Pile((n) => new Int8Array(n));
 /** Pairs are nine tenths of it: a byte per number, fiftieths, up to 2.54. */
-const FINE = 50;
+export const FINE = 50;
 const SMALL = new Set<string>(['friend', 'foe', 'claim']);
 
 export interface Column { readonly name: string; readonly type: 'i1' | 'i4' | 'f4'; readonly cols: number; readonly pile: Pile<never> | Pile<Float32Array> | Pile<Int32Array> | Pile<Int8Array> }
