@@ -549,6 +549,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot lets every model with a line of sight shoot a hidden unit once one model is within 15"; 11e 13.09: each model has to be. Faithful profile = Godot's; fixed profile (new games) asks each model.
 - **FIGHT-CARRIER** (switch: `godotDefect(ctx,'FIGHT-CARRIER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   - a weapon whose only carriers are dead or out of reach is swung by every other engaged model. Godot `RulesEngine._melee_weapon_swingers` falls back to everyone when no selected model carries it.
+- **FIGHT-CLOSEST** (switch: `godotDefect(ctx,'FIGHT-CLOSEST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a pile-in or consolidating model may end farther from the enemy it was closest to. Godot asks only that the distance to the nearest of all targets shrinks.
 - **FIGHT-MODEL-IDS** (switch: `godotDefect(ctx,'FIGHT-MODEL-IDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   - strikes ordered with model ids roll no dice. Godot `FightPhase._validate_assign_attacks` accepts model ids as well as places in the unit, `RulesEngine._melee_weapon_swingers` knows places only: the strike is accepted and nobody swings.
 - **FIGHT-MODEL-TARGET** (switch: `godotDefect(ctx,'FIGHT-MODEL-TARGET')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -704,6 +706,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | HIDDEN-SHOOTER | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | FIGHT-CARRIER | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-CLOSEST | fixed (FIXED_DEFECT_IDS) | `engine/rules/movetypes/fight-moves.ts` | `engine/test/fight-published-rules.test.ts` |
 | FIGHT-MODEL-IDS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/helpers.ts` | `engine/test/fight-published-rules.test.ts` |
 | FIGHT-MODEL-TARGET | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts`; `board/attack-dialog.ts ×2` | `engine/test/fight-published-rules.test.ts` |
 | FIGHT-SECOND-RANK | fixed (FIXED_DEFECT_IDS) | `engine/rules/fight.ts`; `engine/phases/fight/validate.ts` (the message) | `engine/test/fight-published-rules.test.ts` |
