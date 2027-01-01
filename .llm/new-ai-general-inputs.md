@@ -407,6 +407,10 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   keep 2 on the same fresh seeds (`ks1`, `ks2`, from 12300000). **Rule, fixed before any of them is in:** the candidate uses the keep with the higher win chance after round 1 there.
   The expected gain is about 1%, so check 3 needs about 4,000 pairs of whole games.
 
+- 06:40 UTC, quick matches of trial model 3: keep 1 (1,196 games) win chance after round 1 52.5% (51.7 to 53.4), leading in 54.6%; keep 2 (840 games) 52.9% (51.9 to 53.8), leading in 54.1%. By the rule above the
+  candidate uses **keep 2**. Trial model 2, with 8,340 lessons instead of 20,074, had 50.7% and 50.3%: more lessons helped.
+- The second sweep of crowded armies (1.248.4): 1,772 set up, none stuck.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
