@@ -10,7 +10,8 @@ import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } 
 import type { Body, World } from '../facts/world.ts';
 import type { Layout, MoveSpot } from '../placement/index.ts';
 import { other } from '../position.ts';
-import type { Dict } from '../position.ts';
+import type { Dict, Seat } from '../position.ts';
+import type { Table } from '../facts/table.ts';
 import type { MoveModel } from '../models/movement.ts';
 import { setupGuides } from './setup-guides.ts';
 import { best, groupPositions, marching, mine, step } from './shared.ts';
@@ -131,6 +132,8 @@ function waiting(look: Look): Waiting | null {
   // left to stand, does not wait until the small ones have taken it
   const least = Math.min(...units.map((b) => spots.get(b.id)!.length));
   const tight = units.reduce((n, b) => n + size(b) ** 2, 0) * Math.PI > 0.3 * area(zone) || least < 40;
+  // room for the first of several big models is not room for all of them
+  if (tight) for (const b of units) if (b.models.length > 1 && bulky(b)) spots.set(b.id, spots.get(b.id)!.filter((p) => look.place.setup(b, p, { zone }) !== null));
   const wide = (b: Body): boolean => tight && (b.models[0].base.r > 1.4 * PX || spots.get(b.id)!.length < 40);
   // the ground its bases cover: two big ones are harder to fit than one that is a little bigger
   const room = (b: Body): number => b.models.length * b.models[0].base.r ** 2;
@@ -146,7 +149,7 @@ function deployment(look: Look): Option[] {
   const plans = layouts(look, telling, spots);
   // … unless the zone is getting full: then the biggest go down while there is room
   if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => b.models[0].base.r - a.models[0].base.r || size(b) - size(a)), spots));
-  const fit = roomy(plans, () => packed(look, units, zone));
+  const fit = roomy(look, plans, units, zone);
   fit.sort((a, b) => b.value - a.value);
   const anywhere = squeeze(look, units, zone);
   return [...fit.slice(0, 6 * look.wide).map((p): Option => ({
@@ -232,6 +235,7 @@ function scored(look: Look, model: MoveModel, o: SetupOptions): Option[] {
   const least = Math.min(...tried.map((x) => x.stuck));
   // no room left for a bulky unit that way: today's layouts, which pack the zone then
   if (least > 0) return deployment(look);
+  remember(look, tried.filter((x) => x.stuck === 0).map((x) => x.world));
   return [...tried.filter((x) => x.stuck === least).map(({ i, value, world }): Option => {
     const outcomes = [{ p: 1, world, bonus: value - look.judge.winChance(world, look.seat) }];
     return { by: NAME, label: `deploy ${i.unit.name}`, actions: [], outcomes, finish: () => { const x = i.option(); return x && { ...x, outcomes }; } };
@@ -270,22 +274,51 @@ interface Plan { readonly world: World; readonly first: Body; readonly at: Pt; r
 /** One model, or big ones: they can't be squeezed in between the others. */
 const bulky = (b: Body): boolean => b.models.length === 1 || b.models[0].base.r > 1.4 * PX;
 
-/** Only the plans with room for the most bulky units: the rules know no way out for a unit that can't be set up. */
-function roomy(plans: readonly Plan[], pack: () => Plan[]): Plan[] {
-  let all = [...plans];
-  if (!all.some((p) => p.stuck === 0)) all = [...all, ...pack()];
-  const least = Math.min(...all.map((p) => p.stuck));
-  return all.filter((p) => p.stuck === least);
+/** Only the plans with room for every bulky unit: the rules know no way out for a unit that can't be set up. If there is none, one that packs the zone. */
+function roomy(look: Look, plans: readonly Plan[], units: readonly Body[], zone: readonly Pt[]): Plan[] {
+  const fit = plans.filter((p) => p.stuck === 0);
+  if (fit.length > 0) { remember(look, fit.map((p) => p.world)); return fit; }
+  const tight = packed(look, units, zone);
+  if (tight.stuck + tight.left === 0) remember(look, [tight.world]);
+  const least = Math.min(tight.stuck, ...plans.map((p) => p.stuck));
+  return tight.stuck === least ? [tight] : plans.filter((p) => p.stuck === least);
 }
 
-/** Packs the zone from a corner or an edge, the biggest first: not a good deployment, but one that leaves room for everybody. */
-function packed(look: Look, units: readonly Body[], zone: readonly Pt[]): Plan[] {
+/** The last plans that had room for everybody, newest first: when the dice give no such plan the next time, the rest still goes where it was going to. */
+const fitted = new WeakMap<Table, Partial<Record<Seat, readonly World[]>>>();
+function remember(look: Look, plans: readonly World[]): void {
+  const { table } = look.world;
+  const all = fitted.get(table) ?? {};
+  all[look.seat] = [...plans.slice(0, 2), ...(all[look.seat] ?? [])].slice(0, 6);
+  fitted.set(table, all);
+}
+
+/** Sets everybody up with their real bases, the biggest first, as near as they can to where an earlier plan had them, or else packed from a corner or
+ *  an edge: not a good deployment, but one that leaves room for everybody. Stops at the first that does. */
+function packed(look: Look, units: readonly Body[], zone: readonly Pt[]): Plan {
   const order = [...units].sort((a, b) => Number(bulky(b)) - Number(bulky(a)) || b.models[0].base.r - a.models[0].base.r || size(b) - size(a));
-  const spots = new Map(units.map((b) => [b.id, look.place.setupSpots(b, { zone }, 1)]));
   const [xs, ys] = [zone.map((p) => p.x), zone.map((p) => p.y)];
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const from: ((p: Pt) => number)[] = [...zone.map((c) => (p: Pt) => dist(p, c)), ...[x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [(p: Pt) => Math.abs(p.x - x) + Math.abs(p.y - y) * 0.01, (p: Pt) => Math.abs(p.y - y) + Math.abs(p.x - x) * 0.01]))];
-  return from.flatMap((far) => { const p = layout(look, order, spots, 0, undefined, far); return p ? [{ ...p, value: look.judge.winChance(p.world, look.seat) + p.sense - p.left * 0.05 }] : []; });
+  const from: ((p: Pt, b: Body) => number)[] = [
+    ...(fitted.get(look.world.table)?.[look.seat] ?? []).map((w) => (p: Pt, b: Body) => { const then = w.bodies.get(b.id); return then && onTable(then) ? dist(p, then.models[0].base) : 0; }),
+    ...[x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [(p: Pt) => Math.abs(p.x - x) + Math.abs(p.y - y) * 0.01, (p: Pt) => Math.abs(p.y - y) + Math.abs(p.x - x) * 0.01])), ...zone.map((c) => (p: Pt) => dist(p, c)),
+  ];
+  let top: Plan | null = null;
+  for (const far of from) {
+    let world = look.world;
+    let first: { b: Body; at: Pt } | null = null;
+    let [left, stuck] = [0, 0];
+    for (const b of order) {
+      const place = look.place.inWorld(world);
+      const at = place.setupSpots(b, { zone }, 1).map((p) => ({ p, d: far(p, b) })).sort((p, q) => p.d - q.d).slice(0, 40).reduce<Layout | null>((got, { p }) => got ?? place.setup(b, p, { zone }), null);
+      if (!at) { left++; if (bulky(b)) stuck++; continue; }
+      world = withBodies(world, [[b.id, placed(b, at.spots)]]);
+      first ??= { b, at: at.spots[0] };
+    }
+    if (first && (!top || stuck < top.stuck || (stuck === top.stuck && left < top.left))) top = { world, first: first.b, at: first.at, value: look.judge.winChance(world, look.seat) - left * 0.05, left, stuck };
+    if (top && top.left === 0) break;
+  }
+  return top ?? { world: look.world, first: order[0], at: zone[0], value: -1, left: order.length, stuck: order.length };
 }
 
 function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>): Plan[] {
@@ -297,7 +330,7 @@ function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, 
   return out;
 }
 
-function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number, given?: Pt, far?: (p: Pt) => number): { world: World; first: Body; at: Pt; sense: number; left: number; stuck: number } | null {
+function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number, given?: Pt): { world: World; first: Body; at: Pt; sense: number; left: number; stuck: number } | null {
   const { world, seat, random } = look;
   const { table } = world;
   const foeZone = table.zones[other(seat)];
@@ -319,12 +352,12 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     const open: readonly Pt[] = fixed ? [given] : spots.get(b.id) ?? [];
     for (const at of open) {
       if (!fixed && taken.some((t) => dist(t.at, at) < t.r + r)) continue;
-      const s = far ? -far(at) : suits(look, b, at, job, watchers, foeZone) + random() * jitter;
+      const s = suits(look, b, at, job, watchers, foeZone) + random() * jitter;
       if (s > high) { high = s; top = at; }
     }
     if (!top) { if (bulky(b)) stuck++; continue; }
     if (job === 'home') home = true;
-    sense += far ? 0 : high;
+    sense += high;
     taken.push({ at: top, r });
     const c = b.models.map((m) => ({ x: top.x, y: top.y, rot: m.base.rot }));
     placedNow.push([b.id, placed(b, c)]);
