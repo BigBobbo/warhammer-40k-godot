@@ -29,8 +29,8 @@ const [GROTS, WAGON] = ['U_GRETCHIN_A', 'U_GUNWAGON_A'];
 const row = (x: number, y: number, n: number): [number, number][] => Array.from({ length: n }, (_, i) => [x + i * 1.5, y]);
 
 /** Only these units, their models at these inches, in player 1's Shooting phase. */
-function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = [], change: (s: Dict) => void = () => {}) {
-  const s = structuredClone(room.state) as Dict;
+function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = [], change: (s: Dict) => void = () => {}, game = room, seat: 1 | 2 = 1, shooter = SQUAD) {
+  const s = structuredClone(game.state) as Dict;
   s.board.terrain_features = terrain;
   for (const u of Object.values(s.units) as Dict[]) {
     const p = at[u.id];
@@ -38,12 +38,12 @@ function stand(at: Record<string, readonly (readonly [number, number])[]>, terra
     u.attached_to = null;
     u.models.forEach((m: Dict, i: number) => { m.alive = Boolean(p?.[i]); m.position = p?.[i] ? { x: p[i]![0] * PX, y: p[i]![1] * PX } : null; });
   }
-  Object.assign(s.meta, { phase: 8, battle_round: 2, active_player: 1 });
+  Object.assign(s.meta, { phase: 8, battle_round: 2, active_player: seat });
   change(s);
-  const rules = new Rules(room.ctx.data as never, s as never);
+  const rules = new Rules(game.ctx.data as never, s as never);
   const world = readWorld(rules.ctx, rules.state as never, tableOf(s.board), undefined, true);
-  const offers = [{ type: 'SELECT_SHOOTER', actor_unit_id: SQUAD }, { type: 'SKIP_UNIT', actor_unit_id: SQUAD }, { type: 'END_SHOOTING' }];
-  return { world, seat: 1, offers, rules, judge: createJudge(), wide: 1 } as unknown as Look;
+  const offers = [{ type: 'SELECT_SHOOTER', actor_unit_id: shooter }, { type: 'SKIP_UNIT', actor_unit_id: shooter }, { type: 'END_SHOOTING' }];
+  return { world, seat, offers, rules, judge: createJudge(), wide: 1 } as unknown as Look;
 }
 const open = (): Look => stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1) });
 
@@ -79,6 +79,21 @@ test('an attached MONSTER does not let the others mix pistols with their guns', 
   const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
   assert.ok(plans.length > 10);
   for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+});
+
+test('a gun with a close-quarters profile and another is not mixed with the model\'s other guns (24.07)', () => {
+  const mek = 'U_BIG_MEK_IN_MEGA_ARMOUR_A'; // Kustom Shoota (aimed, or point blank: close-quarters) and Tellyport blasta
+  const game = newRoom({ board: 'A', first: 'custodes', seed: 31600000, lists: [randomRoster('custodes', 31600000, { points: 2000 }), randomRoster('orks', 32100000, { points: 2000 })] });
+  game.start();
+  const foe = Object.values(game.state.units as Dict).find((u: Dict) => u.owner === 1)!.id as string;
+  const look = stand({ [mek]: row(10, 10, 1), [foe]: row(10, 16, 3) }, [], () => {}, game, 2, mek);
+  const b = look.world.bodies.get(mek)!;
+  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
+  assert.ok(plans.some((o) => shootingPlan(o)!.shots!.some((x) => x.weapon.includes('point_blank'))));
+  for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
+  // the same with an attached MONSTER's keyword on the unit as the AI sees it: the rules go by the unit itself
+  const led = { ...b, stats: { ...b.stats, keywords: new Set([...b.stats.keywords, 'MONSTER']) } };
+  for (const o of [...shotIdeas(look, led), ...anyShots(look, led, 60, random)]) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
 });
 
 test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {
@@ -119,6 +134,16 @@ test('every copy of a gun counts: in the share of the guns and the expected dama
   const act = ACTS.shooting.card.actOf(two.look, split);
   assert.ok(Math.abs(act.targets.reduce((a, t) => a + t.sent!, 0) - 1) < 1e-9);
   assert.equal(act.targets.find((t) => t.unit === WAGON)!.damage!.mean, one.of(WAGON).damage!.mean, 'one lascannon at the wagon');
+});
+
+test('the judge sees what a plan does to every target, the third one too', () => {
+  const look = stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1), U_MEGANOBZ_A: row(2, 18, 3) });
+  const b = look.world.bodies.get(SQUAD)!;
+  const three = anyShots(look, b, 200, random).find((o) => new Set(shootingPlan(o)!.shots!.map((x) => x.target)).size === 3)!;
+  assert.ok(three, 'a plan at three units');
+  for (const id of new Set(shootingPlan(three)!.shots!.map((x) => x.target))) {
+    assert.ok(three.outcomes.some((o) => { const t = o.world.bodies.get(id); return !t || t.wounds < look.world.bodies.get(id)!.wounds; }), `${id} is unharmed in every outcome`);
+  }
 });
 
 test('holding fire is on the list and keeps a hidden unit hidden', () => {
