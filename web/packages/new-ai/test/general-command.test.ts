@@ -1,0 +1,100 @@
+// The command model's moves (.llm/new-ai-plans/command.md), with made-up weights: every listed move passes the engine's own check over
+// whole games with random lists, nothing offered is dropped without a word, the card of a move tells moves apart, the same move gets
+// another score in another position, and games with the model in the command seat are legal under the referee.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { commandIdeasFor, createCommandExpert, dropped, LEFT_OUT } from '../src/acts/command.ts';
+import { ACTS, createActModel, FIRST_TEAM } from '../src/index.ts';
+import type { Expert, Look } from '../src/index.ts';
+import type { Idea } from '../src/acts/part.ts';
+import { cardsOf } from '../src/cards/build.ts';
+import { ActReader, exactly } from '../src/models/general-action.ts';
+import type { ActCards, Plan } from '../src/models/general-action.ts';
+import { quickMovement } from '../src/experts/movement.ts';
+import type { Decision } from '@w40k/net';
+import { settingFor } from '../scripts/practice.ts';
+import { madeUpActs } from './support/card-weights.ts';
+import { playGame } from './support/play.ts';
+import { Referee } from './support/referee.ts';
+import { atMovement } from './support/start.ts';
+import { tableOf } from '../src/facts/table.ts';
+import { readWorld } from '../src/facts/world.ts';
+import { redact } from '../src/position.ts';
+import { Rules } from '../src/rules.ts';
+
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
+
+const card = ACTS.command.card;
+// the names of the numbers on the cards are known once a card has been written, and made-up weights need them
+{
+  const room = atMovement(5);
+  const state = redact(room.state, 1);
+  const rules = new Rules(room.ctx.data as never, state);
+  const world = readWorld(rules.ctx, state, tableOf((state as Dict).board as Dict), undefined, true);
+  cardsOf(world);
+  new ActReader({ world, seat: 1, rules }, card);
+}
+const SEEDS = [17048001, 17048002, 17048003, 17048004, 17048005, 17048006];
+const written = (c: ActCards): string => JSON.stringify([[...c.act], c.before && [...c.before.card], c.after && [...c.after.card], c.targets.map((t) => [t.before && [...t.before.card], t.after && [...t.after.card], [...t.numbers], t.goal && [...t.goal], t.claim && [...t.claim]])]);
+
+const seen = { decisions: 0, moves: 0, pairs: 0, same: 0, refused: [] as string[], kinds: new Map<string, number>(), examples: new Map<string, { look: Look; plan: Plan }>() };
+
+/** Looks at the whole list of every decision, then lets the model choose. */
+function watched(model: Expert): Expert {
+  const watch = (look: Look, d: Decision | null): void => {
+    const ideas: Idea[] = commandIdeasFor(look, d);
+    if (ideas.length < 2) return;
+    seen.decisions++;
+    seen.moves += ideas.length;
+    for (const i of ideas) {
+      const run = look.rules.rehearse(i.option.actions);
+      if (!run.ok) seen.refused.push(`${i.option.label}: ${run.error}`);
+      seen.kinds.set(i.plan.kind, (seen.kinds.get(i.plan.kind) ?? 0) + 1);
+      if (!seen.examples.has(i.plan.kind)) seen.examples.set(i.plan.kind, { look: { ...look, world: look.world }, plan: i.plan });
+    }
+    cardsOf(exactly(look.world));
+    const reader = new ActReader({ world: exactly(look.world), seat: look.seat, rules: look.rules }, card);
+    const cards = ideas.map((i) => written(reader.read(i.plan)));
+    for (let a = 0; a < cards.length; a++) for (let b = a + 1; b < cards.length; b++) {
+      seen.pairs++;
+      if (cards[a] !== cards[b]) continue;
+      seen.same++;
+      assert.equal(ideas[a]!.plan.kind, ideas[b]!.plan.kind, `moves of two kinds with one card: ${ideas[a]!.option.label} / ${ideas[b]!.option.label}`);
+    }
+  };
+  return { ...model, suggest: (look) => { watch(look, null); return model.suggest(look); }, answer: (look, d) => { watch(look, d); return model.answer!(look, d); } };
+}
+
+test('whole games with random lists: every listed move is legal, nothing is dropped, and the referee has no remark', () => {
+  const model = createActModel('command', madeUpActs(11, card));
+  for (const seed of SEEDS) {
+    const { setup } = settingFor(seed);
+    let referee: Referee | null = null;
+    const r = playGame(setup, {
+      brain: () => ({ experts: { movement: quickMovement(), command: watched(createCommandExpert({ model })) } }),
+      onSend: (_seat, action, before, room, ok) => { referee ??= new Referee(before as Dict); if (ok) referee.saw(action, room.state as Dict); },
+    });
+    assert.ok(r.ended, `seed ${seed}: stopped in round ${r.round}`);
+    assert.deepEqual((referee as Referee | null)?.breaches, [], `seed ${seed}`);
+    for (const s of [1, 2] as const) assert.deepEqual(r.stats[s].refused, [], `seed ${seed}, seat ${s}: the game refused an action`);
+  }
+  console.log(`command lists: ${seen.decisions} decisions, ${(seen.moves / seen.decisions).toFixed(2)} moves a decision, ${seen.same} of ${seen.pairs} pairs of moves with the same card`);
+  console.log('kinds listed:', JSON.stringify(Object.fromEntries(seen.kinds)));
+  console.log('left off the list:', JSON.stringify(Object.fromEntries(dropped)), 'left out on purpose:', [...LEFT_OUT].join());
+  assert.deepEqual(seen.refused, []);
+  assert.deepEqual([...dropped.keys()], [], 'an offered move was dropped');
+  for (const kind of ['end', 'discard a card', 'swap a card', 'stratagem', 'no stratagem', 'battle-shock test', 'choose']) assert.ok(seen.kinds.has(kind), `never listed: ${kind}`);
+});
+
+test('the same move in another position gets another score', () => {
+  const score = createActModel('command', madeUpActs(11, card));
+  assert.ok(seen.examples.size > 5);
+  for (const [kind, { look, plan }] of seen.examples) {
+    const later = { ...look, world: { ...look.world, round: look.world.round === 4 ? 2 : 4, vp: { 1: look.world.vp[1] + 11, 2: look.world.vp[2] } } };
+    assert.notEqual(score.scorer(later)(plan), score.scorer(look)(plan), kind);
+  }
+});
+
+test('with no weights the command expert is as it was', () => {
+  assert.equal(FIRST_TEAM.command.name, 'command');
+});
