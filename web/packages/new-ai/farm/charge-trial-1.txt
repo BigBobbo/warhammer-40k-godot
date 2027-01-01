@@ -1,0 +1,2 @@
+21574 decisions from 1475 games, 105593 moves; to learn from 12927, to know when to stop 1206, exam 0; left out, all answers the same: 7441
+to know when to stop: 1206 decisions from 133 games
