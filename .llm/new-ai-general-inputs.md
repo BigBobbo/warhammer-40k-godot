@@ -573,6 +573,9 @@ Played before these later rule repairs: two profiles of one gun (1.250.1), sever
 (`+boost:<expert>:3:8x6` on one side, the version without trained models on both, because `+boost` leaves those out; default lists, as then): `w2f-*` and `w2c-*`, 45 minutes on 4 helpers each, seeds 32,800,000 + 20,000 a helper,
 all finished games counted once all are in. It only says what may be expected: it changes nothing about the order of work or the checks.
 
+Result (21:55 UTC), all games counted: thinking harder in the **fight** wins 52.9% (50.4 to 55.4), +1.6 points a game (+0.4 to +2.8), 1,024 games; in the **charge** 55.1% (52.4 to 57.9), +4.9 points (+3.4 to +6.3), 722 games. So with working strikes there is
+room in both. The command phase (51.0%) and shooting (46.8%) were not measured again; their numbers come from games with the old, broken strikes too. One batch of fight games lost 2 pairs to the "not a number" fault, and that fault can have cost the harder thinking a little in others.
+
 **What's missing, the fight (20:20 UTC).** `fiw-*` on 4 helpers, 40 minutes, mixed lists, the fight builder's list (2b036f2), seeds 23,000,000 + 20,000 a helper, judge `mix:0.5:weights/general-judge-2.json`, `--share=0.5 --mix=3,3,6 --dice=8`.
 The rule is the one used for movement and setup: the best random legal move is chosen on half of the throws and compared with the best listed one on the other half; if random is better (95% range above 0) for pile-ins, consolidations or
 strikes, that list is mended before any lesson is made.
@@ -600,9 +603,11 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - 21:50 UTC: three more faults found by the reviews, and what they mean for the running lessons (`cn-*`, all played on `3b90568dd`):
   (a) the Army Builder let exclusive wargear options stack, so 40% of the random lists hold a unit with more weapons than its datasheet allows (4% of the units). Mended for players and for all lists made from now on. The running lessons keep their lists:
   the rules and the places are right, a few units shoot better than they may. Exams and matches use the mended lists. (b) a rehearsed attack could leave its wounds on the AI's own copy (about 1 in 200 rehearsals: mines, Tank Shock, some shots). Charge moves do no damage, so the charge lessons are not touched.
-  (c) a destroyed model that is still to fight ("Too Arrogant to Die") made every estimate "not a number" until it had fought: 0 cases in 43,164 estimates of two charge-lesson games. Because of (a) the lessons are dealt on `3b90568dd`, not on a later commit.
+  (c) a destroyed model that is still to fight ("Too Arrogant to Die") made every estimate "not a number" until it had fought: 0 cases in 43,164 estimates of two charge-lesson games. Because of (a) the lessons are dealt, and the trial nets trained, on a checkout of `3b90568dd`, not on a later commit.
 - Order: every free machine plays lessons first (200 minutes each); the exam games are played while the trial nets train, on machines that are free then: mixed on six, default on one, unseen on one.
 - "What's missing" again: `cnw-16`, `cnw-17`, 40 minutes, seeds 34,000,000 and 34,010,000, `--mix=4,0,4,8 --dice=4 --share=0.5 --all`. Same rule: the list is mended if the best random end beats the best listed one (95% range above 0). It may run before the freeze: it is about places.
+  **Result (21:55 UTC):** 34 games, 624 decisions, 316 with enough moves of both kinds: best random minus best listed **+0.3%** win chance (-0.6 to +1.3). The list stays; the charge model may be trained. On average the listed `first` ends are +0.2%, `grid` +0.3%, random +0.4%
+  and standing still -1.9% against the average of all moves. What it cannot exclude: a gap of up to 1.3%.
 - Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
 - Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
