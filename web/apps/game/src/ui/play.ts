@@ -137,8 +137,14 @@ async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roo
     const rng = { testModeSeed: String(c.seed), counter: 0 };
     // the rules-changing settings (auto_allocate_wounds, disable_vehicle_collision): the room's, and every AI replica's
     const engineSettings = engineSettingsOf(settings, c.mode);
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}), engineSettings }, playerSeats(c));
-    return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' }, settings: engineSettings });
+    // the new AI answers only for its own units: each seat is asked about its own
+    const apart = newAiSeats(c).length > 0;
+    if (ai !== null) {
+      const ctx = lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}), engineSettings }, playerSeats(c));
+      if (apart) ctx.seats = { ...ctx.seats, apart };
+      return ctx;
+    }
+    return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join', ...(apart ? { apart } : {}) }, settings: engineSettings });
   };
 }
 
