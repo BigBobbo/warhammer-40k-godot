@@ -386,6 +386,17 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   trial model at keep 6, whole games: 450 games, about 48.5% wins, so nothing to see yet. Whole games are too noisy to choose settings with, so the number kept (2, 6, 15 or 40) is chosen with
   `scripts/match.ts --rounds=1` (the judge says who is ahead after round 1; jobs `kr*`, helpers 1 to 4, same seeds), with nine nets trained on the 8,340 (`general-setup-0.json`). Check 3 stays whole games.
 
+- 04:45 UTC: a sweep of 1,660 crowded armies still found 4 that got stuck (pairs of big models, long ovals counted as circles). Fixed again (1.248.4): when no rough plan has room for all bulky units, the zone is
+  packed with the real placement tool, and plans that fit are remembered for the next unit.
+- Which judge rates the few places does not matter: the player's and the general judge, with four fill-ins of the rest each, have the same correlation with the play-outs (0.135 and 0.138 on 628 deployments; the
+  same fill-ins for every place 0.13 to 0.14). Quick matches so far (win chance after round 1): keep 1 47.8%, 2 50.7%, 6 52.2%, 15 50.4%, 40 48.1%, each about ±2.
+- Training settings (11,650 lessons, nine settings): +2.3 to +3.1 over today in same choice; no clear differences.
+
+- 04:47 UTC, before any exam result was read: helpers 8, 9 and 10 play lessons (`st-8b`, `st-9b`, `st-10b`) instead of their last exam jobs. More quick matches: keep 1 53.0% (±1.8), 2 50.9% (±1.1), 6 51.3% (±1.2),
+  15 49.4% (±1.4), 40 47.8% (±1.3): the more the judge may choose, the worse; the gain comes from the model.
+
+- 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
