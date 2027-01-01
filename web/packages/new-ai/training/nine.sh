@@ -1,7 +1,7 @@
 #!/bin/bash
 # A whole phase model on a machine of its own: nine nets with different settings on every lesson the helpers have pushed, joined into one weights
 # file, which is pushed to the checked-out branch as farm/<job>.json. No exam games are touched.
-#   training/nine.sh <job name> <lessons, e.g. cl>
+#   training/nine.sh <job name> <lessons, e.g. cl; sh.., fi.. and co.. are those of scripts/acts.ts>
 set -u
 cd "$(dirname "$0")/.."
 job=$1 kind=$2
@@ -11,7 +11,9 @@ git fetch -q origin 'refs/heads/claude/new-ai-games-*:refs/remotes/origin/claude
 for b in $(git for-each-ref --format='%(refname)' 'refs/remotes/origin/claude/new-ai-games-*'); do
   for f in $(git ls-tree --name-only "$b" farm/ | grep "/$kind-.*[.]xz$"); do [ -f "$work/$(basename "$f")" ] || git show "$b:./$f" > "$work/$(basename "$f")"; done
 done
-ls "$work"/*.xz | xargs -P "$(nproc)" -I{} sh -c '[ -f {}.bin ] || { node --no-warnings scripts/deal-moves.ts {}.tmp {} > {}.log 2>&1 && mv {}.tmp {}.bin; }'
+# the lessons of the shooting, fight and command models (scripts/acts.ts) are dealt by a script of their own
+case $kind in sh*|fi*|co*) deal=deal-acts;; *) deal=deal-moves;; esac
+ls "$work"/*.xz | xargs -P "$(nproc)" -I{} sh -c '[ -f {}.bin ] || { node --no-warnings scripts/'"$deal"'.ts {}.tmp {} > {}.log 2>&1 && mv {}.tmp {}.bin; }'
 echo "$(ls "$work"/*.bin | wc -l) files of lessons"
 rm -f "$work"/net-*.json
 xargs -P "$(nproc)" -L1 sh -c 'i=$0; python3 training/movement.py '"$work"'/*.bin --seed $i --fold $i --start weights/general-judge-2.json --threads 1 --out '"$work"'/net-$i.json "$@" > '"$work"'/net-$i.log 2>&1' <<'S'
