@@ -213,7 +213,7 @@ function validate(_ctx: EngineContext, state: State, action: Action): Validation
       break;
     case 'DISCARD_SECONDARY':
       if (Number(action.mission_index ?? -1) < 0) errors.push('Invalid mission index');
-      // GODOT DEFECT DISCARD-BEFORE-SCORE: refused only while it runs, without a reason the player sees
+      // GODOT DEFECT DISCARD-BEFORE-SCORE: every index is accepted here. Fixed: a card that may not be discarded is refused with the reason
       else if (!godotDefectOn(state, 'DISCARD-BEFORE-SCORE')) {
         const gate = sec.canVoluntarilyDiscard(state, currentPlayer(state), Math.trunc(Number(action.mission_index)));
         if (!gate.allowed) errors.push(gate.reason);

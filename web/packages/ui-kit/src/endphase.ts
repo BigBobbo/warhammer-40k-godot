@@ -23,7 +23,7 @@ import { cloneValue } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { chargeLocal } from '@w40k/engine/phases/charge';
 import { godotDefect } from '@w40k/engine/engine';
-import { getUntestedBattleShockUnits, secondarySwapped, secondarySwapRefusal } from '@w40k/engine/phases/command';
+import { getUntestedBattleShockUnits, secondarySwapRefusal } from '@w40k/engine/phases/command';
 import { fightEndStatus, fightStep } from '@w40k/engine/phases/fight';
 import { phaseShootingSummary, shootingFor } from '@w40k/engine/phases/shooting';
 import { getActiveMissions, getDeckSize } from '@w40k/engine/missions/secondary';
@@ -94,7 +94,7 @@ function plainConfirm(state: State, end: Action, player: number): DecisionReques
 /** May this player swap a secondary card before they end the Command phase (`testsDone`: once the battle-shock tests are taken)? */
 export function mayStillSwap(ctx: EngineContext, state: State, player: number, testsDone = false): boolean {
   // GODOT DEFECT SECONDARY-SWAP: Godot asks when the cards are drawn (missions.ts secondaryReviewRequest)
-  return !godotDefect(ctx, 'SECONDARY-SWAP') && !secondarySwapped(ctx, state) && secondarySwapRefusal(ctx, state, player, testsDone) === '';
+  return !godotDefect(ctx, 'SECONDARY-SWAP') && secondarySwapRefusal(ctx, state, player, testsDone) === '';
 }
 
 /** "End Command Phase?" with the swap of a secondary card the rules allow at that moment, once per battle, for 1 CP. */
