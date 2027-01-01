@@ -1943,6 +1943,24 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, `engine/codex/orks/stratagems/movement.ts` (`revivePosition`), behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
+#### SHOCK-REROLL — a failed battle-shock test may be re-rolled with Command Re-roll
+- **Rule**: 11e 15.02 COMMAND RE-ROLL: "WHEN: Any phase, just after you make one of the following rolls for a friendly unit or model: Advance roll, Charge roll, Damage roll, Hazard roll, Hit roll, Save roll, Wound roll, A roll to determine the number of attacks generated with a weapon." No battle-shock or Leadership roll (read 2026-12-31).
+- **Class**: `rules bug`. `CommandPhase._handle_battle_shock_test` pauses a failed test for the stratagem.
+- **Fix (web)**: `engine/phases/command/battle-shock.ts`: the pause is behind `godotDefect(ctx,'SHOCK-REROLL')`. The re-roll's handlers stay for games saved with the question open. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles). **Risk**: L.
+
+#### SECONDARY-SWAP — a secondary card can be swapped in every Command phase, at any time, and goes back into the deck
+- **Rule**: Warhammer Event Companion, Select Secondary Missions: "(Once per battle) At the end of your Command phase, you can spend 1CP to discard one of your active Secondary Mission cards and draw one new Secondary Mission card." (read 2026-12-31).
+- **Class**: `rules bug`. `SecondaryMissionManager.replace_drawn_mission` / `CommandPhase._handle_replace_secondary_mission`: only cards drawn this turn, once per Command phase, as they are drawn, and the card returns to the deck.
+- **Fix (web)**: `engine/phases/command/swap.ts` (when it may be done), `phase.ts`, `actions.ts`, `engine/missions/secondary/deck.ts` (`replaceDrawnMission` discards the card and notes `swapped_in_round`), behind `!godotDefect(ctx,'SECONDARY-SWAP')`. Any active card, once per battle, after the battle-shock tests; after it only the card's own questions and END_COMMAND are left. The screen asks with "End Command Phase?" (`ui-kit/src/endphase.ts`); the review of the drawn cards says so (`ui-kit/src/missions.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles), `ui-kit/test/secondary-swap.test.ts`. **Risk**: M.
+
+#### DISCARD-BEFORE-SCORE — a card that is about to score can be discarded and its points are lost
+- **Rule**: Warhammer Event Companion, Achieving Secondary Missions: "First, if you met the conditions on one or more Secondary Missions, you can gain the VP specified on that card. If you do [...] discard that Secondary Mission – it is achieved. Then, if it is your turn and you are using Tactical Secondary Missions, you can discard one or more of your active Secondary Missions. If you do, you gain 1CP." (read 2026-12-31).
+- **Class**: `rules bug`. Godot books a met card's points (`pending_score_vp`) until the turn ends and lets DISCARD_SECONDARY take the card before that.
+- **Fix (web)**: `canVoluntarilyDiscard` (`engine/missions/secondary/deck.ts`) and DISCARD_SECONDARY's check (`engine/phases/scoring/scoring.ts`) refuse it, with the reason, behind `!godotDefectOn(state,'DISCARD-BEFORE-SCORE')`. "You can gain the VP": a player who chooses Hold may still discard the card. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles). **Risk**: L.
+
 #### Fight phase: WIND-SWIFT EVASION in the other player's turn stopped the game (port gap, not a Godot defect)
 - **Class**: `port gap`. `FightPhase.get_pending_stratagem_window_decider` (FightPhase.gd:69) names the player who makes the move; the web handler lacked it, so the room waited on the other player, whose every action was refused.
 - **Fix (web)**: `engine/phases/fight/index.ts` (`fightPendingWindowDecider`, `fightAllowsCrossTurnAction`), for every game. Test: `net/test/room-waiting-on-followup.test.ts`. Found by a match of the new AI (seed 9564005). **Risk**: L.

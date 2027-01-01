@@ -12,7 +12,7 @@ import type { MoveOptions, MoveSpot, SetupRules } from '../placement/index.ts';
 import { coherent } from '../placement/index.ts';
 import type { Dict } from '../position.ts';
 import { guides } from './guides.ts';
-import { best, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
+import { best, doctrines, enemies, flag, followUp, groupPositions, marching, mine, Prices, step } from './shared.ts';
 import type { Doing } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
@@ -152,9 +152,13 @@ export function doing(look: Look, b: Body, kind: Kind | 'STAY' | 'ARRIVE'): Doin
   const lets = (k: string): boolean => flag(b, k);
   const can = !flag(b, 'cannot_charge');
   if (look.world.turn !== b.owner) return { guns: 'none', charge: false }; // a move in the enemy's turn: nothing follows it now
+  // Combat Doctrines: Assault "that advance move does not prevent this unit from being eligible to declare a charge"; Devastator
+  // "This unit's ranged attacks have [ASSAULT]"; Tactical "that fall-back move does not prevent this unit from being eligible
+  // to shoot and eligible to declare a charge"
+  const doctrine = (d: string): boolean => doctrines(look, b).includes(d);
   switch (kind) {
-    case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') };
-    case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') };
+    case 'ADVANCE': return { guns: lets('effect_advance_and_shoot') || doctrine('devastator') ? 'all' : 'assault', charge: lets('effect_advance_and_charge') || doctrine('assault') };
+    case 'FALL_BACK': return { guns: lets('effect_fall_back_and_shoot') || doctrine('tactical') ? 'all' : 'none', charge: lets('effect_fall_back_and_charge') || doctrine('tactical') };
     default: return { guns: 'all', charge: can };
   }
 }

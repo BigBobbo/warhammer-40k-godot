@@ -576,6 +576,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot wakes a healed-back model where it fell, on top of whoever stands there. Faithful profile = Godot's; fixed profile (new games) sets it up as 01.02.03 says.
 - **RULE-MOVE-END** (switch: `godotDefect(ctx,'RULE-MOVE-END')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot lets moves made by a rule end in a wall (INFANTRY) or, for Tactical Fluidity, on another model. Faithful profile = Godot's; fixed profile (new games) refuses both.
+- **SHOCK-REROLL** (switch: `godotDefect(ctx,'SHOCK-REROLL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot offers Command Re-roll on a failed battle-shock test, which 15.02 does not list. Faithful profile = Godot's; fixed profile (new games) lets the roll stand.
+- **SECONDARY-SWAP** (switch: `godotDefect(ctx,'SECONDARY-SWAP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot swaps a card drawn this turn for 1 CP in every Command phase and puts it back into the deck. Faithful profile = Godot's; fixed profile (new games): any active card, once per battle, at the end of the Command phase, and it is discarded.
+- **DISCARD-BEFORE-SCORE** (switch: `godotDefect(ctx,'DISCARD-BEFORE-SCORE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot lets a card whose points are booked be discarded before it scores. Faithful profile = Godot's; fixed profile (new games) scores it first, unless the player holds it back.
 - **EMERGENCY-IN-WALL** (switch: `godotDefect(ctx,'EMERGENCY-IN-WALL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot sets INFANTRY from a destroyed transport up inside walls. Faithful profile = Godot's; fixed profile (new games) keeps them out (13.06.01).
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -712,6 +718,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | REDEPLOY-TURN | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
 | REVIVE-SPOT | fixed (FIXED_DEFECT_IDS) | `engine/codex/heal.ts` | `engine/test/revive-spot.test.ts` |
 | RULE-MOVE-END | fixed (FIXED_DEFECT_IDS) | `engine/rules/reactive-move.ts`; `engine/codex/space_marines/abilities-b-effects.ts` | `engine/test/revive-spot.test.ts` |
+| SHOCK-REROLL | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/battle-shock.ts` | `engine/test/command-turn-end-published.test.ts` |
+| SECONDARY-SWAP | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/{swap,phase,actions}.ts`; `engine/missions/secondary/deck.ts`; `ui-kit/{endphase,missions}.ts` | `engine/test/command-turn-end-published.test.ts`; `ui-kit/test/secondary-swap.test.ts` |
+| DISCARD-BEFORE-SCORE | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/deck.ts`; `engine/phases/scoring/scoring.ts` | `engine/test/command-turn-end-published.test.ts` |
 | WARLORD-BLOCKED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/warlord-blocked.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |

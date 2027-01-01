@@ -22,10 +22,11 @@
 import { cloneValue } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { chargeLocal } from '@w40k/engine/phases/charge';
-import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
+import { godotDefect } from '@w40k/engine/engine';
+import { getUntestedBattleShockUnits, secondarySwapped, secondarySwapRefusal } from '@w40k/engine/phases/command';
 import { fightEndStatus, fightStep } from '@w40k/engine/phases/fight';
 import { phaseShootingSummary, shootingFor } from '@w40k/engine/phases/shooting';
-import { getActiveMissions } from '@w40k/engine/missions/secondary';
+import { getActiveMissions, getDeckSize } from '@w40k/engine/missions/secondary';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
@@ -88,6 +89,26 @@ const yes = (label: string, end: Action): PromptOption => ({ id: 'yes', label, t
 function plainConfirm(state: State, end: Action, player: number): DecisionRequest {
   const bare = phaseActionLabel(state, end);
   return ask('PhaseEndConfirm', `${bare}?`, phaseEndHint(state), [yes(bare, end)], player);
+}
+
+/** May this player swap a secondary card before they end the Command phase (`testsDone`: once the battle-shock tests are taken)? */
+export function mayStillSwap(ctx: EngineContext, state: State, player: number, testsDone = false): boolean {
+  // GODOT DEFECT SECONDARY-SWAP: Godot asks when the cards are drawn (missions.ts secondaryReviewRequest)
+  return !godotDefect(ctx, 'SECONDARY-SWAP') && !secondarySwapped(ctx, state) && secondarySwapRefusal(ctx, state, player, testsDone) === '';
+}
+
+/** "End Command Phase?" with the swap of a secondary card the rules allow at that moment, once per battle, for 1 CP. */
+function commandConfirm(ctx: EngineContext, state: State, end: Action, player: number): DecisionRequest {
+  const plain = plainConfirm(state, end, player);
+  if (!mayStillSwap(ctx, state, player)) return plain;
+  const swaps = (getActiveMissions(state, player) as unknown as Dict[]).map((m, i): PromptOption => ({
+    id: `swap:${String(m.id)}`, label: `Swap "${String(m.name ?? m.id)}" (1 CP)`, detail: 'Discard this card and draw a new one. Once per battle.', tone: 'neutral',
+    action: { type: 'REPLACE_SECONDARY_MISSION', player, mission_index: i },
+  }));
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  plain.body = `${plain.body ?? ''}\nOnce per battle you may first spend 1 CP to discard one of your secondary cards and draw a new one.\nYou have ${cp} CP | Deck: ${getDeckSize(state, player)} cards remaining`;
+  plain.options.push(...swaps);
+  return plain;
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -232,6 +253,7 @@ export function endPhaseRequest(ctx: EngineContext, state: State, end: Action, o
           `${untested.length} unit(s) have not taken their Battle-shock test.\nRoll them one at a time, or let them auto-resolve into the game log.`,
           'Units with untaken Battle-shock tests:',
           ...untested.map((u) => `  P${Number(u.player)} - ${String(u.unit_name)} (Ld ${Number(u.leadership)})`),
+          ...(mayStillSwap(ctx, state, player, true) ? ['To swap a secondary card for 1 CP (once per battle), roll the tests first: you are asked after the last one.'] : []),
         ].join('\n');
         // BattleShockConfirmationDialog.gd:84-96: "▶  Roll them now" steps into the roll call (CommandController
         // .start_battle_shock_sequence): here it closes the question and the phase's Battle-shock prompt shows (the HUD
@@ -239,7 +261,7 @@ export function endPhaseRequest(ctx: EngineContext, state: State, end: Action, o
         const roll: PromptOption = { id: 'roll', label: '▶  Roll them now', detail: 'Step through each test: the dice are rolled on screen.', tone: 'neutral', action: { type: BS_ROLL_NOW } };
         return ask('BattleShockConfirmationDialog', 'End Command Phase?', body, [yes('Auto-resolve & end', end), roll], player, 'Back');
       }
-      return plainConfirm(state, end, player);
+      return commandConfirm(ctx, state, end, player);
     }
     case Phase.FIGHT: {
       if (fightStep(state) !== 'FIGHT') return null; // "Finish Pile Ins / Consolidations": nothing forfeited
