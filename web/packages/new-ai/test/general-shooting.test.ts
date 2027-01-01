@@ -115,10 +115,12 @@ test('every copy of a gun counts: in the share of the guns and the expected dama
     const models = [...b.stats.ranged[0]!.models];
     const plan: ShootingPlan = { kind: 'shoot', unit: RAIDER, shots: [{ weapon: id('Godhammer Lascannon'), target: WAGON, models }, { weapon: id('Twin Heavy Bolter'), target: GROTS, models }] };
     const act = ACTS.shooting.card.actOf(look, plan);
-    return { look, b, of: (t: string) => act.targets.find((x) => x.unit === t)! };
+    const snap = ACTS.shooting.card.actOf(look, { kind: 'overwatch', unit: RAIDER, target: WAGON }).targets[0]!.damage!.mean;
+    return { look, b, snap, of: (t: string) => act.targets.find((x) => x.unit === t)! };
   };
   const one = at(['1x Godhammer Lascannon', '1x Twin Heavy Bolter']);
   const two = at(['2x Godhammer Lascannon', '1x Twin Heavy Bolter']);
+  assert.ok(two.snap > one.snap * 1.3, `Fire Overwatch counts the second lascannon: ${one.snap} and ${two.snap}`);
   assert.equal(one.of(WAGON).sent, 1 / 2);
   assert.equal(two.of(WAGON).sent, 2 / 3);
   assert.ok(Math.abs(two.of(WAGON).damage!.mean - 2 * one.of(WAGON).damage!.mean) < 1e-9);
