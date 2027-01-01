@@ -47,12 +47,12 @@ import { computeConsolidateAction } from '../move/consolidate.ts';
 import { fightPorts, type FightAiContext } from './fight-ports.ts';
 import type { PhasePlugin } from '../driver/interfaces.ts';
 import { Phase } from '@w40k/engine/state';
-import type { State } from '@w40k/engine/core';
+import type { EngineContext, State } from '@w40k/engine/core';
 import { godotDefect } from '@w40k/engine/engine';
 import { checkUnitsInEngagementRange } from '@w40k/engine/rules/engagement';
 import { attachedUnitModels, attachedUnitTargetId as ruleAttachedTargetId } from '@w40k/engine/rules';
 import { pendingSavesDefender } from '../driver/gates.ts';
-import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
+import { fightGodotAvailableActions, fightLegalStrikes } from '@w40k/engine/phases/fight';
 import { ai12Fixed } from '../eval/threat.ts';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
@@ -119,7 +119,7 @@ export function decideFight(c: FightAiContext, snapshot: Dict, available: readon
       if (retryCount >= 2) {
         retries.delete(uid);
         c.log(gdFormat('AIDecisionMaker: T12-3 %s already attempted %d fight attacks — skipping unit to break loop (11e)', [uid, retryCount]));
-        return { type: 'SKIP_UNIT', unit_id: uid, _ai_description: gdFormat('Skip %s (attacks unassignable)', [uid]) };
+        return skipOrStrike(c.engine, snapshot, { type: 'SKIP_UNIT', unit_id: uid, _ai_description: gdFormat('Skip %s (attacks unassignable)', [uid]) });
       }
       retries.set(uid, retryCount + 1);
       return assignFightAttacks(c, snapshot, uid, player);
@@ -392,6 +392,15 @@ function waaaghMeleeBonusApplies(unit: Unit): boolean {
   return EDITION < 11 && truthy(get(get(unit, 'flags', {}), 'waaagh_active', false));
 }
 
+/**
+ * The end of an activation that found nothing to hit. Where the engine refuses to skip a unit that can strike (GODOT DEFECT
+ * FIGHT-SKIP fixed, 12.01: "you have to fight with all units that can"), its first legal strike instead.
+ */
+export function skipOrStrike(engine: EngineContext, state: Dict, skip: Dict): Dict {
+  const strike = godotDefect(engine, 'FIGHT-SKIP') ? undefined : fightLegalStrikes(engine, state as unknown as State, str(skip.unit_id))[0]; // GODOT DEFECT FIGHT-SKIP fixed
+  return strike === undefined ? skip : { type: 'ASSIGN_ATTACKS', ...strike, ...(skip.player === undefined ? {} : { player: skip.player }), _ai_description: gdFormat('%s strikes what it can reach', [str(skip.unit_id)]) };
+}
+
 /** _assign_fight_attacks: the target + weapon with the best composite score among the engaged enemies. */
 export function assignFightAttacks(c: FightAiContext, snapshot: Dict, unitId: string, player: number): Dict {
   const units = get(snapshot, 'units', {}) as Dict;
@@ -440,11 +449,11 @@ export function assignFightAttacks(c: FightAiContext, snapshot: Dict, unitId: st
 
   if (isEmpty(enemies)) {
     c.log(`AIDecisionMaker: T7-29 no engaged enemies found for ${unitId}, skipping attacks — SKIP_UNIT (11e)`);
-    return {
+    return skipOrStrike(c.engine, snapshot, {
       type: 'SKIP_UNIT',
       unit_id: unitId,
       _ai_description: gdFormat('%s has no enemies in engagement range — activation ends', [dn(unit, unitId)]),
-    };
+    });
   }
 
   const unitName = dn(unit, unitId);

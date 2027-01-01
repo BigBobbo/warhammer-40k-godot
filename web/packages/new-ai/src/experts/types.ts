@@ -49,6 +49,8 @@ export interface Expert {
   suggest(look: Look): Option[];
   /** Options to answer a question the game asks mid-action, or [] to leave it to the default answer. */
   answer?(look: Look, d: Decision): Option[];
+  /** Questions it wants whatever the phase (Fire Overwatch, say, is asked in the enemy's Movement phase, 15.08). Without it the phase decides. */
+  claims?(d: Decision, w: World): boolean;
 }
 
 export interface ExpertTeam {
