@@ -3,12 +3,33 @@
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { EngineData, EngineSettings } from '@w40k/engine/engine';
 import { SeedSource } from '@w40k/engine/rng';
-import { dispatch, undo } from '@w40k/engine/core';
+import { bumpStateEpoch, dispatch, undo } from '@w40k/engine/core';
 import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import { living } from './position.ts';
 import type { Dict } from './position.ts';
 
 export interface Rehearsal { readonly ok: boolean; /** How many actions ran before the game asked a question or models died (all of them if it did not). */ readonly played: number; /** Index of the refused action. */ readonly failed?: number; readonly error?: string }
+
+/** Wounds, who is alive, and the flags of every unit. */
+type Health = Map<string, { readonly flags: string | undefined; readonly models: readonly (readonly [unknown, unknown])[] }>;
+const health = (state: State): Health => new Map(Object.entries((state.units ?? {}) as Dict).map(([id, u]: [string, Dict]) => [id, {
+  flags: u.flags === undefined ? undefined : JSON.stringify(u.flags), models: ((u.models ?? []) as Dict[]).map((m) => [m.current_wounds, m.alive] as const) }]));
+
+/**
+ * The rest of taking a rehearsal back. Some of the engine's damage is written into the state before its change is recorded, so
+ * the recorded way back leads to the hurt model (Tank Shock, Grenades, some shots, a spent [ONE SHOT] weapon).
+ */
+function heal(state: State, was: Health): void {
+  const set = (o: Dict, k: string, v: unknown): boolean => { if (o[k] === v) return false; if (v === undefined) delete o[k]; else o[k] = v; return true; };
+  let changed = false;
+  for (const [id, h] of was) {
+    const u = (state.units as Dict)[id] as Dict | undefined;
+    if (!u) continue;
+    if ((u.flags === undefined ? undefined : JSON.stringify(u.flags)) !== h.flags) changed = set(u, 'flags', h.flags === undefined ? undefined : JSON.parse(h.flags)) || changed;
+    ((u.models ?? []) as Dict[]).forEach((m, i) => { const o = h.models[i]; if (o) changed = [set(m, 'current_wounds', o[0]), set(m, 'alive', o[1])].some(Boolean) || changed; });
+  }
+  if (changed) bumpStateEpoch(state as never);
+}
 
 export class Rules {
   readonly ctx: EngineContext;
@@ -33,6 +54,7 @@ export class Rules {
   /** Plays the actions on the private copy, lets `look` read the result, then takes them all back. */
   rehearse(actions: readonly Dict[], look?: (state: State, last: DispatchResult) => void): Rehearsal {
     const done: DispatchResult[] = [];
+    const hurt = health(this.state);
     const before = actions.length > 1 ? living(this.state) : '';
     let out: Rehearsal = { ok: true, played: actions.length };
     for (let i = 0; i < actions.length; i++) {
@@ -43,6 +65,7 @@ export class Rules {
     }
     if (out.ok && look && done.length > 0) look(this.state, done[done.length - 1]);
     for (let i = done.length - 1; i >= 0; i--) undo(this.state, done[i]);
+    heal(this.state, hurt);
     return out;
   }
 }
