@@ -6,7 +6,7 @@ import { ACTS, createActExpert, createActModel, createJudge } from '../src/index
 import type { Expert, Look, Option } from '../src/index.ts';
 import { shootingPlan } from '../src/acts/shooting.ts';
 import type { ShootingPlan } from '../src/acts/shooting.ts';
-import { actors, anyShots, otherIdeas, shootingExpert, shotIdeas } from '../src/experts/shooting.ts';
+import { actors, anyShots, isOverwatch, otherIdeas, overwatchIdeas, shootingExpert, shotIdeas } from '../src/experts/shooting.ts';
 import { PX } from '../src/facts/geometry.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { readWorld } from '../src/facts/world.ts';
@@ -23,11 +23,12 @@ type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 
 const room = newRoom({ board: 'A', first: 'custodes', seed: 1, lists: ['sm11e_codex_test', 'multiple_orkasms'] });
 const SQUAD = 'U_HEAVY_INTERCESSOR_SQUAD_A';
+const MONSTER = 'U_CAPTAIN_A';
 const [GROTS, WAGON] = ['U_GRETCHIN_A', 'U_GUNWAGON_A'];
 const row = (x: number, y: number, n: number): [number, number][] => Array.from({ length: n }, (_, i) => [x + i * 1.5, y]);
 
 /** Only these units, their models at these inches, in player 1's Shooting phase. */
-function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = [], game = room, seat: 1 | 2 = 1, shooter = SQUAD) {
+function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = [], change: (s: Dict) => void = () => {}, game = room, seat: 1 | 2 = 1, shooter = SQUAD) {
   const s = structuredClone(game.state) as Dict;
   s.board.terrain_features = terrain;
   for (const u of Object.values(s.units) as Dict[]) {
@@ -37,6 +38,7 @@ function stand(at: Record<string, readonly (readonly [number, number])[]>, terra
     u.models.forEach((m: Dict, i: number) => { m.alive = Boolean(p?.[i]); m.position = p?.[i] ? { x: p[i]![0] * PX, y: p[i]![1] * PX } : null; });
   }
   Object.assign(s.meta, { phase: 8, battle_round: 2, active_player: seat });
+  change(s);
   const rules = new Rules(game.ctx.data as never, s as never);
   const world = readWorld(rules.ctx, rules.state as never, tableOf(s.board), undefined, true);
   const offers = [{ type: 'SELECT_SHOOTER', actor_unit_id: shooter }, { type: 'SKIP_UNIT', actor_unit_id: shooter }, { type: 'END_SHOOTING' }];
@@ -69,7 +71,7 @@ test('a gun with a close-quarters profile and another is not mixed with the mode
   const game = newRoom({ board: 'A', first: 'custodes', seed: 31600000, lists: [randomRoster('custodes', 31600000, { points: 2000 }), randomRoster('orks', 32100000, { points: 2000 })] });
   game.start();
   const foe = Object.values(game.state.units as Dict).find((u: Dict) => u.owner === 1)!.id as string;
-  const look = stand({ [mek]: row(10, 10, 1), [foe]: row(10, 16, 3) }, [], game, 2, mek);
+  const look = stand({ [mek]: row(10, 10, 1), [foe]: row(10, 16, 3) }, [], undefined, game, 2, mek);
   const b = look.world.bodies.get(mek)!;
   const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
   assert.ok(plans.some((o) => shootingPlan(o)!.shots!.some((x) => x.weapon.includes('point_blank'))));
@@ -77,6 +79,20 @@ test('a gun with a close-quarters profile and another is not mixed with the mode
   // the same with an attached MONSTER's keyword on the unit as the AI sees it: the rules go by the unit itself
   const led = { ...b, stats: { ...b.stats, keywords: new Set([...b.stats.keywords, 'MONSTER']) } };
   for (const o of [...shotIdeas(look, led), ...anyShots(look, led, 60, random)]) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
+});
+
+// 03.03 / 19.03: a model has only its own keywords (Mozrog with Squighog Boyz); the engine refuses a mix unless the unit's own models may
+test('an attached MONSTER does not let the others mix pistols with their guns', () => {
+  const look = stand({ [SQUAD]: row(10, 10, 5), [MONSTER]: [[10, 12]], [GROTS]: row(10, 18, 11), [WAGON]: row(30, 20, 1) }, [], (s) => {
+    s.units[SQUAD].attachment_data = { attached_characters: [MONSTER] };
+    s.units[MONSTER].attached_to = SQUAD;
+    s.units[MONSTER].meta.keywords = [...s.units[MONSTER].meta.keywords, 'MONSTER'];
+  });
+  const b = look.world.bodies.get(SQUAD)!;
+  assert.ok(b.stats.keywords.has('MONSTER') && b.stats.ranged.some((c) => c.weapon.closeQuarters && c.models.length > 1), 'there is something to mix up');
+  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
+  assert.ok(plans.length > 10);
+  for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
 test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {
@@ -97,6 +113,25 @@ test('the judge sees what a plan does to every target, the third one too', () =>
   for (const id of new Set(shootingPlan(three)!.shots!.map((x) => x.target))) {
     assert.ok(three.outcomes.some((o) => { const t = o.world.bodies.get(id); return !t || t.wounds < look.world.bodies.get(id)!.wounds; }), `${id} is unharmed in every outcome`);
   }
+});
+
+test('every copy of a gun counts: in the share of the guns and the expected damage (GUN-COPIES)', () => {
+  const RAIDER = 'U_LAND_RAIDER_A';
+  const at = (wargear: string[]) => {
+    const look = stand({ [RAIDER]: [[20, 20]], [GROTS]: row(10, 40, 11), [WAGON]: [[30, 40]] }, [], (s) => { s.units[RAIDER].meta.wargear = wargear; });
+    const b = look.world.bodies.get(RAIDER)!;
+    const id = (name: string): string => b.stats.ranged.find((c) => c.weapon.name === name)!.weapon.id;
+    const models = [...b.stats.ranged[0]!.models];
+    const plan: ShootingPlan = { kind: 'shoot', unit: RAIDER, shots: [{ weapon: id('Godhammer Lascannon'), target: WAGON, models }, { weapon: id('Twin Heavy Bolter'), target: GROTS, models }] };
+    const act = ACTS.shooting.card.actOf(look, plan);
+    return { look, b, of: (t: string) => act.targets.find((x) => x.unit === t)! };
+  };
+  const one = at(['1x Godhammer Lascannon', '1x Twin Heavy Bolter']);
+  const two = at(['2x Godhammer Lascannon', '1x Twin Heavy Bolter']);
+  assert.equal(one.of(WAGON).sent, 1 / 2);
+  assert.equal(two.of(WAGON).sent, 2 / 3);
+  assert.ok(Math.abs(two.of(WAGON).damage!.mean - 2 * one.of(WAGON).damage!.mean) < 1e-9);
+  for (const o of shotIdeas(two.look, two.b)) { const run = two.look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
 test('holding fire is on the list and keeps a hidden unit hidden', () => {
@@ -133,6 +168,7 @@ for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custode
   test(`${one} against ${two} with a made-up shooting model: a complete, legal game, every listed and random plan accepted (seed ${game})`, (t) => {
     const count = { listed: 0, random: 0, refused: 0 };
     const why: string[] = [];
+    const overwatch = { windows: 0, plans: 0 };
     const expert = createActExpert('shooting', createActModel('shooting', madeUpActs(3, ACTS.shooting.card)), 3);
     const checked = (look: Look): void => {
       if (!look.offers.some((a) => a.type === 'END_SHOOTING')) return;
@@ -145,13 +181,23 @@ for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custode
         }
       }
     };
-    const watching: Expert = { ...expert, suggest: (look) => { checked(look); return expert.suggest(look); } };
+    const watching: Expert = { ...expert, suggest: (look) => { checked(look); return expert.suggest(look); }, answer: (look, d) => {
+      if (isOverwatch(d)) for (const o of overwatchIdeas(look, d)) {
+        overwatch.plans++;
+        const run = look.rules.rehearse(o.actions);
+        if (!run.ok) { count.refused++; why.push(`${o.label}: ${run.error}`); }
+        const plan = shootingPlan(o)!;
+        if (plan.kind === 'overwatch') assert.ok(ACTS.shooting.card.actOf(look, plan).after.cp[look.seat] < look.world.cp[look.seat], 'it costs Command Points');
+      }
+      if (isOverwatch(d)) overwatch.windows++;
+      return expert.answer!(look, d);
+    } };
     let referee: Referee | null = null;
     const r = playGame({ board: 'A', first: 'custodes', seed: game, lists: [randomRoster(one, game, { points: 2000 }), randomRoster(two, game + 500000, { points: 2000 })] }, {
       brain: () => ({ experts: { shooting: watching } }),
       onSend: (_seat, action, before, now, ok) => { referee ??= new Referee(before); if (ok) referee.saw(action, now.state); },
     });
-    t.diagnostic(`${count.listed} listed and ${count.random} random plans, ${count.refused} refused`);
+    t.diagnostic(`${count.listed} listed and ${count.random} random plans, ${overwatch.windows} overwatch windows with ${overwatch.plans} moves, ${count.refused} refused`);
     assert.equal(count.refused, 0, why.slice(0, 8).join('\n'));
     assert.ok(count.listed > 50 && count.random > 20);
     assert.ok(r.ended, `stopped in round ${r.round}`);

@@ -1,15 +1,17 @@
 // The shooting expert: weighs up the whole army's shooting, then commits one unit: shoot (guns may
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
+import { gunList } from '@w40k/engine/rules';
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
-import { hasFiredOneShot, isMonsterOrVehicle } from '@w40k/engine/weapons';
+import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { hasFiredOneShot } from '@w40k/engine/weapons';
 import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, has, isBig, onTable, withBodies } from '../facts/world.ts';
+import { asTarget, has, onTable, withBodies } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import { bestActs, harmed } from '../acts/part.ts';
 import type { Idea } from '../acts/part.ts';
@@ -82,7 +84,7 @@ export function aims(look: Look, b: Body): Aim[] {
       // 24.26: a [ONE SHOT] weapon "can only be selected to make attacks with once per battle"
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String).filter((m) => !weapon.oneShot || !hasFiredOneShot(me, m, wid));
       if (models.length === 0) continue;
-      out.push({ weapon, models, damage: volley(tid, weapon, models, asTarget(d), bodyGap(b, d) / PX <= weapon.range / 2), target: d });
+      out.push({ weapon, models, damage: volley(tid, weapon, gunList(rules.state as Dict, b.id, weapon.id, models), asTarget(d), bodyGap(b, d) / PX <= weapon.range / 2), target: d });
     }
   }
   return out;
@@ -91,13 +93,14 @@ export function aims(look: Look, b: Body): Aim[] {
 function shots(look: Look, prices: Prices, b: Body): Option[] {
   const all = aims(look, b);
   if (all.length === 0) return [];
+  const big = mixes(look, b);
   const targets = [...new Set(all.map((a) => a.target))];
   const seen = new Set<string>();
   const out: Option[] = [];
   // aim everything at each target in turn; guns that cannot reach it take their own best target
   for (const main of targets) {
     for (const split of [false, true]) {
-      const plan = choose(prices, all, main, split, b);
+      const plan = choose(prices, all, main, split, big);
       if (plan.length === 0) continue;
       const key = plan.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join();
       if (seen.has(key)) continue;
@@ -110,7 +113,7 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
     const guns = [...new Set([...all].sort((x, y) => y.damage.mean - x.damage.mean).map((a) => a.weapon.gun))];
     for (const one of targets) for (const two of targets) for (let n = 1; one !== two && n < guns.length; n++) {
       const first = new Set(guns.slice(0, n));
-      const plan = choose(prices, all.filter((a) => a.target === (first.has(a.weapon.gun) ? one : two)), one, false, b);
+      const plan = choose(prices, all.filter((a) => a.target === (first.has(a.weapon.gun) ? one : two)), one, false, big);
       const key = plan.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join();
       if (plan.length === 0 || seen.has(key)) continue;
       seen.add(key);
@@ -120,8 +123,12 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
   return out;
 }
 
+// 03.03 / 19.03: a model has only its own keywords, so an attached MONSTER does not let the others mix pistols and guns.
+// The engine asks the unit's own (bodyguard) keywords; b.stats has those of every attached unit as well.
+const mixes = (look: Look, b: Body): boolean => (((look.rules.state as Dict).units[b.id]?.meta?.keywords ?? []) as string[]).some((k) => ['MONSTER', 'VEHICLE'].includes(String(k).toUpperCase()));
+
 /** One target per gun. With `split`, a gun only joins in while the target is still likely to live. */
-function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean, b: Body): Aim[] {
+export function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean, big: boolean): Aim[] {
   const guns = new Map<string, Aim[]>();
   for (const a of all) guns.set(a.weapon.gun, [...(guns.get(a.weapon.gun) ?? []), a]);
   const dealt = new Map<Body, Damage>();
@@ -139,7 +146,7 @@ function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean,
     dealt.set(top.target, addDamage(dealt.get(top.target) ?? NO_DAMAGE, top.damage));
   }
   if (!plan.some((a) => a.target === main)) return [];
-  if (isBig(b)) return plan;
+  if (big) return plan;
   // 24.07: a model fires its [CLOSE-QUARTERS] weapons or its other guns, never both
   const cq = plan.filter((a) => a.weapon.closeQuarters);
   const rest = plan.filter((a) => !a.weapon.closeQuarters);
@@ -219,7 +226,9 @@ export function shootingPlan(o: Option): ShootingPlan | null {
     case 'SKIP_UNIT': return { kind: 'hold', unit };
     case 'END_SHOOTING': return { kind: 'end' };
     case 'USE_FIRE_OVERWATCH': return { kind: 'overwatch', unit, target: String(a.payload?.enemy_unit_id ?? a.enemy_unit_id) };
-    case 'DECLINE_FIRE_OVERWATCH': return { kind: 'no overwatch' };
+    case 'DECLINE_FIRE_OVERWATCH':
+    case 'DECLINE_WINDOW_STRATAGEM': return { kind: 'no overwatch' };
+    case 'USE_WINDOW_STRATAGEM': return String(a.stratagem_id).startsWith('fire_overwatch') ? { kind: 'overwatch', unit: String(a.target_unit_id), target: String(a.context?.secondary_id) } : null;
     default: return null;
   }
 }
@@ -229,7 +238,8 @@ export const LIMIT = 100;
 /** How often a gun of a random plan stays silent. */
 const SILENT = 0.1;
 
-/** One gun of one model and everything it may do. A gun a single model carries several times counts as one. */
+/** One gun of one model and everything it may do. A model named once fires every copy it carries (GUN-COPIES), so its copies go together:
+ *  aiming them at different targets is not on the list. */
 interface Gun { readonly model: string; readonly gun: string; readonly at: Aim[] }
 
 function gunsOf(all: readonly Aim[]): Gun[] {
@@ -245,9 +255,6 @@ function gunsOf(all: readonly Aim[]): Gun[] {
 
 /** Hand-outs: for each gun the aim it takes, or null for silent. */
 type Hand = readonly (readonly [Gun, Aim | null])[];
-
-/** 24.07 as the rules check it: by the unit itself. An attached MONSTER does not exempt its bodyguard, as isBig() would. */
-const exempt = (look: Look, b: Body): boolean => isMonsterOrVehicle((look.rules.state as Dict).units[b.id] as Dict);
 
 /** The models that must choose (24.07): they have both [CLOSE-QUARTERS] profiles and others, and are no MONSTER or VEHICLE. */
 function choosers(big: boolean, guns: readonly Gun[]): Set<string> {
@@ -350,7 +357,7 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
   const exactly = (a: Aim): Aim => {
     const key = `${a.weapon.id}>${a.target.id}>${a.models.join()}`;
     let damage = done.get(key);
-    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, a.models, asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
+    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, gunList(look.rules.state as Dict, b.id, a.weapon.id, a.models), asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
     return { ...a, damage };
   };
   return plans.map((plan) => {
@@ -364,7 +371,7 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
 /** The ways the model may share a unit's guns. */
 export function shotIdeas(look: Look, b: Body): Option[] {
   const plans = new Map<string, Aim[]>();
-  const choices = sides(exempt(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
+  const choices = sides(mixes(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
   for (const guns of choices) {
     const groups = alike(guns);
     const ways = groups.reduce((n, g) => n * choose2(g.length + g[0]!.at.length, g[0]!.at.length), 1);
@@ -385,7 +392,7 @@ export function anyShots(look: Look, b: Body, count: number, random: () => numbe
   const guns = gunsOf(aims(look, b));
   if (guns.length === 0) return [];
   const plans: Aim[][] = [];
-  const both = choosers(exempt(look, b), guns);
+  const both = choosers(mixes(look, b), guns);
   for (let i = 0; i < count; i++) {
     const close = new Map<string, boolean>();
     for (const m of both) close.set(m, random() < 0.3);
@@ -443,11 +450,47 @@ export function otherIdeas(look: Look, b: Body): Option[] {
 
 const ideasOf = (l: readonly Option[]): Idea[] => l.map((option) => ({ plan: shootingPlan(option)!, option }));
 
+// ── Fire Overwatch (15.08), asked in the enemy's turn ───────────────────
+
+/** The window that offers Fire Overwatch and nothing else. */
+export const isOverwatch = (d: Decision): boolean => {
+  const offers = (d.data?.offers ?? []) as Dict[];
+  return d.kind === 'stratagem_window' && offers.length > 0 && offers.every((o) => String(o.stratagem_id).startsWith('fire_overwatch'));
+};
+
+/** Not now, and every unit the window names at every enemy it may shoot at (all of them, not the first few). */
+export function overwatchIdeas(look: Look, d: Decision): Option[] {
+  const open = (getPendingStratagemWindow(look.rules.state) ?? d.data) as Dict;
+  const id = String(open.window_id ?? '');
+  const out: Option[] = [step(look, NAME, 'no stratagem', [{ type: 'DECLINE_WINDOW_STRATAGEM', window_id: id, player: d.actingPlayer }])];
+  for (const o of (open.offers ?? []) as Dict[]) for (const t of (o.targets ?? []) as Dict[]) {
+    const b = look.world.bodies.get(String(t.unit_id));
+    if (!b) continue;
+    for (const second of (t.secondary?.options ?? []) as Dict[]) {
+      const e = look.world.bodies.get(String(second.id));
+      if (!e || !onTable(e)) continue;
+      const actions = [{ type: 'USE_WINDOW_STRATAGEM', window_id: id, stratagem_id: String(o.stratagem_id), target_unit_id: b.id, context: { secondary_id: e.id }, player: d.actingPlayer }];
+      let outcomes: Option['outcomes'] | null = null;
+      out.push({ by: NAME, label: `${String(o.name)}: ${b.name}`, unit: b.id, actions, get outcomes() {
+        const world = { ...look.world, cp: { ...look.world.cp, [look.seat]: look.world.cp[look.seat] - Number(o.cp_cost ?? 1) } };
+        return (outcomes ??= outcomesOf(world, e, bestVolley(b, e, bodyGap(b, e) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)));
+      } });
+    }
+  }
+  return out;
+}
+
 /** The trained model's expert: every unit's moves in one list; the model scores all, the best few go to the judge. */
 export function createShootingExpert({ model, keep }: { readonly model: ActModel; readonly keep: number }): Expert {
   return {
     ...shootingExpert,
     name: `${NAME} (${model.name})`,
+    claims: isOverwatch,
+    answer(look, d) {
+      if (!isOverwatch(d)) return shootingExpert.answer!(look, d);
+      const ideas = ideasOf(overwatchIdeas(look, d));
+      return ideas.length > 1 ? bestActs(look, model, ideas, keep) : ideas.map((i) => i.option);
+    },
     suggest(look) {
       const units = actors(look);
       // an extra move or an attack half done is today's business
