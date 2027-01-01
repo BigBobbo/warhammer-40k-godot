@@ -1,6 +1,7 @@
 // The shooting model's moves (.llm/new-ai-phase-models.md, .llm/new-ai-plans/shooting.md): what a plan is expected to lead to.
 // The list of moves is in experts/shooting.ts, the lessons in scripts/acts/shooting.ts.
 import { previewEnv } from '@w40k/engine/preview/shooting';
+import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { aimer } from '../facts/aimed.ts';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
@@ -39,6 +40,12 @@ function volley({ world, rules }: Sight, b: Body, d: Body, weaponId: string, mod
   return damage;
 }
 
+/** What the open window asks for it (1 where no window says otherwise). */
+function overwatchCost({ rules }: Sight): number {
+  const offers = ((getPendingStratagemWindow(rules.state) as Dict | null)?.offers ?? []) as Dict[];
+  return Number(offers.find((o) => String(o.stratagem_id).startsWith('fire_overwatch'))?.cp_cost ?? 1);
+}
+
 function actOf(sight: Sight, plan: Plan): Act {
   const { world, seat } = sight;
   const p = plan as ShootingPlan;
@@ -66,7 +73,8 @@ function actOf(sight: Sight, plan: Plan): Act {
     const all = [...guns.values()].reduce((x, y) => x + y, 0);
     return struck(hits, (d) => guns.get(d)! / all, done(true), { charge });
   }
-  if (p.kind === 'overwatch' && target) return struck(new Map([[target, bestVolley(b, target, bodyGap(b, target) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)]]), () => 1, done(true), { charge }, -1);
+  // 15.08: in the enemy's turn; it costs Command Points, gives the unit away (13.09) and takes nothing of its own turn
+  if (p.kind === 'overwatch' && target) return struck(new Map([[target, bestVolley(b, target, bodyGap(b, target) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)]]), () => 1, { ...b, revealed: true }, { shoot: true, charge: true, act: true }, -overwatchCost(sight));
   // 15.05: six dice, each 4+ a mortal wound; the unit may still shoot
   if (p.kind === 'explosives' && target) return struck(new Map([[target, { mean: 3, variance: 1.5 }]]), () => 0, b, { shoot: true, charge, act: false }, -1);
   if (p.kind === 'action') {

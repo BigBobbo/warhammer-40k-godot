@@ -119,10 +119,11 @@ if (import.meta.main) {
         playing += performance.now() - t1;
       };
       const today = FIRST_TEAM[phase];
-      const teacher: Expert = { ...today, suggest: (look) => { consider(look, null); return today.suggest(look); }, ...(today.answer ? { answer: (look, d) => { consider(look, d); return today.answer!(look, d); } } : {}) };
+      const movement = quickMovement();
+      const teacher: Expert = { ...today, suggest: (look) => { consider(look, null); return today.suggest(look); }, ...(hook.claims ? { claims: hook.claims } : {}), ...(today.answer ? { answer: (look, d) => { consider(look, d); return (hook.claims?.(d) ? movement : today).answer!(look, d); } } : {}) };
       const host = { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host;
       // the game between the lessons: one unit's moves at a time instead of everyone's before every move, several times faster
-      return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement: quickMovement(), [phase]: teacher } })), host };
+      return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement, [phase]: teacher } })), host };
     });
     try { for (let n = 0; !room.state.meta.game_ended && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
     if (decisions.length === 0) continue;
