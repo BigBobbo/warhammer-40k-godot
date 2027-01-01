@@ -9,6 +9,7 @@ import { keyOf } from '../src/leanings.ts';
 import { createLearnedJudge, readNet } from '../src/judge/learned.ts';
 import type { JudgeWeights } from '../src/judge/learned.ts';
 import type { World } from '../src/facts/world.ts';
+import { theFloor } from '../src/cards/lanes.ts';
 import { lookAt, playAndRecord, replay, settingOf } from '../scripts/selfplay.ts';
 import { newRoom } from './support/game.ts';
 import { roomHost } from './support/play.ts';
@@ -75,6 +76,14 @@ test('the quick way through the networks gives the plain one to the last digit',
     const [quick, plain] = [readNet(k), readNet(k, true)];
     for (let i = 0; i < 200; i++) { const x = Float32Array.from(some(ins + 2), (v) => (r() < 0.3 ? 0 : v * 4)); assert.equal(quick(x), plain(x), `${ins} numbers`); }
   }
+});
+
+test('another judge from the same weights takes no more memory', () => {
+  const k = only('Witchseekers.models', 1);
+  createLearnedJudge(k);
+  const used = theFloor()!.take(0);
+  for (let i = 0; i < 20; i++) createLearnedJudge(k).winChance(world, 1);
+  assert.equal(theFloor()!.take(0), used);
 });
 
 test('a longer look plays the turn out after each step and picks the one that ends best', () => {
