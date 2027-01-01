@@ -2,6 +2,38 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.4",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI fits even the most crowded armies into its deployment zone",
+      "changes": [
+        "When a deployment zone is nearly full, the new AI now measures with the real shape of every base and keeps to a layout that has room for everybody. In a test with 1,660 crowded armies, four still got stuck before this."
+      ]
+    },
+    {
+      "version": "1.248.3",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI always finds room for armies with many big bases",
+      "changes": [
+        "The new AI could get stuck in deployment with an army of many very large bases (for example three Squigbuggies, three Wartrikes and a Hunta Rig): the first ones took the room of the last. It now keeps room for all of them."
+      ]
+    },
+    {
+      "version": "1.248.2",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI takes its Movement phase about twice as fast",
+      "changes": [
+        "The new AI works out its moves faster (its movement took a little over a third of the time in our test), most of all with large armies. It makes the same moves as before."
+      ]
+    },
+    {
+      "version": "1.248.1",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI that thinks ahead also moves better",
+      "changes": [
+        "The new AI that thinks ahead now uses the trained movement network too. In 80 test games with mixed lists it scored 6 points a game more than the same AI without it; with the two default armies it plays as well as before."
+      ]
+    },
+    {
       "version": "1.248.0",
       "date": "2026-12-31",
       "summary": "Web game: the new AI moves better, and no longer stops at the end of some turns",

@@ -21,16 +21,14 @@ let model: MoveModel | undefined;
 /** The parts of the best version, for createBrain. The trained movement model scores the moves and the judge picks from its
  * best three; the nudges for movement are off (.llm/new-ai-phase-models.md).
  * With `ahead` it plays its turn out in its head before it moves or charges: the best 4 steps, 6 dice outcomes each. That is
- * stronger and slower. The movement model has not been tried there yet, so that version still moves without it. */
+ * stronger and slower. Inside its head the units move without the model, as in the match that version won. */
 export function bestParts(ahead?: { data: EngineData; seed: number }): Pick<BrainOptions, 'judge' | 'think' | 'lean' | 'experts'> {
   // heard together, the learned and the hand-written judge play better than either alone
   const judge = createBlend([[createLearnedJudge(weights as unknown as JudgeWeights), 1], [createJudge(), 1]]);
-  if (!ahead) {
-    model ??= createGeneralMoveModel(movement as unknown as GeneralMoveWeights);
-    return { judge, lean: createLeaning(withoutNudges(learned, 'movement')), experts: { movement: createMovementExpert({ model, guides: true, keep: 3 }) } };
-  }
+  model ??= createGeneralMoveModel(movement as unknown as GeneralMoveWeights);
   // which kinds of option are better or worse than they look, learned from practice games
-  const lean = createLeaning(learned);
-  const look = createThinker({ data: ahead.data, judge, dice: 6, halve: true, sure: 1, seed: ahead.seed, inside: { lean } });
-  return { judge, lean, think: { steps: 4, within: 0.05, choose: (c) => (worthALook(c) ? look(c) : 0) } };
+  const quick = { judge, lean: createLeaning(withoutNudges(learned, 'movement')), experts: { movement: createMovementExpert({ model, guides: true, keep: 3 }) } };
+  if (!ahead) return quick;
+  const look = createThinker({ data: ahead.data, judge, dice: 6, halve: true, sure: 1, seed: ahead.seed, inside: { lean: createLeaning(learned) } });
+  return { ...quick, think: { steps: 4, within: 0.05, choose: (c) => (worthALook(c) ? look(c) : 0) } };
 }
