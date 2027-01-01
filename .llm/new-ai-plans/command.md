@@ -213,7 +213,7 @@ WHEN TO ASK
 
 HOW TO PLAY A MOVE OUT
 - imagineTurn from the redacted state, same dice for every option (SameDice), turns = 2: to the end of the enemy's next turn.
-- 'first' is only the step itself; the rest of the phase is played by the normal expert. Value = win chance of general-judge-2 mixed with the hand judge, as for charge.
+- 'first' is only the step itself; the rest of the phase is played by the normal expert. Value = win chance of general-judge-3 mixed with the hand judge, as for charge.
 - Give every option the same number of throws. Values are mean win chance minus that of the other options.
 
 MUST BE FIXED FIRST: THE IMAGINED DECK
