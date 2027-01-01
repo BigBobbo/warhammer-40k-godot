@@ -1,5 +1,6 @@
 // The shooting model's part (.llm/new-ai-plans/shooting.md): the list of moves, the random legal ones, what a card says of them, and a
 // whole game with made-up weights under the referee. Check 1 of the agreement for the shared shape is in general-action.test.ts.
+import { gunsLeft } from '@w40k/engine/rules';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTS, createActExpert, createActModel, createJudge } from '../src/index.ts';
@@ -46,13 +47,13 @@ function stand(at: Record<string, readonly (readonly [number, number])[]>, terra
 }
 const open = (): Look => stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1) });
 
-/** The guns each plan uses, and the targets each gun of a model is given: 04.02, one. */
-function oneTargetEach(b: Body, o: Option): void {
-  const used = new Set<string>();
+/** 04.02: every gun one target. A model is named for a gun no more often than it carries copies of it. */
+function oneTargetEach(look: Look, b: Body, o: Option): void {
+  const used = new Map<string, number>();
   for (const s of shootingPlan(o)!.shots!) for (const m of s.models) {
     const key = `${m}|${b.stats.ranged.find((c) => c.weapon.id === s.weapon)!.weapon.gun}`;
-    assert.ok(!used.has(key), `${o.label}: ${key} is used twice`);
-    used.add(key);
+    used.set(key, (used.get(key) ?? 0) + 1);
+    assert.ok(used.get(key)! <= gunsLeft(look.rules.state as Dict, b.id, m, s.weapon), `${o.label}: ${key} is used too often`);
   }
 }
 let seed = 1;
@@ -63,7 +64,7 @@ test('every listed and random plan gives a gun one target, and the rules accept 
   const b = look.world.bodies.get(SQUAD)!;
   const plans = [...shotIdeas(look, b), ...anyShots(look, b, 40, random)];
   assert.ok(plans.length > 10);
-  for (const o of plans) { oneTargetEach(b, o); const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+  for (const o of plans) { oneTargetEach(look, b, o); const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
 test('a gun with a close-quarters profile and another is not mixed with the model\'s other guns (24.07)', () => {
@@ -133,7 +134,18 @@ test('every copy of a gun counts: in the share of the guns and the expected dama
   assert.equal(one.of(WAGON).sent, 1 / 2);
   assert.equal(two.of(WAGON).sent, 2 / 3);
   assert.ok(Math.abs(two.of(WAGON).damage!.mean - 2 * one.of(WAGON).damage!.mean) < 1e-9);
-  for (const o of shotIdeas(two.look, two.b)) { const run = two.look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+  const random2 = anyShots(two.look, two.b, 60, random);
+  for (const o of [...shotIdeas(two.look, two.b), ...random2]) {
+    oneTargetEach(two.look, two.b, o);
+    const run = two.look.rules.rehearse(o.actions);
+    assert.ok(run.ok, `${o.label}: ${run.error}`);
+  }
+  // one model's two lascannons at two units: only the random moves do that, and each still counts once
+  const split = random2.map((o) => shootingPlan(o)!).find((p) => p.shots!.filter((s) => s.weapon.includes('lascannon')).length === 2 && p.shots!.every((s) => s.weapon.includes('lascannon') || s.target !== WAGON));
+  assert.ok(split, 'the copies are split somewhere');
+  const act = ACTS.shooting.card.actOf(two.look, split);
+  assert.ok(Math.abs(act.targets.reduce((a, t) => a + t.sent!, 0) - 1) < 1e-9);
+  assert.equal(act.targets.find((t) => t.unit === WAGON)!.damage!.mean, one.of(WAGON).damage!.mean, 'one lascannon at the wagon');
 });
 
 test('holding fire is on the list and keeps a hidden unit hidden', () => {
@@ -177,7 +189,7 @@ for (const [one, two, game] of [['marines', 'orks', 17046001], ['orks', 'custode
       for (const b of actors(look)) {
         for (const [kind, plans] of [['listed', [...shotIdeas(look, b), ...otherIdeas(look, b)]], ['random', anyShots(look, b, 5, random)]] as const) for (const o of plans) {
           count[kind]++;
-          if (shootingPlan(o)!.kind === 'shoot') oneTargetEach(b, o);
+          if (shootingPlan(o)!.kind === 'shoot') oneTargetEach(look, b, o);
           const run = look.rules.rehearse(o.actions);
           if (!run.ok) { count.refused++; why.push(`${o.label}: ${run.error}`); }
         }
