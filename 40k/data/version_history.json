@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.3",
+      "date": "2027-01-01",
+      "summary": "Web game: [CLEAVE] gives its extra attacks to every model that strikes",
+      "changes": [
+        "Several models fighting with a [CLEAVE] weapon each get the extra attacks, not just one of them.",
+        "The fight panel's attack count includes the [CLEAVE] attacks."
+      ]
+    },
+    {
       "version": "1.250.2",
       "date": "2027-01-01",
       "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",

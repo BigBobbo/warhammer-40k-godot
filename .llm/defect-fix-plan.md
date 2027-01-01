@@ -1947,6 +1947,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Not covered**: squads where only some models carry two (a Vanguard Veteran with two pistols): the list does not say which, so one. The trained nets' cards and `facts/threat.ts` still count one gun per model (their inputs must not change).
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-copies.test.ts` (dice). **Risk**: M.
 
+#### CLEAVE-PER-MODEL — [CLEAVE] dice are added once for a whole group of models
+- **Rule**: 11e 24.06 (txt:3621-3640): "Each time you gather attack dice for a [CLEAVE] weapon, if you only selected one target for all of that weapon's attacks, add X additional attack dice for every five models that were in the target unit in the Select Targets step (rounding down)."
+- **Class**: `rules bug`. Godot and the port add the dice once per assignment: five [CLEAVE 1] weapons into five models gain one die, not five.
+- **Fix (web)**: `engine/attack/melee.ts` `cleaveDice`, behind `!godotDefectOn(board,'CLEAVE-PER-MODEL')`: once for every striking model. The attack dialog's "≈ attacks" and damage breakdown count them too. In `FIXED_DEFECT_IDS`.
+- **Not covered**: the target's size is still read when the dice are rolled, not at Select Targets, so a second group counts fewer after the first group's kills (ranged [BLAST] does the same). Godot is unchanged.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/cleave-per-model.test.ts`. **Risk**: M.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
