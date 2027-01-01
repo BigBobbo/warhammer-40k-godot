@@ -113,6 +113,7 @@ A running list of tips, phase by phase. It has two uses: a guide for players, an
 | R6 | Order: charge first with the unit whose result decides what the others do | **Partly** |
 | R7 | The enemy may answer with Heroic Intervention from up to 12" away (15.11) | **No** |
 | R8 | Is a failed roll worth a Command Re-roll (15.02)? | **Yes** |
+| R11 | Declaring costs nothing: a failed roll changes nothing and after a good one you may still stay put (11.02). So declare with everyone who can, then decide | **Being built** (the trained charge model) |
 | R9 | A unit that can FLY may take to the skies on a charge: 2" less, but over walls and models (21.03) | **No.** The web game does not offer it on a charge |
 | R10 | Something in the way? Models can go round the corner if the roll is long enough | **In the new charge list** (today's AI knows straight lines only) |
 

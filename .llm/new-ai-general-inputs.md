@@ -458,10 +458,12 @@ web engine, not in the AI.
 
 **Switched on in the game (2027-01-01, approved by the user: "Yes, switch it on, fix both faults, then start charge"), 1.249.0.** Both versions of the new AI deploy with the model, keep 2, setup nudges off. The version that
 thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
+**Result of that match (2027-01-01, 15:02 UTC):** 300 games of mixed lists, 55.7% wins (51.8 to 59.5), +4.5 points a game (+2.4 to +6.6). Passed by rule D36, so the model stays in the thinking version too. Games that were not finished about 10 minutes
+after each helper's time limit are not counted (the cut was not the same to the minute on every helper, 10 to 26 minutes); nobody had read the results before the last file was in.
 Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
 unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
 The first version of (2), in the commit of 1.249.0, did not work: it read an older question, and its test had put the right one in its place. The next commit fixed it. Both matches (seeds 15436012 and 15460015) were played again with
-`match.ts` and end. Two helpers look for more stops with unseen units (`stop-17`, `stop-18`).
+`match.ts` and end. Two helpers looked for more stops with unseen units (`stop-17`, `stop-18`): 488 games, none.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
@@ -488,3 +490,40 @@ Written down before any result.
   The list is fixed first if the best random one beats the best listed one (95% range above 0). Same rule as for setup. "Declare or not" has two answers only, so nothing can be missing there.
 - **Check 3** is played against the player version of 1.249.0 (setup and movement models on), with the charge nudges off in the new version.
 - Seeds from 17,000,000.
+
+**Lessons and exam for charge, fixed before they are played (2027-01-01, 13:30 UTC):**
+
+- Lessons: jobs `cl-*`, mixed lists, `--mix=3,0,3,2 --dice=1 --share=0.5`: every charge that is rolled, and half of the "declare or not" questions. Aim: 30,000 decisions or more.
+- They may start before the "what's missing" check is in: each holds random legal ends of its own, so they stay right whatever the list becomes. Nothing is trained before that check is read.
+- Exam, never trained on and not looked at before the candidate is fixed in writing: `cx-*` mixed lists (aim 10,000 decisions), `cd-*` default lists, `cu-*` unseen units. Same settings.
+- Settings (size, learning rate, how many ends go to the judge, whether the model alone says who declares) are chosen on the lessons and in trial matches only (`ck-*`, `--rounds=1` allowed there, never for check 3).
+- Check 3: `cm-*` mixed, `cmd-*` default, `cmu-*` unseen lists, whole games, all finished games counted, read once all are in. Aim 13,000 mixed games, as for setup, because step 1 measured only a small room for charge (+2.4 points, 51.9% wins).
+- Retry rule as for setup: if a check fails, more lessons or other sizes, with exam games and matches nobody has looked at; every try is reported.
+
+**"What's missing" result for charge (2027-01-01, 15:05 UTC):** 359 charge moves from 52 games. The best random end is worth 0.5% win chance *less* than the best listed one (−1.2 to +0.2). By the rule above the list is not changed.
+Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today's first picks are worth +0.55% over the average way to end (+0.15 to +0.96), not charging −1.3% (−2.1 to −0.5).
+
+**Fixed at 15:08 UTC, before any exam game was read:** in the first 685 "declare or not" lessons 75% came out exactly the same either way: the roll failed, or the unit stayed put after it. Declaring costs nothing (11.02).
+- Questions whose answers all came to the same are left out of training and of the exam, for the model and for today's expert alike. The exam is also reported apart for "declare or not" and for the end of the move.
+- From the second round of lessons on (`cl-*b`, `cl-*c`), every unit that can declares in the lesson games (`--all`) and only one in ten "declare or not" questions is asked: more lessons about where to end. The exam games stay as they were planned.
+- Second round (29 helpers, the most that can run at once; 30 to 40 were refused, so `cl-30b` to `cl-40b` do not exist): `cl-<n>b` on helpers 1 to 24 (helper 23: `cl-23c`; its `cl-23b` was still without `--all`), 100 minutes each, seeds 17,760,000 + 20,000 per helper. Sixteen more helpers (25 to 40) join this round at 15:40 UTC, `cl-25b` to `cl-40b`, seeds 18,240,000 + 20,000 x (helper - 25). Matches for the charge model use seeds from 19,000,000.
+- **Trial matches `ck-*`, fixed 16:50 UTC, before there is a trial model:** the trial model `charge-trial-1` (first round of lessons only) against the player version, whole games, mixed lists, the same seeds from 19,000,000 for
+  four settings: 1, 3 or 6 ends to the judge with the model alone saying who declares, and 3 ends with both answers of "declare or not" to the judge. About 1,500 games each. **Rule:** the candidate uses the setting with the most
+  points a game; if that leads 3 ends / model alone by less than 0.3 points, it stays at 3 ends / model alone. Training settings: the one with the highest win chance above the average move in `trial-c1-*`, `trial-c2-*`; the nine nets mix the best ones.
+- State at 16:47 UTC: 1,121 games of the first round with 10,122 questions that are no tie, 378 games of the second with 4,317.
+- Game 17120004 (stopped after 79 minutes in `cw-20`) is replayed with a probe: not stuck, but one charge of a very large army with 20 listed ends and four throws each; its imagined turns finish one after the other.
+
+## Command, shooting and fight models (started 2027-01-01, approved by the user the same day, side by side with charge)
+
+Written down before anything is built.
+
+- **The position:** the same cards as for movement, setup and charge. Nothing is added to it. A new number about the position needs the user's approval first.
+- **The move:** these phases have moves of another kind ("this unit does this to that unit"), which the card of a movement can't say. The move is told with numbers of the approved kinds only: the cards of the unit that
+  acts and of the unit it acts on, before and after (after = as expected), the pair card between them, what kind of action it is, and what it costs or pays (Command Points, points). Every report lists this under "Different".
+- **The judge's estimate stays out of the input** (the user allowed that for movement only), and so does any hand-written value of a move (the "bonus" or the nudges of today's expert).
+- "What's missing" check before training, same rule as for setup and charge. Lessons, exam and matches are written down here before they are played.
+- Expectation, from step 1: no proven room in these three (51.0%, 46.8%, 48.0% wins with much harder thinking). They may well fail check 3; then that is the report.
+- Seeds and job names: shooting `sh?-*` from 21,000,000, fight `fi?-*` from 23,000,000, command `co?-*` from 25,000,000 (? = w what's missing, l lessons, x exam mixed, d exam default, u exam unseen, k trial matches, m check 3).
+- **If a check fails** (the user, 2027-01-01, 16:10 UTC: "keep going until all four phase models are done"; written down before any result of charge, command, shooting or fight): the same rule as for setup. Another try with
+  more lessons, another size or other settings of the same model, with exam games and matches nobody has looked at; every try is counted and reported, so that passing is not a matter of guessing often. Inputs, what it learns
+  from and the four checks stay as agreed. "Done" = all four checks passed. If a phase shows no room for a model of this kind, that is reported with the numbers as "failed"; nothing else takes its place.
