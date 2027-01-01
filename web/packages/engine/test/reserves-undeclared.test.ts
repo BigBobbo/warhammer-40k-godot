@@ -56,6 +56,14 @@ test('a unit with no legal place may go to reserves', () => {
   assert.equal(deploymentPhase.validate(ai, s, { ...reserve(ID), stuck_unit_fallback: true }).valid, true);
 });
 
+test('an AIRCRAFT over the caps still goes to reserves: it cannot be set up at all (23.01)', () => {
+  const { ctx, s } = rig(true, 12);
+  const u = (s.units as Obj)[ID];
+  u.meta.keywords = [...u.meta.keywords, 'AIRCRAFT'];
+  u.meta.points = 100000;
+  assert.equal(deploymentPhase.validate(ctx, s, reserve(ID)).valid, true);
+});
+
 test('faithful (Godot): reserves up to the caps', () => {
   const { ctx, s } = rig(false, 12);
   assert.equal(deploymentPhase.validate(ctx, s, reserve(ID)).valid, true);

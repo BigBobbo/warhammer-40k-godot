@@ -239,8 +239,8 @@ export function nextTurn(a: Body, d: Body, table: Table, tie: Tie = 'free'): Str
   const near = Math.max(0, g - move);
   const shoot = a.exact ? afterMove(a, d, table, undefined, tie) : guessed(a, d, table, g, near, tie);
   let reach = 0;
-  // an engaged unit cannot charge anybody else (11.02, 09.07)
-  if (tie !== 'stuck' && !isAircraft(a) && !isAircraft(d) && a.stats.melee.length > 0) {
+  // an engaged unit cannot charge anybody else (11.02, 09.07); one with Move "-" charges nobody, it only strikes what stands in range (02.02)
+  if (tie !== 'stuck' && !isAircraft(a) && !isAircraft(d) && a.stats.melee.length > 0 && (move > 0 || g <= 2)) {
     const need = g <= 2 ? 0 : near - 1;
     reach = need <= 0 ? 1 : twoD6(need) * 0.9;
   }

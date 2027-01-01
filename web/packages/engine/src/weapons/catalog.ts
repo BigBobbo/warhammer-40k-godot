@@ -250,6 +250,9 @@ function profileFromWeaponUncached(weapon: Dict, build: ProfileBuild = FAITHFUL_
 export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTables = {}, unitId = ''): AnyWeaponProfile {
   const fd = weaponId.indexOf('__fd');
   if (fd > 0) return getWeaponProfile(weaponId.substring(0, fd), board, tables, unitId);
+  // GODOT DEFECT LEADER-WEAPON fixed: "<character>~<id>" (data/loadout getUnitWeapons) is that character's own weapon
+  const tie = weaponId.indexOf('~');
+  if (tie > 0) return getWeaponProfile(weaponId.substring(tie + 1), board, tables, weaponId.substring(0, tie));
   const legacy = tables.legacy?.WEAPON_PROFILES;
   // Fixed D-CAT-1 (02.04: a unit's weapons are its datasheet's): the board's datasheet weapon first, the
   // legacy table only for an id no datasheet on the board has. GODOT DEFECT D-CAT-1 keeps the table first.

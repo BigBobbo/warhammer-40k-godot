@@ -13,6 +13,7 @@ import { hasEffectAdvanceAndCharge, hasEffectFallBackAndCharge } from '../../eff
 import { BaseMoveType, baseAfterMovingConditions } from './basic.ts';
 import { alive, distPx, flag, get, groupIds, isEmpty, modelsOf, onBattlefield, ownerOf, positioned, setFlag, unitOf, unitsOf, PX_PER_INCH } from './common.ts';
 import type { Dict, EndConditions, Eligibility, MoveEnv, MoveRng } from './common.ts';
+import { cannotBeMoved } from '../immobile.ts';
 
 /** ChargeMove11e.WITHIN_TOLERANCE_INCHES (= ChargePhase.MOVEMENT_CAP_EPSILON). */
 export const CHARGE_WITHIN_TOLERANCE_INCHES = 0.02;
@@ -84,6 +85,7 @@ export class ChargeMove extends BaseMoveType {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit) || !onBattlefield(unit)) return { eligible: false, reasons: ['unit not on the battlefield'] };
     if (env.eng.isUnitEngaged(unitId, board)) return { eligible: false, reasons: ['engaged units cannot declare a charge'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (truthy(flag(unit, 'turbo_boosted', false))) return { eligible: false, reasons: ['turbo boost locks charging this turn'] };
     if (truthy(flag(unit, 'ork11e_grab_it_no_charge', false))) return { eligible: false, reasons: ['GRAB IT: not eligible to declare a charge this turn'] };
     // GODOT DEFECT R5 (not copied): Godot asks CustodesAbilities only; the merged hook also
