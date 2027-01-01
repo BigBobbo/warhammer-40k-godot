@@ -9,7 +9,7 @@ import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, isBig, onTable } from '../facts/world.ts';
+import { asTarget, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
 import { extraMove } from './extra.ts';
@@ -88,13 +88,16 @@ export function aims(look: Look, b: Body): Aim[] {
 function shots(look: Look, prices: Prices, b: Body): Option[] {
   const all = aims(look, b);
   if (all.length === 0) return [];
+  // 03.03 / 19.03: a model has only its own keywords, so an attached MONSTER does not let the others mix pistols and guns.
+  // The engine asks the unit's own (bodyguard) keywords; b.stats has those of every attached unit as well.
+  const big = (((look.rules.state as Dict).units[b.id]?.meta?.keywords ?? []) as string[]).some((k) => ['MONSTER', 'VEHICLE'].includes(String(k).toUpperCase()));
   const targets = [...new Set(all.map((a) => a.target))];
   const seen = new Set<string>();
   const out: Option[] = [];
   // aim everything at each target in turn; guns that cannot reach it take their own best target
   for (const main of targets) {
     for (const split of [false, true]) {
-      const plan = choose(prices, all, main, split, b);
+      const plan = choose(prices, all, main, split, big);
       if (plan.length === 0) continue;
       const key = plan.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join();
       if (seen.has(key)) continue;
@@ -107,7 +110,7 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
     const guns = [...new Set([...all].sort((x, y) => y.damage.mean - x.damage.mean).map((a) => a.weapon.gun))];
     for (const one of targets) for (const two of targets) for (let n = 1; one !== two && n < guns.length; n++) {
       const first = new Set(guns.slice(0, n));
-      const plan = choose(prices, all.filter((a) => a.target === (first.has(a.weapon.gun) ? one : two)), one, false, b);
+      const plan = choose(prices, all.filter((a) => a.target === (first.has(a.weapon.gun) ? one : two)), one, false, big);
       const key = plan.map((a) => `${a.weapon.id}>${a.target.id}`).sort().join();
       if (plan.length === 0 || seen.has(key)) continue;
       seen.add(key);
@@ -118,7 +121,7 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
 }
 
 /** One target per gun. With `split`, a gun only joins in while the target is still likely to live. */
-function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean, b: Body): Aim[] {
+export function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean, big: boolean): Aim[] {
   const guns = new Map<string, Aim[]>();
   for (const a of all) guns.set(a.weapon.gun, [...(guns.get(a.weapon.gun) ?? []), a]);
   const dealt = new Map<Body, Damage>();
@@ -136,7 +139,7 @@ function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean,
     dealt.set(top.target, addDamage(dealt.get(top.target) ?? NO_DAMAGE, top.damage));
   }
   if (!plan.some((a) => a.target === main)) return [];
-  if (isBig(b)) return plan;
+  if (big) return plan;
   // 24.07: a model fires its [CLOSE-QUARTERS] weapons or its other guns, never both
   const cq = plan.filter((a) => a.weapon.closeQuarters);
   const rest = plan.filter((a) => !a.weapon.closeQuarters);
