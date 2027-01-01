@@ -615,6 +615,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
   four settings as written down at 16:50 UTC, with the same rule. They are played on the newest main branch, the same code on both sides. Once 30,000 decisions are in, most of the lesson machines go on with the other phases and the exams; the candidate is trained on every charge lesson there is.
 - 23:30 UTC: `charge-trial-2` is trained (20,769 decisions of 2,009 games; helper 17, b41cb5fed). Trial matches, 100 minutes on two machines a setting, mixed lists, whole games, against the player version on the same code: `ck-k3-*` (helpers 3, 4), `ck-k1-*` (6, 7),
   `ck-k6-*` (15, 21), `ck-j3-*` (10, 13; the judge has the last word on declaring). Every setting plays the same seeds: 19,000,000 on its first machine, 19,020,000 on its second. All finished games are counted once all are in. Rule as written down at 16:50 UTC.
+- 23:40 UTC: 27,214 decisions of 3,024 games. Helpers 24 (fight), 25 (command), 27 (shooting) and 28 (`cnx-28`, seeds 34,820,000) leave the charge lessons; 5, 8, 9, 14, 16, 18 go on until 30,000 are in.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
