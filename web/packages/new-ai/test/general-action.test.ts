@@ -7,15 +7,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { ACTS, createActExpert, createActModel, createBrain, FIRST_TEAM, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
-import type { ActPhase, Host, Seat } from '../src/index.ts';
-import { bestActs } from '../src/acts/part.ts';
+import type { ActPhase, Host, Look, Seat } from '../src/index.ts';
+import { asJudged, bestActs } from '../src/acts/part.ts';
+import { commandIdeasFor } from '../src/acts/command.ts';
+import { fightPlan } from '../src/acts/fight.ts';
 import { createActCrowd } from '../src/cards/act-lanes.ts';
 import { cardsOf, NAMES } from '../src/cards/build.ts';
 import type { Kind, SideCards, UnitCard } from '../src/cards/build.ts';
 import type { PackedLayer } from '../src/cards/net.ts';
+import { damageOf } from '../src/facts/attack.ts';
 import { tableOf } from '../src/facts/table.ts';
-import { onTable, readWorld } from '../src/facts/world.ts';
+import { asTarget, onTable, readWorld } from '../src/facts/world.ts';
 import type { Body, Carried } from '../src/facts/world.ts';
+import { generateWeaponId } from '@w40k/engine/data';
 import { Phase } from '@w40k/engine/state';
 import { ActReader, actNumbers, createGeneralActionModel, TARGET_NUMBERS } from '../src/models/general-action.ts';
 import type { ActCard, Plan, Sight } from '../src/models/general-action.ts';
@@ -23,6 +27,9 @@ import { Rules } from '../src/rules.ts';
 import { SameDice } from '../src/same-dice.ts';
 import { madeUpActs, plain } from './support/card-weights.ts';
 import { atMovement } from './support/start.ts';
+import { mixed, same } from '../scripts/acts/hook.ts';
+import type { Ask } from '../scripts/acts/hook.ts';
+import { shootingHook } from '../scripts/acts/shooting.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
@@ -146,6 +153,49 @@ test('the card of a move: who acts, on whom, what is expected of it', () => {
   assert.equal(at('command', plans.command[1]!).n('act.cp'), 0);
 });
 
+test('an Attached unit: each part strikes with its own weapon, though the other carries one of the same name', () => {
+  const own = fighter.stats.melee[0]!;
+  const model = fighter.models[0]!;
+  const big = { ...own, unit: 'LEADER', models: [model.id], weapon: { ...own.weapon, skill: 2, s: 12, attacks: [[9, 1]] as const } };
+  const led: Sight = { ...now, world: { ...w, bodies: new Map(w.bodies).set(fighter.id, { ...fighter, parts: [fighter.id, 'LEADER'], stats: { ...fighter.stats, melee: [own, big] } }) } };
+  const option = (...parts: string[]) => ({ by: 'fight', label: '', outcomes: [], actions: parts.map((unit_id) => ({ type: 'ASSIGN_ATTACKS', unit_id, target_id: foes[0]!.id, weapon_id: own.weapon.id, attacking_models: [model.id] })) });
+  const dealt = (...parts: string[]): number => ACTS.fight.card.actOf(led, fightPlan(option(...parts))!).targets[0]!.damage!.mean;
+  const [small, large] = [own, big].map((c) => damageOf(c.weapon, 1, asTarget(foes[0]!), {}).mean);
+  assert.ok(large! > small! * 1.2);
+  assert.ok(Math.abs(dealt(fighter.id) - small!) < 1e-9);
+  assert.ok(Math.abs(dealt('LEADER') - large!) < 1e-9);
+  assert.ok(Math.abs(dealt(fighter.id, 'LEADER') - small! - large!) < 1e-9);
+  // the game's other way to write a melee weapon
+  const byId = { ...option('LEADER'), actions: option('LEADER').actions.map((a) => ({ ...a, weapon_id: generateWeaponId(own.weapon.id, 'Melee') })) };
+  assert.ok(Math.abs(ACTS.fight.card.actOf(led, fightPlan(byId)!).targets[0]!.damage!.mean - large!) < 1e-9);
+});
+
+test('a move shows the Command Points it really costs or brings', () => {
+  const cp = (phase: ActPhase, plan: Plan | null): number => Math.round((ACTS[phase].card.actOf(now, plan!).after.cp[1] - w.cp[1]) * 100) / 100;
+  const does = (a: Dict) => ({ by: '', label: '', actions: [a], outcomes: [] });
+  assert.equal(cp('fight', fightPlan(does({ type: 'USE_EPIC_CHALLENGE', unit_id: fighter.id }))), -1, '15.03');
+  assert.equal(cp('fight', fightPlan(does({ type: 'USE_COUNTER_OFFENSIVE', unit_id: fighter.id }))), -2, '15.12');
+  const drop = { type: 'DISCARD_SECONDARY', mission_index: 0 };
+  // the list reads what a discard brings from the game's own rehearsal of it
+  const discard = (gain: number): Plan => {
+    const rehearse = (_actions: unknown, look: (state: Dict) => void) => { const s = structuredClone(now.rules.state) as Dict; s.players['1'].cp = Number(s.players['1'].cp) + gain; look(s); return { ok: true, played: 1 }; };
+    const look = { world: { ...w, phase: Phase.SCORING }, seat: 1, offers: [drop], rules: { ctx: now.rules.ctx, state: now.rules.state, rehearse } } as unknown as Look;
+    return commandIdeasFor(look, null).find((i) => i.plan.kind === 'discard a card')!.plan;
+  };
+  assert.equal(cp('command', discard(1)), 1);
+  assert.equal(cp('command', discard(0)), 0);
+});
+
+test('lessons: one move counts once, however its models are listed', () => {
+  const plan = (models: string[], x = 1): Plan => ({ kind: 'shoot', unit: 'a', shots: [{ weapon: 'g', target: 't', models }], to: { 0: { x, y: 2 } } });
+  assert.equal(same(plan(['0', '1'])), same(plan(['1', '0'])));
+  assert.equal(same(plan(['0'], 1.001)), same(plan(['0'], 1.002)));
+  assert.notEqual(same(plan(['0', '1'])), same(plan(['0', '2'])));
+  const as = (models: string[]) => ({ plan: plan(models), option: { by: '', label: '', actions: [{ type: 'X' }], outcomes: [] } });
+  const ask = { today: () => 0.5, legal: (o: unknown) => o, random: () => 0, mix: { first: 1, grid: 1, random: 2 } } as unknown as Ask;
+  assert.deepEqual(mixed(ask, { today: [as(['0', '1'])], random: () => [as(['1', '0']), as(['0'])] }).map((m) => m.from), ['first', 'random']);
+});
+
 test('every number on the card of a move says what it is and which approved group it is of', () => {
   for (const phase of PHASES) {
     const all = [...actNumbers(ACTS[phase].card), ...TARGET_NUMBERS];
@@ -206,11 +256,29 @@ test('the best few go to the judge without what today\'s expert adds by hand', (
   assert.ok(got.slice(2).every((o) => o.outcomes[0]!.bonus! <= -2), 'the others only if the rules refuse the best');
 });
 
+test('the judge is told what a move costs along with what it achieves', () => {
+  const plan: Plan = { kind: 'overwatch', unit: gunner.id, target: foes[0]!.id };
+  const hurt = { ...w, bodies: new Map([...w.bodies].filter(([id]) => id !== foes[0]!.id)) };
+  const option = (world: typeof w) => ({ by: 'shooting', label: '', actions: [{ type: 'X' }], outcomes: [{ p: 1, world, bonus: -0.01 }] });
+  const told = (world: typeof w) => asJudged(now as never, ACTS.shooting.card, { plan, option: option(world) }).outcomes[0]!;
+  assert.deepEqual([told(hurt).world.cp[1], told(hurt).world.cp[2], told(hurt).bonus], [w.cp[1] - 1, w.cp[2], 0]);
+  assert.equal(told({ ...hurt, cp: { ...w.cp, 1: 0 } }).world.cp[1], 0, 'not twice');
+  const missed = asJudged(now as never, ACTS.shooting.card, { plan, option: { ...option(hurt), outcomes: [{ p: 0.6, world: w }, { p: 0.4, world: hurt }] } });
+  assert.deepEqual(missed.outcomes.map((x) => x.world.cp[1]), [w.cp[1] - 1, w.cp[1] - 1], 'paid for when it misses too');
+  assert.equal(told(w).world, w, 'where today\'s list shows nothing of it the model\'s order decides');
+});
+
 test('a game goes on with a model in each of the three phases', () => {
   const game = atMovement(7);
   const asked = new Set<string>();
+  const held: number[] = [];
+  /** A lesson at a moment when today's expert would rather end the phase than shoot. */
+  const lesson = (look: Look): void => {
+    const l = shootingHook.consider({ look, seat: look.seat, question: null, today: (o) => (o.actions[0]!.type === 'END_SHOOTING' ? 0.9 : 0.5), legal: (o) => (look.rules.rehearse(o.actions).ok ? o : null), random: () => 0.3, due: () => true, mix: { first: 2, grid: 1, random: 1 } });
+    if (l) held.push(l.moves.find((m) => m.from === 'stay')!.now);
+  };
   const seats = ([1, 2] as const).map((seat: Seat) => {
-    const experts = Object.fromEntries(PHASES.map((p) => { const e = createActExpert(p, createActModel(p, madeUpActs(3, ACTS[p].card)), 2); return [p, { ...e, suggest: (look) => { asked.add(p); return e.suggest(look); } } satisfies typeof e]; }));
+    const experts = Object.fromEntries(PHASES.map((p) => { const e = createActExpert(p, createActModel(p, madeUpActs(3, ACTS[p].card)), 2); return [p, { ...e, suggest: (look) => { asked.add(p); if (p === 'shooting') lesson(look); return e.suggest(look); } } satisfies typeof e]; }));
     const host: Host = { state: () => game.state, waitingOn: () => game.waitingOn(), questions: () => game.openDecisions().filter((d) => d.player === seat), send: (a) => game.submit(seat, a) as never, answer: (q, a) => game.decide(seat, q.id, a) as never };
     return { ai: new NewAiSeat(createBrain({ data: game.ctx.data as never, seat, seed: seat, experts })), host };
   });
@@ -219,6 +287,7 @@ test('a game goes on with a model in each of the three phases', () => {
   for (let n = 0; n < 1500 && !(Number(game.state.meta.active_player) !== start && Number(game.state.meta.phase) > Phase.COMMAND); n++) if (!seats.some((s) => s.ai.act(s.host))) break;
   assert.notEqual(Number(game.state.meta.active_player), start, 'the turn came to its end');
   assert.deepEqual([...asked].sort(), ['command', 'fight', 'shooting']);
+  assert.ok(held.length > 0 && held.every((v) => v === 0.9), 'lessons: today\'s score for holding fire is what ending the phase is worth to it');
   assert.ok(seats.every((s) => s.ai.stats.refused.length === 0), seats.flatMap((s) => s.ai.stats.refused).join('; '));
   assert.ok(FIRST_TEAM.shooting.name === 'shooting', 'today\'s experts are as they were');
 });
@@ -284,10 +353,17 @@ test('training gives the same score for the same move as the game', { skip: torc
         .map(([from, plan], j) => ({ from, plan, now: 0.5 + j / 100, judge: 0.5, v: [[0.5, 0.4 + ((i * 7 + j * 3) % 10) / 50], [0.5, 0.5]] })),
     }));
     assert.ok(decisions.length > 1);
-    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify({ seed, phase: 'shooting', commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions })));
+    const written = { seed, phase: 'shooting', commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions };
+    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify(written)));
     assert.match(run('node', '--no-warnings', 'scripts/deal-acts.ts', `${dir}/a.bin`, `${dir}/p1.json.gz`), new RegExp(`shooting: 1 games, ${decisions.length} decisions, ${decisions.length * 6} moves`));
     // the same file twice: rows of the second are counted on from the first
     run('python3', 'training/movement.py', `${dir}/a.bin`, `${dir}/a.bin`, '--start', 'weights/general-judge-2.json', '--epochs', '2', '--threads', '1', '--out', `${dir}/w.json`, '--answers', `${dir}/answers.json`);
+    // a file of exam games among those to learn from
+    const bin = readFileSync(`${dir}/a.bin`);
+    const at = bin.indexOf('"exam":false');
+    writeFileSync(`${dir}/x.bin`, Buffer.concat([bin.subarray(0, at), Buffer.from('"exam":true '), bin.subarray(at + 12)]));
+    const refused = spawnSync('python3', ['training/movement.py', `${dir}/x.bin`, '--start', 'weights/general-judge-2.json', '--epochs', '1', '--threads', '1', '--out', `${dir}/x.json`], { cwd: here, encoding: 'utf8' });
+    assert.match(refused.stderr, /exam games are never learned from/);
     const k = JSON.parse(readFileSync(`${dir}/w.json`, 'utf8')) as Dict;
     assert.deepEqual([k.kind, k.phase], ['general action', 'shooting']);
     const said = run('node', '--no-warnings', 'scripts/deal-acts.ts', `${dir}/b.bin`, `--check=${dir}/w.json:${dir}/answers.json`, `${dir}/p1.json.gz`, `${dir}/p1.json.gz`);

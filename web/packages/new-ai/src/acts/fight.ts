@@ -13,13 +13,16 @@ import type { Dict } from '../position.ts';
 import { harmed } from './part.ts';
 import type { ActPart } from './part.ts';
 
-/** Which models strike whom with what. `unit`: the part of the unit they belong to; `weapon`: as the unit's cards name it. */
+/** Which models strike whom with what. `unit`: whose models they are, in an Attached unit: its leader may carry a weapon of the same name with a profile
+ *  of its own (02.04). `weapon`: as the unit's cards name it; the game takes a melee weapon by that name and by the id it makes of it. */
 export interface Blow { readonly unit?: string; readonly weapon: string; readonly target: string; readonly models: readonly string[] }
 export type FightPlan = Plan & {
   readonly kind: (typeof KINDS)[number]; readonly unit?: string; readonly blows?: readonly Blow[];
   /** Where models end, by "index" for the unit's own and "unit:index" for its characters' (as the game writes them). */
   readonly to?: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
   readonly objective?: string;
+  /** Command Points it costs (less than 0). */
+  readonly cp?: number;
 };
 
 const KINDS = ['pile in', 'overrun', 'consolidate', 'stand', 'fight next', 'strike', 'pass', 'epic challenge', 'counteroffensive', 'decline', 'end'] as const;
@@ -76,7 +79,7 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
     const hits = new Map<Body, Damage>();
     const sent = new Map<Body, Set<string>>();
     for (const s of p.blows) {
-      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.weapon.id === s.weapon && (!s.unit || c.unit === s.unit))?.weapon];
+      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.unit === (s.unit ?? c.unit) && (c.weapon.id === s.weapon || generateWeaponId(c.weapon.id, 'Melee') === s.weapon))?.weapon];
       if (!d || !weapon) continue;
       hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, damageOf(weapon, s.models.length, asTarget(d), { charged: Boolean(b.flags.charged_this_turn) })));
       const who = sent.get(d) ?? new Set<string>();

@@ -15,6 +15,8 @@ import { tableOf } from '../src/facts/table.ts';
 import { readWorld } from '../src/facts/world.ts';
 import { custodesSeat } from '../src/judge/features.ts';
 import { keyOf } from '../src/leanings.ts';
+import { ACTS } from '../src/acts/index.ts';
+import { asJudged } from '../src/acts/part.ts';
 import type { ActPhase, Plan } from '../src/models/general-action.ts';
 import { Rules } from '../src/rules.ts';
 import { newRoom } from '../test/support/game.ts';
@@ -77,9 +79,10 @@ if (import.meta.main) {
       return o.outcomes.reduce((q, x) => q + x.p * (look.judge.winChance(x.world, look.seat) + (x.bonus ?? 0) * times), 0) + add;
     };
     const legal = (look: Look) => (o: Option): Option | null => {
-      if (o.actions.length === 0) return null;
-      const run = look.rules.rehearse(o.actions);
-      return run.ok ? { ...o, actions: o.actions.slice(0, run.played) } : null;
+      const exact = o.finish ? o.finish() : o;
+      if (!exact || exact.actions.length === 0) return null;
+      const run = look.rules.rehearse(exact.actions);
+      return run.ok ? { ...exact, actions: exact.actions.slice(0, run.played), finish: undefined } : null;
     };
     /** Plays an option out with each of the throws: the win chance at the end of every turn. */
     const playOut = (look: Look, question: Decision | null, base: number) => {
@@ -115,15 +118,16 @@ if (import.meta.main) {
         if (!lesson) return;
         const t1 = performance.now();
         const play = playOut(look, question, Math.floor(random() * 1e9));
-        decisions.push({ step: actions.length, seat, round: look.world.round, unit: lesson.unit, type: lesson.type, listed: lesson.listed, moves: lesson.moves.map((m): TriedAct => ({ from: m.from, plan: m.plan, now: r5(m.now), judge: r5(plain(look, m.option)), v: play(m.option) })) });
+        decisions.push({ step: actions.length, seat, round: look.world.round, unit: lesson.unit, type: lesson.type, listed: lesson.listed, moves: lesson.moves.map((m): TriedAct => ({ from: m.from, plan: m.plan, now: r5(m.now), judge: r5(plain(look, asJudged(look, ACTS[phase].card, m))), v: play(m.option) })) });
         playing += performance.now() - t1;
       };
-      const today = FIRST_TEAM[phase];
-      const movement = quickMovement();
-      const teacher: Expert = { ...today, suggest: (look) => { consider(look, null); return today.suggest(look); }, ...(hook.claims ? { claims: hook.claims } : {}), ...(today.answer ? { answer: (look, d) => { consider(look, d); return (hook.claims?.(d) ? movement : today).answer!(look, d); } } : {}) };
+      /** Today's expert, whose decisions are looked at before it makes them: every one of this phase's, and the questions the model claims elsewhere. */
+      const watched = (e: Expert, own: boolean): Expert => ({ ...e, ...(own ? { suggest: (look) => { consider(look, null); return e.suggest(look); } } : {}), ...(e.answer ? { answer: (look, d) => { if (own || hook.claims?.(d, look.world)) consider(look, d); return e.answer!(look, d); } } : {}) });
+      const team = { ...FIRST_TEAM, movement: quickMovement() };
+      const experts = Object.fromEntries(Object.entries(team).map(([k, e]) => [k, watched(e, k === phase)]));
       const host = { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host;
       // the game between the lessons: one unit's moves at a time instead of everyone's before every move, several times faster
-      return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement, [phase]: teacher } })), host };
+      return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts })), host };
     });
     try { for (let n = 0; !room.state.meta.game_ended && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
     if (decisions.length === 0) continue;

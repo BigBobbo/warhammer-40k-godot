@@ -48,7 +48,9 @@ export const shootingHook: Hook = {
     const mine = today.filter((m) => m.plan.unit === b.id);
     const list = planned([...shotIdeas(look, b), ...otherIdeas(look, b)]);
     const stay = planned([holdIdea(look, b)])[0]!;
-    const moves: Move[] = mixed(ask, { today: mine, list, random: (n) => planned(anyShots(look, b, n, ask.random)).map((m) => expected(ask, shootingPart.card, m.plan, m.option)), stay });
+    // today's expert holds a unit's fire by ending the phase: when that is worth more to it than any shot
+    const end = today.find((m) => m.plan.kind === 'end');
+    const moves: Move[] = mixed(ask, { today: mine, list, random: (n) => planned(anyShots(look, b, n, ask.random)).map((m) => expected(ask, shootingPart.card, m.plan, m.option)), stay: { ...stay, ...(end ? { now: ask.today(end.option) } : {}) } });
     if (moves.length === 0) return null;
     // what today's expert would do with one or two other units instead
     for (const other of some(ask.random, units.filter((x) => x !== b), 2)) {
