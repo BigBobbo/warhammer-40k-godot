@@ -425,6 +425,12 @@ export function validateConsolidate(rt: FightRt, action: Dict): Validation {
   const mode = String(sel.mode);
   if (Object.keys(movements).length === 0) return ok;
   if (mode === '') return bad('no consolidation mode applies — the unit cannot move (12.08)');
+  // GODOT DEFECT CONSOLIDATE-OTHERWISE: a mode named in the action that does not apply is silently replaced. Fixed: 12.08
+  // "you must select this mode" -- the move is refused
+  const named = String(get(action, 'chosen_mode', ''));
+  if (!godotDefect(rt.ctx, 'CONSOLIDATE-OTHERWISE') && named !== '' && named !== mode && sel.mandatory && String(get(sel, 'free_choice_source', '')) === '') { // GODOT DEFECT CONSOLIDATE-OTHERWISE fixed
+    return bad(`This unit must make ${mode === 'objective' ? 'an Objective' : mode === 'engaging' ? 'an Engaging' : 'an Ongoing'} Consolidation, not ${named} (12.08)`);
+  }
   const chosen = String(get(action, 'chosen_objective', ''));
   const ctx = tmpl.beforeMoving(rt.moveEnv, uid, folded, null, { mode, chosen_objective: chosen });
   if (Object.prototype.hasOwnProperty.call(ctx, 'error')) return bad(String(ctx.error));

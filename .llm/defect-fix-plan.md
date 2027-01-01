@@ -1921,6 +1921,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'CONSOLIDATE-CHOICE')` a move is legal if it is legal for one choice of targets (`selections` in `move-rules.ts`; an action may name its own in `chosen_targets`), the drag preview follows (`preview.ts`), and the Objective mode ends unengaged (`rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
 
+#### CONSOLIDATE-OTHERWISE — a unit within 3" of an enemy can be moved to an objective
+- **Rule**: 11e 12.08, BEFORE MOVING: "Engaging Consolidation: Otherwise, if your unit is within 3" of one or more enemy units, you must select this mode"; "Objective Consolidation: Otherwise, if your unit is within 3" of one or more objectives, you must select this mode" (read 2027-01-01).
+- **Class**: `rules bug`. The 3" is measured with Godot's distance, up to 0.14" long between bases that are not round, so a unit 2.96" off gets the Objective mode; and an action naming a mode that does not apply is accepted and judged as the one that does.
+- **Fix (web)**: behind `!godotDefect(ctx,'CONSOLIDATE-OTHERWISE')` the enemies within 3" are found with the distance between the bases as drawn (`outlineDistancePx`, `rules/state-geometry.ts`; `rules/movetypes/fight-moves.ts`), and a mandatory mode cannot be named otherwise (`phases/fight/validate.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L. The same long reading still applies to every other distance between such bases.
+
 #### EPIC-ONE-MODEL — Epic Challenge gives [PRECISION] to the whole attached unit
 - **Rule**: 11e 15.03: "Select one CHARACTER model in your unit. Until the end of the phase, that model's melee weapons have the [PRECISION] ability."
 - **Class**: `rules bug`. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
