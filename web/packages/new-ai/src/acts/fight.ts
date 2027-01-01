@@ -20,6 +20,8 @@ export type FightPlan = Plan & {
   /** Where models end, by "index" for the unit's own and "unit:index" for its characters' (as the game writes them). */
   readonly to?: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
   readonly objective?: string;
+  /** Command Points it costs (less than 0). */
+  readonly cp?: number;
 };
 
 const KINDS = ['pile in', 'overrun', 'consolidate', 'stand', 'fight next', 'strike', 'pass', 'epic challenge', 'counteroffensive', 'decline', 'end'] as const;

@@ -53,7 +53,7 @@ STEPS
 2. Make the legal list of moves (in your expert or your acts file), each an Idea {plan, option}. The option's outcomes are the expected worlds the judge will see; leave bonus out.
 3. Your part's expert({model, keep}): hand the ideas to bestActs(). Steps that only move things along stay with today's expert. Use claims() for questions that come outside your phase.
 4. scripts/acts/<phase>.ts: choose the decision, call ask.due(name) for the share, and give mixed() the lists `today`, `list` (the model's whole list), `random` (legal moves not on it) and `stay`. Wrap options made by hand with expected(), otherwise the judge scores an unchanged battle.
-5. Try it: acts.ts, deal-acts.ts, movement.py --check, movement.py --start weights/general-judge-2.json --epochs 2 --out (scratch), deal-acts.ts --check, one match.ts game.
+5. Try it: acts.ts, deal-acts.ts, movement.py --check, movement.py --start weights/general-judge-3.json --epochs 2 --out (scratch), deal-acts.ts --check, one match.ts game.
 6. Tests: copy the style of test/general-action.test.ts; madeUpActs(seed, card, members) gives made-up weights.
 
 DO NOT TOUCH: src/models/general-action.ts, src/acts/index.ts, src/acts/part.ts, src/cards/*, src/brain.ts, src/imagine.ts, src/same-dice.ts, src/index.ts, src/experts/types.ts, src/experts/shared.ts, src/experts/stratagems.ts, scripts/acts.ts, scripts/acts/hook.ts, scripts/acts/index.ts, scripts/deal-acts.ts, scripts/match.ts, scripts/moves.ts, scripts/farm.sh, training/*, test/general-action.test.ts, test/support/*. If one of them has to change, say so, so that it is changed once for all three. Do not commit weights.
