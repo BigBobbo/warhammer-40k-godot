@@ -468,7 +468,9 @@ export function fightIdeas(look: Look, b: Body, step_: FightStep, any?: Any): Fi
   }
 
   // 12.08 Objective consolidation
-  if (step_ === 'CONSOLIDATE') {
+  // 12.08 "Otherwise": only for a unit that is not engaged and has no enemy unit within 3" (the engine does not check this;
+  // BLUR: our distance between oval bases can read a hair too long)
+  if (step_ === 'CONSOLIDATE' && now.length === 0 && !enemies(look).some((e) => bodyGap(b, e) <= 3 * PX + BLUR)) {
     const { table } = look.world;
     for (const o of table.objectives) {
       if (!b.models.some((m) => table.toObjective(m.base, o) <= 3 * PX)) continue;

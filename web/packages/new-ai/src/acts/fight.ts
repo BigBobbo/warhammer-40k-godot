@@ -49,7 +49,9 @@ export function fightPlan(o: Option, look?: Look): FightPlan | null {
         const weapon = b?.stats.melee.find((c) => c.unit === String(x.unit_id) && generateWeaponId(c.weapon.id, 'Melee') === String(x.weapon_id))?.weapon.id ?? String(x.weapon_id);
         return { unit: String(x.unit_id), weapon, target: String(x.target_id), models: (x.attacking_models as unknown[]).map((i) => String((look?.rules.state.units as Dict | undefined)?.[String(x.unit_id)]?.models?.[Number(i)]?.id ?? i)) };
       });
-      return { kind: 'strike', unit: blows[0]!.unit!, blows };
+      // the whole unit, as on the model's list, also when only its character strikes: else the lessons hold the same move twice
+      const whole = look && [...look.world.bodies.values()].find((y) => y.parts.includes(blows[0]!.unit!));
+      return { kind: 'strike', unit: whole?.id ?? blows[0]!.unit!, blows };
     }
     case 'SKIP_UNIT': return { kind: 'pass', unit };
     case 'USE_EPIC_CHALLENGE': return { kind: 'epic challenge', unit };
@@ -79,6 +81,7 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
     const hits = new Map<Body, Damage>();
     const sent = new Map<Body, Set<string>>();
     for (const s of p.blows) {
+      // the game takes a melee weapon by its name and by the id it makes of that
       const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.unit === (s.unit ?? c.unit) && (c.weapon.id === s.weapon || generateWeaponId(c.weapon.id, 'Melee') === s.weapon))?.weapon];
       if (!d || !weapon) continue;
       hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, damageOf(weapon, s.models.length, asTarget(d), { charged: Boolean(b.flags.charged_this_turn) })));
@@ -94,5 +97,5 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   return { kind: p.kind, unit: b.id, targets: facing(world, b).map((d): ActTarget => ({ unit: d.id })), after: COST[p.kind] ? { ...world, cp: { ...world.cp, [seat]: world.cp[seat] - COST[p.kind]! } } : world };
 }
 
-const card: ActCard = { phase: 'fight', kinds: KINDS, more: [], battle: false, actOf };
+const card: ActCard = { phase: 'fight', kinds: KINDS, more: [], battle: [], actOf };
 export const fightPart: ActPart = { card, expert: createFightExpert };
