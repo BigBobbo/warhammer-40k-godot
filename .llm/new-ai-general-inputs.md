@@ -499,3 +499,6 @@ Written down before any result.
 - Settings (size, learning rate, how many ends go to the judge, whether the model alone says who declares) are chosen on the lessons and in trial matches only (`ck-*`, `--rounds=1` allowed there, never for check 3).
 - Check 3: `cm-*` mixed, `cmd-*` default, `cmu-*` unseen lists, whole games, all finished games counted, read once all are in. Aim 13,000 mixed games, as for setup, because step 1 measured only a small room for charge (+2.4 points, 51.9% wins).
 - Retry rule as for setup: if a check fails, more lessons or other sizes, with exam games and matches nobody has looked at; every try is reported.
+
+**"What's missing" result for charge (2027-01-01, 15:05 UTC):** 359 charge moves from 52 games. The best random end is worth 0.5% win chance *less* than the best listed one (−1.2 to +0.2). By the rule above the list is not changed.
+Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today's first picks are worth +0.55% over the average way to end (+0.15 to +0.96), not charging −1.3% (−2.1 to −0.5).
