@@ -10,7 +10,7 @@ export const commandHook: Hook = {
   phase: 'command',
   consider(ask) {
     const options: readonly Option[] = ask.question ? commandExpert.answer!(ask.look, ask.question) : commandExpert.suggest(ask.look);
-    const today = options.flatMap((option): { plan: Plan; option: Option }[] => { const plan = commandPlan(option); return plan ? [{ plan, option }] : []; });
+    const today = options.flatMap((option): { plan: Plan; option: Option }[] => { const plan = commandPlan(option, ask.look); return plan ? [{ plan, option }] : []; });
     const type = ask.question?.kind ?? (today.some((m) => m.option.actions[0]!.type === 'END_SCORING') ? 'end of the turn' : 'Command phase');
     if (today.length < 2 || !ask.due(`${type} ${today.map((m) => m.plan.kind).join()}`)) return null;
     const moves = mixed(ask, { today, stay: today.find((m) => m.plan.kind === 'end' || m.plan.kind === 'decline') ?? null });
