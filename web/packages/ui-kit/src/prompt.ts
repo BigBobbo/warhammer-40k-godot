@@ -787,14 +787,18 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   if (result.trigger_epic_challenge === true) {
     const uid = String(result.epic_challenge_unit_id ?? unitOf());
     const p = Number(result.epic_challenge_player ?? player);
+    // 15.03 "Select one CHARACTER model in your unit": with two of them, the player picks
+    const characters = (Array.isArray(result.epic_challenge_characters) ? result.epic_challenge_characters : []) as Dict[];
     return {
       key: `result:epic:${uid}`,
       dialog: 'EpicChallengeDialog',
       variant: 'choose',
       player: p,
       title: 'Epic Challenge',
-      body: `${unitLabel(state, uid)}: use EPIC CHALLENGE (1 CP) — its melee attacks gain [PRECISION]?`,
-      options: [{ id: 'use', label: 'Use Epic Challenge', tone: 'primary', highlight: [uid], action: { type: 'USE_EPIC_CHALLENGE', unit_id: uid, player: p } }],
+      body: `${unitLabel(state, uid)}: use EPIC CHALLENGE (1 CP) — ${characters.length > 1 ? 'one CHARACTER\'s' : 'its'} melee attacks gain [PRECISION]?`,
+      options: characters.length > 1
+        ? characters.map((c) => ({ id: `use:${String(c.unit_id)}`, label: `Epic Challenge: ${String(c.name)}`, tone: 'primary' as const, highlight: [String(c.unit_id)], action: { type: 'USE_EPIC_CHALLENGE', unit_id: uid, character_id: String(c.unit_id), player: p } }))
+        : [{ id: 'use', label: 'Use Epic Challenge', tone: 'primary', highlight: [uid], action: { type: 'USE_EPIC_CHALLENGE', unit_id: uid, player: p } }],
       decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_EPIC_CHALLENGE', unit_id: uid, player: p } },
     };
   }

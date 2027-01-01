@@ -8,6 +8,8 @@ import type { PhasePlugin } from '../driver/interfaces.ts';
 import type { AiContext } from '../context.ts';
 import { NotPortedError } from '../context.ts';
 import { swAiCommandAction } from '@w40k/engine/codex';
+import { godotDefect } from '@w40k/engine/engine';
+import { secondarySwapped } from '@w40k/engine/phases/command';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { addThinkingStep, recordChoice } from '../records.ts';
@@ -301,6 +303,13 @@ export function decideCommand(c: AiContext, snapshot: Dict, available: readonly 
   }
 
   const replace = available.filter((a) => get(a, 'type', null) === 'REPLACE_SECONDARY_MISSION');
+  // GODOT DEFECT SECONDARY-SWAP: Godot swaps a card, then looks at the stratagems. Fixed: the swap is the last thing in the
+  // Command phase, so the stratagems come before it and none after it (the phase refuses them).
+  const swapLast = !godotDefect(c.engine, 'SECONDARY-SWAP');
+  if (swapLast) {
+    const first = secondarySwapped(c.engine, c.gameState.state) ? {} : evaluateProactiveFactionStratagems(c, snapshot, player, 'command');
+    if (!isEmpty(first)) return first;
+  }
   if (replace.length > 0) {
     const rr = get(get(snapshot, 'meta', {}), 'battle_round', 1) as number;
     if (c.secondaries.isInitialized(player)) {
@@ -374,7 +383,7 @@ export function decideCommand(c: AiContext, snapshot: Dict, available: readonly 
     }
   }
 
-  const strat = evaluateProactiveFactionStratagems(c, snapshot, player, 'command');
+  const strat = swapLast ? {} : evaluateProactiveFactionStratagems(c, snapshot, player, 'command');
   if (!isEmpty(strat)) return strat;
   return { type: 'END_COMMAND', _ai_description: 'End Command Phase' };
 }
