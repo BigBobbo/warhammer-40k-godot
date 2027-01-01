@@ -19,6 +19,7 @@ import { damageOf } from '../src/facts/attack.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { asTarget, onTable, readWorld } from '../src/facts/world.ts';
 import type { Body, Carried } from '../src/facts/world.ts';
+import { generateWeaponId } from '@w40k/engine/data';
 import { Phase } from '@w40k/engine/state';
 import { ActReader, actNumbers, createGeneralActionModel, TARGET_NUMBERS } from '../src/models/general-action.ts';
 import type { ActCard, Plan, Sight } from '../src/models/general-action.ts';
@@ -164,6 +165,9 @@ test('an Attached unit: each part strikes with its own weapon, though the other 
   assert.ok(Math.abs(dealt(fighter.id) - small!) < 1e-9);
   assert.ok(Math.abs(dealt('LEADER') - large!) < 1e-9);
   assert.ok(Math.abs(dealt(fighter.id, 'LEADER') - small! - large!) < 1e-9);
+  // the game's other way to write a melee weapon
+  const byId = { ...option('LEADER'), actions: option('LEADER').actions.map((a) => ({ ...a, weapon_id: generateWeaponId(own.weapon.id, 'Melee') })) };
+  assert.ok(Math.abs(ACTS.fight.card.actOf(led, fightPlan(byId)!).targets[0]!.damage!.mean - large!) < 1e-9);
 });
 
 test('a move shows the Command Points it really costs or brings', () => {
@@ -342,10 +346,17 @@ test('training gives the same score for the same move as the game', { skip: torc
         .map(([from, plan], j) => ({ from, plan, now: 0.5 + j / 100, judge: 0.5, v: [[0.5, 0.4 + ((i * 7 + j * 3) % 10) / 50], [0.5, 0.5]] })),
     }));
     assert.ok(decisions.length > 1);
-    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify({ seed, phase: 'shooting', commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions })));
+    const written = { seed, phase: 'shooting', commit: '', exam: false, standard: false, lists: print(setup), judge: '', factions, vp: [1, 0], actions, decisions };
+    writeFileSync(`${dir}/p1.json.gz`, gzipSync(JSON.stringify(written)));
     assert.match(run('node', '--no-warnings', 'scripts/deal-acts.ts', `${dir}/a.bin`, `${dir}/p1.json.gz`), new RegExp(`shooting: 1 games, ${decisions.length} decisions, ${decisions.length * 6} moves`));
     // the same file twice: rows of the second are counted on from the first
     run('python3', 'training/movement.py', `${dir}/a.bin`, `${dir}/a.bin`, '--start', 'weights/general-judge-2.json', '--epochs', '2', '--threads', '1', '--out', `${dir}/w.json`, '--answers', `${dir}/answers.json`);
+    // a file of exam games among those to learn from
+    const bin = readFileSync(`${dir}/a.bin`);
+    const at = bin.indexOf('"exam":false');
+    writeFileSync(`${dir}/x.bin`, Buffer.concat([bin.subarray(0, at), Buffer.from('"exam":true '), bin.subarray(at + 12)]));
+    const refused = spawnSync('python3', ['training/movement.py', `${dir}/x.bin`, '--start', 'weights/general-judge-2.json', '--epochs', '1', '--threads', '1', '--out', `${dir}/x.json`], { cwd: here, encoding: 'utf8' });
+    assert.match(refused.stderr, /exam games are never learned from/);
     const k = JSON.parse(readFileSync(`${dir}/w.json`, 'utf8')) as Dict;
     assert.deepEqual([k.kind, k.phase], ['general action', 'shooting']);
     const said = run('node', '--no-warnings', 'scripts/deal-acts.ts', `${dir}/b.bin`, `--check=${dir}/w.json:${dir}/answers.json`, `${dir}/p1.json.gz`, `${dir}/p1.json.gz`);

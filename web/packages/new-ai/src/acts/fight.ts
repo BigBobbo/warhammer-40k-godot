@@ -1,6 +1,7 @@
 // The fight model's moves (.llm/new-ai-phase-models.md): what a plan is, and what it is expected to lead to.
 // A first version that shows how a phase plugs in: it chooses from today's list. The phase's own work goes on in this file, in
 // experts/fight.ts and in scripts/acts/fight.ts.
+import { generateWeaponId } from '@w40k/engine/data';
 import { addDamage, damageOf, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { engaged } from '../facts/threat.ts';
@@ -68,7 +69,8 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
     const hits = new Map<Body, Damage>();
     const sent = new Map<Body, number>();
     for (const s of p.blows) {
-      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.weapon.id === s.weapon && c.unit === (s.unit ?? c.unit))?.weapon];
+      // the game takes a melee weapon by its name and by the id it makes of that
+      const [d, weapon] = [world.bodies.get(s.target), b.stats.melee.find((c) => c.unit === (s.unit ?? c.unit) && (c.weapon.id === s.weapon || generateWeaponId(c.weapon.id, 'Melee') === s.weapon))?.weapon];
       if (!d || !weapon) continue;
       hits.set(d, addDamage(hits.get(d) ?? NO_DAMAGE, damageOf(weapon, s.models.length, asTarget(d), { charged: Boolean(b.flags.charged_this_turn) })));
       sent.set(d, (sent.get(d) ?? 0) + s.models.length);
