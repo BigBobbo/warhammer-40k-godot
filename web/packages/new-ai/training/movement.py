@@ -41,7 +41,9 @@ for f in a.exam:
 te = np.isin(seeds, list(exam_seeds)) | ((seeds * 7919 // 7) % 10 == a.hold); va = ((seeds * 7919 // 7) % 10 == a.fold) & ~te
 if not va.any(): va = ~te  # a trial run on a handful of games
 tr = ~te & (~va | (va.sum() == (~te).sum()))
-print(f'{len(D)} decisions from {len(deck.games)} games, {len(of)} moves; to learn from {tr.sum()}, to know when to stop {va.sum()}, exam {te.sum()}', flush=True)
+#: a question whose answers all came to the same teaches and examines nothing (a charge that is declared and then fails)
+tied = np.array([np.ptp(Y2[s:e], axis=0).max() < 1e-5 for s, e in zip(start[:-1], start[1:])]); tr, va, te = tr & ~tied, va & ~tied, te & ~tied
+print(f'{len(D)} decisions from {len(deck.games)} games, {len(of)} moves; to learn from {tr.sum()}, to know when to stop {va.sum()}, exam {te.sum()}; left out, all answers the same: {tied.sum()}', flush=True)
 
 
 def clustered(x, which):
@@ -64,7 +66,7 @@ if a.check:
         k = V.shape[1] // 2; m = min(len(rnd), len(lst)); diffs = []
         for s, t in ((slice(0, k), slice(k, None)), (slice(k, None), slice(0, k))): br, bl = max(rnd[:m], key=lambda j: V[j, s].mean()), max(lst, key=lambda j: V[j, s].mean()); diffs.append(V[br, t].mean() - V[bl, t].mean())
         out.append((d, np.mean(diffs)))
-    w, x = np.array([o[0] for o in out]), np.array([o[1] for o in out])
+    w, x = np.array([o[0] for o in out], dtype=int), np.array([o[1] for o in out])
     print(f'what is missing: {len(x)} decisions; best random minus best listed: {clustered(x, w)}; random clearly better (>0.02) in {(x > 0.02).mean():.1%}, clearly worse in {(x < -0.02).mean():.1%}')
     for t in sorted({D[i]['type'] for i in w}): q = np.array([D[i]['type'] == t for i in w]); print(f'   {t:22s} {q.sum():5d} {clustered(x[q], w[q])}')
     for n, v in by.items(): print(f'   average of the {n:7s} moves against the average of all: {clustered([y for _, y in v], np.array([d for d, _ in v]))}')
