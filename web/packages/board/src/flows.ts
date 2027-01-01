@@ -22,7 +22,7 @@ import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { aggregateForecast, assignedBearerCount, autoAssignSoleTarget, blockedBearers, ineligibilityReasons, pickClosestN, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions, unassignedWeapons, weaponExpectedDamage, weaponRows as previewWeaponRows } from '@w40k/engine/preview/shooting';
+import { aggregateForecast, assignedBearerCount, autoAssignSoleTarget, blockedBearers, ineligibilityReasons, pickClosestN, oneProfilePerGun, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions, unassignedWeapons, weaponExpectedDamage, weaponRows as previewWeaponRows } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
@@ -1164,7 +1164,8 @@ export function autoShootPlan(ctx: EngineContext, state: Dict, actions: readonly
       byWeapon.set(w, l);
     }
     const inRange = (eligible[best]?.weapons_in_range ?? []) as string[];
-    const assignments = [...byWeapon].filter(([w]) => inRange.includes(w)).map(([w, ms]) => ({ weapon_id: w, target_unit_id: best, model_ids: ms }));
+    // 04.01.03: one profile of each gun per model
+    const assignments = oneProfilePerGun(ctx, state, uid, [...byWeapon].filter(([w]) => inRange.includes(w)).map(([w, ms]) => ({ weapon_id: w, target_unit_id: best, model_ids: ms })), { env });
     if (assignments.length === 0) continue;
     const meta = state.units?.[uid]?.meta ?? {};
     out.push({ unitId: uid, unitName: String(meta.display_name ?? meta.name ?? uid), targetId: best, targetName: String(eligible[best]?.unit_name ?? best), assignments });
