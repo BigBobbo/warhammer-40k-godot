@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.1",
+      "date": "2027-01-01",
+      "summary": "Web game: a melee weapon is only swung by a model that has it",
+      "changes": [
+        "Fights (new games): when the only model carrying a weapon is dead or out of reach, the rest of the unit no longer makes that weapon's attacks."
+      ]
+    },
+    {
       "version": "1.250.0",
       "date": "2027-01-01",
       "summary": "Web game: fights, shooting and mission cards follow the published 11th edition rules more closely",

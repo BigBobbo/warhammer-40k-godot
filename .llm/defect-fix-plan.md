@@ -1871,6 +1871,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-MODEL-TARGET')` a named model that is not engaged with the target is refused (`engine/phases/fight/validate.ts`). An assignment without a model list (the whole unit, as the phone's form and the older AI send it) stays legal: `byReach` (`flow.ts`) sends who cannot reach the target to an enemy it is engaged with, the added [EXTRA ATTACKS] and left-out models too. The attack dialog makes a section per set of reachable enemies (`board/attack-dialog.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
 
+#### FIGHT-CARRIER — a weapon nobody in reach carries is swung by the others
+- **Rule**: 11e 04.01 (while fighting): "You must select one melee weapon that model has."
+- **Class**: `rules bug`. Godot `RulesEngine._melee_weapon_swingers`: no carrier among the selected models means all of them swing it (a dead Nob's klaw; an [EXTRA ATTACKS] weapon added by itself while its bearer is out of reach).
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-CARRIER')` nobody swings it, if some model of the unit (alive or dead) is listed with it; a weapon no model lists is rolled as before (`engine/attack/melee.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
 #### FIGHT-SECOND-RANK — a model in base contact with a friend at the enemy fights too
 - **Rule**: 11e 03.04: "While a friendly model is within engagement range of one or more enemy models, those models – and the units they belong to – are engaged with each other"; 04.02 as above. The published core rules have no rule for a friend behind it (searched 2026-12-31).
 - **Class**: `rules bug`. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.
