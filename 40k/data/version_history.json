@@ -6,6 +6,7 @@
       "date": "2027-01-01",
       "summary": "Web game: [CLEAVE] gives its extra attacks to every model that strikes",
       "changes": [
+        "Web game (new games): a unit that returns to reserves at the end of a turn (From Golden Light and the like, Acrobatic Escape) now takes its Leader with it, and they arrive again as one.",
         "Several models fighting with a [CLEAVE] weapon each get the extra attacks, not just one of them.",
         "The fight panel's attack count includes the [CLEAVE] attacks."
       ]
