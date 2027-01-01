@@ -1,0 +1,17 @@
+== base: --slower 1
+28572 decisions from 2725 games, 173398 moves; to learn from 19739, to know when to stop 2461, exam 2312; left out, all answers the same: 4060
+mixed lists: 24512 decisions, 2704 games; any move 25.2%, all in %
+   today's expert                           same choice  30.5, against today +0.00 (+0.00 to +0.00)     | above the average move +0.76, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  27.1, against today -3.41 (-3.99 to -2.82)     | above the average move -2.31, against today -3.07 (-3.23 to -2.91)
+   the model                                same choice  30.9, against today +0.46 (-0.21 to +1.12)     | above the average move +1.21, against today +0.44 (+0.30 to +0.58)
+   best three of the model, then the judge  same choice  29.2, against today -1.28 (-1.76 to -0.80)     | above the average move +1.06, against today +0.29 (+0.19 to +0.40)
+mixed lists, APPLY_CHARGE_MOVE: 23509 decisions, 2698 games; any move 24.0%, all in %
+   today's expert                           same choice  29.2, against today +0.00 (+0.00 to +0.00)     | above the average move +0.74, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  26.3, against today -2.92 (-3.48 to -2.36)     | above the average move -2.35, against today -3.09 (-3.25 to -2.93)
+   the model                                same choice  29.6, against today +0.40 (-0.29 to +1.08)     | above the average move +1.20, against today +0.46 (+0.32 to +0.60)
+   best three of the model, then the judge  same choice  27.9, against today -1.34 (-1.84 to -0.84)     | above the average move +1.05, against today +0.31 (+0.20 to +0.42)
+mixed lists, DECLARE_CHARGE: 1003 decisions, 822 games; any move 52.8%, all in %
+   today's expert                           same choice  59.0, against today +0.00 (+0.00 to +0.00)     | above the average move +1.25, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  44.3, against today -14.76 (-20.08 to -9.43)   | above the average move -1.38, against today -2.63 (-3.46 to -1.80)
+   the model                                same choice  60.9, against today +1.89 (-0.57 to +4.36)     | above the average move +1.30, against today +0.04 (-0.17 to +0.25)
+   best three of the model, then the judge  same choice  59.0, against today +0.00 (+0.00 to +0.00)     | above the average move +1.25, against today +0.00 (+0.00 to +0.00)
