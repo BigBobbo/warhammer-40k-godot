@@ -399,6 +399,12 @@ export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
 }
 
+/** The ASSIGN_TARGET payload of the picker's tokens (one per gun, "m1*2"): the models' ids, `counted` when one has two. */
+function gunPayload(weaponId: string, targetId: string, tokens: readonly string[]): Dict {
+  const ids = tokens.map((t) => t.split('*')[0]!);
+  return { weapon_id: weaponId, target_unit_id: targetId, model_ids: ids, ...(new Set(ids).size < ids.length || tokens.some((t) => t.includes('*')) ? { counted: true } : {}) };
+}
+
 /**
  * The Split Fire pickers (ShootingController._open_split_fire_picker / _open_move_fire_picker): "Send N of M" when some
  * of the weapon's bearers are already aimed elsewhere and 2+ uncommitted ones can fire here (default: all of them);
@@ -448,7 +454,7 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
     }
     return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
   }
-  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } };
+  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: gunPayload(weaponId, targetId, split.eligible_remaining) };
   // B4: the first assignment of a weapon (or a single remaining bearer) commits every eligible bearer, no dialog
   if (split.already_allocated.length === 0 || split.eligible_remaining.length === 1) return { action: all, message: '', tone: '' };
   // some bearers already aimed elsewhere, 2+ uncommitted can fire here: a genuine split decision (_open_split_fire_picker)
@@ -469,13 +475,14 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
 export function splitPickerActions(p: SplitFirePicker, n: number): Dict[] {
   const k = Math.max(1, Math.min(p.max, Math.trunc(Number(n) || 1)));
   const chosen = pickClosestN(p.ids, p.distances, k);
-  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: targetId, model_ids: ids } });
+  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: gunPayload(p.weaponId, targetId, ids) });
   if (p.kind === 'split') return [assign(p.targetId, chosen)];
   const out: Dict[] = [];
   const touched = [...new Set(chosen.map((m) => String(p.committed[m] ?? '')))];
   for (const old of touched) {
     if (old === '' || old === p.targetId) continue;
     out.push({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: old } });
+    // per gun: the models' guns that stay at the old target
     const keepers = Object.keys(p.committed).filter((m) => p.committed[m] === old && !chosen.includes(m));
     if (keepers.length > 0) out.push(assign(old, keepers));
   }

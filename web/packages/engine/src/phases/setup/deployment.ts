@@ -370,8 +370,9 @@ function validatePlaceInReserves(ctx: EngineContext, state: State, action: Actio
   // GODOT DEFECT RES-UNDECLARED (switch): Godot lets an undeclared unit go to reserves here, up to the caps. 11e 20.01:
   // reserves are selected "in the Declare Battle Formations step"; Deploy Armies sets up every other unit. A unit with no
   // legal place in its zone has no published way on: it may go to reserves (past the caps), so no game can get stuck.
-  if (!godotDefect(ctx, 'RES-UNDECLARED') && !unitMustStartInReserves(state, unitId)) {
-    if (findDeploymentPlace(ctx, state, unitId) !== null) return { valid: false, errors: ['Reserves are declared in Declare Battle Formations (20.01): this unit must be set up in your deployment zone'] };
+  if (!godotDefect(ctx, 'RES-UNDECLARED')) {
+    // an AIRCRAFT has no legal place on the battlefield (23.01): it must be able to go to reserves, past the caps too
+    if (!unitMustStartInReserves(state, unitId) && findDeploymentPlace(ctx, state, unitId) !== null) return { valid: false, errors: ['Reserves are declared in Declare Battle Formations (20.01): this unit must be set up in your deployment zone'] };
     if (reserveType === 'deep_strike' && !unitHasDeepStrike(ctx, state, unitId)) return { valid: false, errors: ['Unit does not have Deep Strike ability: ' + unitId] };
     return { valid: true, errors: [] };
   }
