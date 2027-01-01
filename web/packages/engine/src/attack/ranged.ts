@@ -13,6 +13,7 @@
 // Saves, allocation, FNP and damage are session Q's src/damage; eligibility,
 // LoS and half range are session O's src/rules/targeting.
 
+import { expandGunCopies, gunCopies, bearerUnitOf, gunOf } from '../rules/gun-copies.ts';
 import { diceFixes, godotDefect, godotDefectOn } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
@@ -1271,6 +1272,32 @@ function hazardousAfter(env: AttackEnv, actorUnitId: string, weaponId: string, m
   }
 }
 
+/**
+ * The [ONE SHOT] marks of one assignment. 24.26.01: a model with more than one of the weapon "can shoot with each of
+ * those weapons once per battle": a count is kept until the last copy has fired.
+ */
+function spendOneShot(actorUnitId: string, actor: Dict, weaponId: string, modelIds: readonly string[], board: Dict): ReturnType<typeof markOneShotFiredDiffs> {
+  const out: ReturnType<typeof markOneShotFiredDiffs> = [];
+  const shots = new Map<string, number>();
+  for (const m of modelIds) shots.set(m, (shots.get(m) ?? 0) + 1);
+  const spent = structuredClone((flagsOf(actor).one_shot_copies ?? {}) as Dict);
+  let counted = false;
+  for (const [mid, n] of shots) {
+    // GODOT DEFECT GUN-COPIES (copied): one gun of a kind per model.
+    const copies = godotDefectOn(board, 'GUN-COPIES') ? 1 : gunCopies(bearerUnitOf(mid, actor, board), mid, gunOf(weaponId, board));
+    if (copies > 1) {
+      (spent[mid] ??= {})[weaponId] = Number(spent[mid]?.[weaponId] ?? 0) + n;
+      counted = true;
+      if (spent[mid][weaponId] < copies) continue;
+    }
+    out.push(...markOneShotFiredDiffs(actorUnitId, actor, mid, weaponId));
+    // each mark is the whole record: the next model's must build on it
+    for (const x of out.slice(-1)) applyDiffToBoard(board, x);
+  }
+  if (counted) out.push({ op: 'set', path: `units.${actorUnitId}.flags.one_shot_copies`, value: spent });
+  return out;
+}
+
 /** 11e 04.03 gather: same-weapon identical batches merged into one assignment (resolve_shoot). */
 function gatherSameWeapon(env: AttackEnv, assignments: Dict[], board: Dict): Dict[] {
   if (assignments.length <= 1) return assignments;
@@ -1294,7 +1321,7 @@ function gatherSameWeapon(env: AttackEnv, assignments: Dict[], board: Dict): Dic
 function resolveShootOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): ShootResult {
   const result: ShootResult = { success: true, phase: 'SHOOTING', diffs: [], dice: [], log_text: '' };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
-  let assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
+  let assignments = expandGunCopies(stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[], str(get(action, 'actor_unit_id', '')), board);
   if (assignments.length === 0) {
     result.success = false;
     result.log_text = 'No weapon assignments provided';
@@ -1318,11 +1345,9 @@ function resolveShootOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceR
     const weaponId = str(get(assignment, 'weapon_id', ''));
     hazardousAfter(env, actorUnitId, weaponId, ((get(assignment, 'model_ids', []) ?? []) as unknown[]).length, board, rng, result, 'effect_grant_hazardous');
     if (isOneShotWeapon(weaponId, board, env.tables)) {
-      for (const mid of (get(assignment, 'model_ids', []) ?? []) as string[]) {
-        const d = markOneShotFiredDiffs(actorUnitId, actor, mid, weaponId);
-        result.diffs.push(...d);
-        for (const x of d) applyDiffToBoard(board, x);
-      }
+      const d = spendOneShot(actorUnitId, actor, weaponId, (get(assignment, 'model_ids', []) ?? []) as string[], board);
+      result.diffs.push(...d);
+      for (const x of d) applyDiffToBoard(board, x);
     }
   }
   return result;
@@ -1417,7 +1442,7 @@ function resolveAssignmentUntilWoundsOwned(env: AttackEnv, assignment: Dict, act
 function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng, autoRerolls = false): UntilWoundsResult {
   const result: UntilWoundsResult = { success: true, phase: 'SHOOTING', dice: [], log_text: '', save_data_list: [] };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
-  const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
+  const assignments = expandGunCopies(stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[], str(get(action, 'actor_unit_id', '')), board);
   if (assignments.length === 0) {
     result.success = false;
     result.log_text = 'No weapon assignments provided';
@@ -1445,11 +1470,9 @@ function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict,
       hazardous.push({ weapon_id: weaponId, models_that_fired: ((get(assignment, 'model_ids', []) ?? []) as unknown[]).length });
     }
     if (isOneShotWeapon(weaponId, board, env.tables)) {
-      for (const mid of (get(assignment, 'model_ids', []) ?? []) as string[]) {
-        const d = markOneShotFiredDiffs(actorUnitId, actor, mid, weaponId);
-        (result.one_shot_diffs ??= []).push(...d);
-        for (const x of d) applyDiffToBoard(board, x);
-      }
+      const d = spendOneShot(actorUnitId, actor, weaponId, (get(assignment, 'model_ids', []) ?? []) as string[], board);
+      (result.one_shot_diffs ??= []).push(...d);
+      for (const x of d) applyDiffToBoard(board, x);
     }
   }
   if (hazardous.length > 0) result.hazardous_weapons = hazardous;
@@ -1460,7 +1483,7 @@ function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict,
 function resolveShootHitsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { success: true, phase: 'SHOOTING', dice: [], log_text: '', no_hits: true };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
-  const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
+  const assignments = expandGunCopies(stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[], str(get(action, 'actor_unit_id', '')), board);
   if (assignments.length === 0) {
     result.success = false;
     result.log_text = 'No weapon assignments provided';
@@ -1483,9 +1506,7 @@ function resolveShootHitsOwned(env: AttackEnv, action: Dict, board: Dict, rng: D
     result.hazardous_weapons = [{ weapon_id: weaponId, models_that_fired: ((get(assignment, 'model_ids', []) ?? []) as unknown[]).length }];
   }
   if (isOneShotWeapon(weaponId, board, env.tables)) {
-    const os: Dict[] = [];
-    for (const mid of (get(assignment, 'model_ids', []) ?? []) as string[]) os.push(...markOneShotFiredDiffs(actorUnitId, actor, mid, weaponId));
-    result.one_shot_diffs = os;
+    result.one_shot_diffs = spendOneShot(actorUnitId, actor, weaponId, (get(assignment, 'model_ids', []) ?? []) as string[], board);
   }
   return result;
 }

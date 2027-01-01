@@ -27,6 +27,18 @@ interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Le
 
 const at = (p: Dict): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
 
+/** How many of `gun` each model has, from the list: a lone model all of them, in a squad an equal share of two or more each. */
+function copies(u: Dict, gun: string): number {
+  const plain = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  let total = 0;
+  for (const part of ((u.meta.wargear ?? []) as string[]).flatMap((w) => String(w).split(','))) {
+    const m = /^\s*(\d+)x\s+(.+?)\s*$/.exec(part);
+    if (m && plain(m[2]!) === plain(gun)) total += Number(m[1]);
+  }
+  const n = (u.models as Dict[]).length;
+  return n <= 1 ? Math.max(1, total) : total >= 2 * n && total % n === 0 ? total / n : 1;
+}
+
 export class Referee {
   readonly breaches: string[] = [];
   readonly checked: Record<string, number> = {};
@@ -466,14 +478,17 @@ export class Referee {
     // measuring slack: what forbids counts only when surely engaged, what allows also when engaged by a hair
     const held = this.engagedWith(q, was, -E);
     const reached = this.engagedWith(q, was, E);
-    const used = new Set<string>();
+    // how many guns of each name each model has aimed (04.01: a model with several of one gun aims each)
+    const used = new Map<string, number>();
     const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
     for (const x of (a.payload?.assignments ?? []) as Dict[]) {
       const t = was.get(this.rootOf(String(x.target_unit_id)));
       if (!t) { this.breach(a, `10.02 target ${x.target_unit_id} is not on the table`); continue; }
       this.ok('10.02 shoots an enemy', t.owner !== q.owner, a, () => t.id);
-      const isIt = (w: Dict): boolean => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(String(x.weapon_id));
-      const armed = q.parts.filter((u) => ((u.meta.weapons ?? []) as Dict[]).some(isIt));
+      // "<character>~<id>": an attached character's own weapon of a name the unit has as well (LEADER-WEAPON)
+      const [whose, wid] = String(x.weapon_id).includes('~') ? String(x.weapon_id).split('~') as [string, string] : ['', String(x.weapon_id)];
+      const isIt = (w: Dict): boolean => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(wid);
+      const armed = q.parts.filter((u) => (whose === '' || u.id === whose) && ((u.meta.weapons ?? []) as Dict[]).some(isIt));
       const gun = ((armed[0]?.meta.weapons ?? []) as Dict[]).find(isIt);
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();
@@ -485,9 +500,12 @@ export class Referee {
       for (const m of shooters) {
         const d = Math.min(...t.men.map((f) => gap(m.s, f.s)));
         this.ok('04.02 in range', d <= reach + E, a, () => `${x.weapon_id} ${m.id} at ${d.toFixed(1)}" of ${reach}"`);
-        const k = `${m.unit}:${m.id}:${String(gun.name).split(' – ')[0]}`;
-        this.ok('04.01 a weapon shoots once, with one of its profiles', !used.has(k), a, () => `${k} ${x.weapon_id}`);
-        used.add(k);
+        const name = String(gun.name).split(' – ')[0]!;
+        const k = `${m.unit}:${m.id}:${name}`;
+        // `counted`: the ids name one gun each; otherwise a model named once stands for all it has of it
+        const named = x.counted ? (x.model_ids as string[]).filter((i) => i === `${m.unit}:${m.id}` || (m.unit === bare && i === m.id)).length : 1;
+        used.set(k, (used.get(k) ?? 0) + named);
+        this.ok('04.01 a weapon shoots once, with one of its profiles', used.get(k)! <= copies(q.parts.find((u) => u.id === m.unit)!, name), a, () => `${k} ${x.weapon_id}`);
       }
       const freed = q.parts.some((u) => u.flags?.effect_advance_and_shoot || u.flags?.waaagh_assault_granted) || may.assault || (r.advanced && this.fits(q, { in: 'Kult of Speed', who: ['SPEED FREEKS'] })) || this.doctrine(q, 'devastator');
       if (r.advanced) this.ok('10.05 only [ASSAULT] after advancing', /assault/.test(rules) || freed, a, () => String(x.weapon_id));

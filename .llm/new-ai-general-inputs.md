@@ -577,6 +577,10 @@ all finished games counted once all are in. It only says what may be expected: i
 The rule is the one used for movement and setup: the best random legal move is chosen on half of the throws and compared with the best listed one on the other half; if random is better (95% range above 0) for pile-ins, consolidations or
 strikes, that list is mended before any lesson is made.
 
+Result (21:25 UTC): 52 games, 354 decisions, 198 of them with enough moves of both kinds to compare. Best random minus best listed: **-0.7% win chance** (-1.4 to +0.0). Consolidations -1.4% (-2.5 to -0.3), pile-ins +0.1% (-1.1 to +1.3),
+strikes -0.3% (-2.2 to +1.5, only 16 decisions: little evidence). Nowhere above 0, so by the rule the list is not changed. Random moves stay among the lessons, so a gap in the strikes would still show there.
+Also seen: what today's expert picks first is worth no more than the average legal move (-0.1%, -0.3 to +0.1). So either there is much to learn here or the choices of this phase hardly matter; the exam will tell.
+
 **The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
 Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
 match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
@@ -591,7 +595,10 @@ and the start of every new net's position part). `general-judge-2` stays where i
 **Charge, lessons and exams again, written down before any is played (20:50 UTC).** Everything as fixed on 2027-01-01, 13:30 UTC (above), with these differences: judge `general-judge-3`, new names and seeds, and the rules of the web game frozen first.
 - **Frozen rules:** lessons start once three rule repairs are in: a leader's weapon of the same name as the unit's (LEADER-WEAPON), several copies of a gun on one model, units that cannot move and charge. The commit is named in the job's first line here.
   After that no change of the rules reaches the lessons, because dealing plays the games again.
+- **Frozen at 21:17 UTC: commit `122df7b87`.** Lessons and exams are played and dealt on these rules. If the running review of the gun repairs still finds a real fault, it is mended and written here, and what was played before is dealt on the frozen commit or thrown away, before any exam is read.
+- 21:28 UTC: the review of the gun repairs found one real fault: since LEADER-WEAPON the new AI did not fire a leader's own version of a gun. Mended; **the frozen commit is now `57d15a80e`**. The lessons of the first minutes (`cn-3, 4, 5, 6, 7, 15, 21`) were thrown away and started again with the same names and seeds.
+- Order: every free machine plays lessons first (200 minutes each); the exam games are played while the trial nets train, on machines that are free then: mixed on six, default on one, unseen on one.
 - "What's missing" again: `cnw-16`, `cnw-17`, 40 minutes, seeds 34,000,000 and 34,010,000, `--mix=4,0,4,8 --dice=4 --share=0.5 --all`. Same rule: the list is mended if the best random end beats the best listed one (95% range above 0). It may run before the freeze: it is about places.
 - Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
-- Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000, aim 10,000 questions, or what 300 minutes of one helper times six give, without `--all`, `--share=0.5`), `cnd-*` default (from 34,900,000), `cnu-*` unseen (from 34,950,000).
+- Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.

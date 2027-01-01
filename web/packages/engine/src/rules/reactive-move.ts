@@ -37,6 +37,7 @@ import { get, has, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movet
 import type { Dict, MoveEnv } from './movetypes/common.ts';
 import { godotSortCustom } from '../compat/sort.ts';
 import { modelDistancePxPrepared as modelDistancePx } from '../geometry/measure.ts';
+import { cannotBeMoved } from './immobile.ts';
 
 /** ReactiveMove11e.B2B_GAP_PX: a hair between bases so the strict overlap check accepts base contact. */
 export const B2B_GAP_PX = 1.0;
@@ -303,6 +304,7 @@ export function validateReactiveMove(env: MoveEnv, kind: string, unitId: string,
 
 /** ReactiveMove11e.solve: proposed positions that validate, or {} (the unit does not move). */
 export function solveReactiveMove(env: MoveEnv, kind: string, unitId: string, origin: Positions, maxInches: number, opts: ReactiveOpts, board: Dict): Positions {
+  if (cannotBeMoved(env.ctx, unitsOf(board)[unitId])) return { ...origin };
   if (kind === 'surge') return solveSurge(env, unitId, origin, maxInches, opts, board);
   return solveNormalToObjective(env, unitId, origin, maxInches, opts, board);
 }

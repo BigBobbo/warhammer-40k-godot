@@ -18,6 +18,7 @@ import { activePlayer, appendUsageDiffs, battleRound, currentPhase, get, getUnit
 import type { Dict, State } from '../registry.ts';
 import { canUseStratagem } from '../validate.ts';
 import { attachedUnitDisplayName } from './overwatch.ts';
+import { cannotBeMoved } from '../../rules/immobile.ts';
 
 const alive = (m: Dict): boolean => !!get(m, 'alive', true);
 const placed = (m: Dict): boolean => {
@@ -65,7 +66,7 @@ export function heroicInterventionEligibleUnits11e(ctx: EngineContext, state: St
       }
       if (blocked) break;
     }
-    if (blocked) continue;
+    if (blocked || cannotBeMoved(ctx, unit)) continue;
     if (!get<Dict[]>(unit, 'models', []).some((m) => alive(m) && placed(m))) continue;
     if (isAttachedUnitEngaged(rules, uid, state)) continue;
     const models: Dict[] = [];
@@ -139,7 +140,7 @@ export function heroicInterventionEligibleUnits(ctx: EngineContext, state: State
         break;
       }
     }
-    if (blocked) continue;
+    if (blocked || cannotBeMoved(ctx, unit)) continue;
     if (!get<Dict[]>(unit, 'models', []).some(alive)) continue;
     const owner = gdInt(get(unit, 'owner', 0));
     let engaged = false;
