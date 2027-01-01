@@ -325,6 +325,8 @@ of new seeds were clean.
 - **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
 - **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
   (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
+  **Result (2027-01-01):** mixed lists, 80 games: 56.9% wins (48.1 to 65.6), +6.0 points a game (+2.5 to +9.2): passed. Default lists, 50 games: 48.0% (40.0 to 56.0), 0.0 points (−4.9 to +5.2): not clearly
+  worse. So it is on there too (1.248.1). Few games, because one takes 20 minutes on mixed lists; the slowest that were still running at the end are not in the count.
 
 **In the browser (2026-12-31, Chromium, same game settings, both versions at the same time):** a movement step takes 0.48 s with the model and 0.49 s without (the usual one); the slowest tenth 1.6 s
 against 1.2 s; the longest 2.2 s against 1.9 s. The AI's file grows from 6.4 to 8.4 MB. Fast enough, so it is on in the quick version.
@@ -361,9 +363,46 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 **Lessons and exam, fixed before they are played:**
 
 - Lessons: jobs `st-*` (helpers 1 to 6), mixed lists, `--mix=3,2,2,2 --dice=1 --share=0.4`. About 12,000 deployments (first planned: 20,000; made smaller before any was played: a helper does about 6 a minute).
+- 2027-01-01, 01:42 UTC, before any exam game was read: six more helpers (11 to 16) play lessons too (`st-11` to `st-16`), then exam games. The exam may become larger than planned; its final size is written down before the look.
+- 01:50 UTC: everything that does not wait for something else runs at the same time, on 24 helpers: lessons (1 to 6, 11 to 16), exam games (7 to 10, 17 to 22; nobody looks at them) and trial trainings (23, 24; `training/trials.sh`, lessons only).
 - Exam, never trained on: jobs `sx-*` of mixed lists (about 12,000 deployments, same settings), and smaller ones of the default lists (`sd-*`) and the unseen units (`su-exam-*`).
+- First trial on 4,494 lessons (02:00 UTC), ten trainings that each leave a tenth of the games out: same choice as the harder thinking 14.6%, the deployment today's expert really makes 12.2% (+2.5, +1.1 to +3.8),
+  the judge alone on the same places, guides included, 14.0%. So a part of the lead comes from comparing more places, not from the model; the report says how much.
+- How many places go to the judge (2, 6 or 15) is chosen in trial matches with a trial model (`weights/general-setup-0.json`, jobs `kp*`, the same seeds for all three). They do not count for check 3.
 - One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
 - Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
 - Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
   default lists. The number of deployments that go to the judge is set on other games before that.
+
+- 2027-01-01, 03:10 UTC, found in the trial matches: seed 12004003 never got past deployment. Today's version gets stuck there too: its first big models left no room for a 150 mm base, and the rules know no way
+  out for a unit that can't be set up. Fixed in the deployment code for both versions (1.248.3): plans that leave a bulky unit out are dropped, and if all do, the zone is packed from a corner.
+  `scripts/crowded.ts` sets up only crowded armies, to look for more. Trial matches before this have one such seed.
+- 02:10 UTC: the networks now run side by side (1.248.2): movement about 2.7 times as fast, setup 1.7 times, same moves.
+
+- 03:15 UTC: a second round of lessons on 16 helpers (`st-1b` to `st-4b`, `st-11b` to `st-22b`, seeds 10NN0500) when their present jobs are done, so that there is one strong try instead of an early weak one.
+  The candidate is trained at about 05:45 UTC on every lesson that is in by then; the exam is every `sx-*`, `sd-*` and `su-exam-*` game that is in at that moment.
+
+- 03:45 UTC, second trial on 8,340 lessons, leaving games out: same choice 15.3 to 15.4%, today 12.5% (+2.9, +1.9 to +3.9); win chance above today's choice +0.56% (+0.23 to +0.89). Trial matches with the first
+  trial model at keep 6, whole games: 450 games, about 48.5% wins, so nothing to see yet. Whole games are too noisy to choose settings with, so the number kept (2, 6, 15 or 40) is chosen with
+  `scripts/match.ts --rounds=1` (the judge says who is ahead after round 1; jobs `kr*`, helpers 1 to 4, same seeds), with nine nets trained on the 8,340 (`general-setup-0.json`). Check 3 stays whole games.
+
+- 04:45 UTC: a sweep of 1,660 crowded armies still found 4 that got stuck (pairs of big models, long ovals counted as circles). Fixed again (1.248.4): when no rough plan has room for all bulky units, the zone is
+  packed with the real placement tool, and plans that fit are remembered for the next unit.
+- Which judge rates the few places does not matter: the player's and the general judge, with four fill-ins of the rest each, have the same correlation with the play-outs (0.135 and 0.138 on 628 deployments; the
+  same fill-ins for every place 0.13 to 0.14). Quick matches so far (win chance after round 1): keep 1 47.8%, 2 50.7%, 6 52.2%, 15 50.4%, 40 48.1%, each about ±2.
+- Training settings (11,650 lessons, nine settings): +2.3 to +3.1 over today in same choice; no clear differences.
+
+- 04:47 UTC, before any exam result was read: helpers 8, 9 and 10 play lessons (`st-8b`, `st-9b`, `st-10b`) instead of their last exam jobs. More quick matches: keep 1 53.0% (±1.8), 2 50.9% (±1.1), 6 51.3% (±1.2),
+  15 49.4% (±1.4), 40 47.8% (±1.3): the more the judge may choose, the worse; the gain comes from the model.
+
+- 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
+
+- 05:00 UTC, final quick matches with the trial model: keep 1 51.2% (50.0 to 52.4), 2 50.7% (49.8 to 51.6), 6 50.9% (49.8 to 51.9), 15 49.4% (48.0 to 50.8), 40 47.6% (46.6 to 48.6).
+- 05:05 UTC: the third round of lessons also tries three places the trial model likes best out of its whole list (`moves.ts --favourites`, one random place fewer). Until now nothing told the model when a favourite of
+  its own is a mistake: it picks out of some 600 places, its lessons tried nine. Input, output and what it learns from (play-outs to the end of both first turns) stay the same; only which places are tried changes.
+  The exam keeps the old places. This goes in the report's last column.
+
+**If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
+agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
+What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
 

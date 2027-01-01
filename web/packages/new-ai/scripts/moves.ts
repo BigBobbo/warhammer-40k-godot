@@ -3,9 +3,11 @@
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
 // would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
-//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup [--favourites=<weights>:3]] [--stop=<file>]
 // `--setup`: the setup model's teacher instead: at some deployments, several units at several places (today's own choice first, guides, others
 // from the grid, any legal place), each played out to the end of both players' first turns. The game itself stops when the battle begins.
+// `--favourites`: also the places a trained setup model likes best out of all it may choose from: otherwise nothing ever tells it when a favourite of
+// its own is a mistake.
 // `--judge`: as in scripts/match.ts; it plays the game and says what the end of a play-out is worth. `--exam`: units and an army nobody
 // practises with; `--default`: the two default lists. `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -29,7 +31,7 @@ import { keyOf } from '../src/leanings.ts';
 import { Rules } from '../src/rules.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
-import { judgeOf } from './match.ts';
+import { judgeOf, moveModel } from './match.ts';
 import { codeOfNow, print, settingFor } from './practice.ts';
 import { settingOf } from './selfplay.ts';
 
@@ -45,6 +47,8 @@ const nDice = Number(opt('dice', '2'));
 const turns = Number(opt('turns', '2'));
 const read = (f: string): never => JSON.parse(readFileSync(new URL(`../weights/${f}`, import.meta.url), 'utf8')) as never;
 const judge = judgeOf(opt('judge', 'hand'));
+const [favouriteFile = '', nFavourite = 3] = [opt('favourites').split(':')[0], Number(opt('favourites').split(':')[1] ?? 3)];
+const favourites = favouriteFile ? moveModel(favouriteFile) : null;
 const commit = codeOfNow();
 const lean = createLeaning(read('leanings-1.json'));
 mkdirSync(out, { recursive: true });
@@ -151,6 +155,17 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
         if (keep(i.guide && i.guide !== 'random' ? `guide: ${i.guide}` : name, i.unit, i.option(), w.value, w.value, i.at)) k++;
       }
     };
+    if (favourites) {
+      const score = favourites.scorer(look.world)!;
+      let k = 0;
+      for (const { i } of ideas.filter((i) => i.guide !== 'random').map((i) => ({ i, v: score(i.unit, i.at, 'ARRIVE', false, STANDS) })).sort((a, b) => b.v - a.v).slice(0, 60)) {
+        if (k >= nFavourite) break;
+        const near = chosen.some((c) => c.from === 'model' && c.unit === i.unit && Math.hypot(c.rough[0]![0] - i.at.models[0]!.base.x, c.rough[0]![1] - i.at.models[0]!.base.y) <= 3 * PX);
+        if (near) continue;
+        const w = i.worth();
+        if (keep('model', i.unit, i.option(), w.value, w.value, i.at)) k++;
+      }
+    }
     take(ideas.filter((i) => i.guide && i.guide !== 'random'), nGuide, 'guide');
     take(ideas.filter((i) => !i.guide), nGrid, 'grid');
     take(ideas.filter((i) => i.guide === 'random'), nRandom, 'random');
