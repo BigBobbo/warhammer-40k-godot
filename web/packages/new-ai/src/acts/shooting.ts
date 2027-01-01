@@ -7,11 +7,11 @@ import { aimer } from '../facts/aimed.ts';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage } from '../facts/attack.ts';
 import { PX } from '../facts/geometry.ts';
-import { bestVolley, bodyGap } from '../facts/threat.ts';
+import { bodyGap } from '../facts/threat.ts';
 import { asTarget, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { areaAt } from '../cards/build.ts';
-import { createShootingExpert } from '../experts/shooting.ts';
+import { createShootingExpert, snapVolley } from '../experts/shooting.ts';
 import type { ShootingPlan } from '../experts/shooting.ts';
 import type { Act, ActCard, ActTarget, Plan, Sight } from '../models/general-action.ts';
 import type { Dict } from '../position.ts';
@@ -77,7 +77,7 @@ function actOf(sight: Sight, plan: Plan): Act {
     return struck(hits, (d) => guns.get(d)! / all, done(true), { charge });
   }
   // 15.08: in the enemy's turn; it costs Command Points, gives the unit away (13.09) and takes nothing of its own turn
-  if (p.kind === 'overwatch' && target) return struck(new Map([[target, bestVolley(b, target, bodyGap(b, target) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)]]), () => 1, { ...b, revealed: true }, { shoot: true, charge: true, act: true }, -overwatchCost(sight));
+  if (p.kind === 'overwatch' && target) return struck(new Map([[target, snapVolley(sight.rules.state as Dict, b, target)]]), () => 1, { ...b, revealed: true }, { shoot: true, charge: true, act: true }, -overwatchCost(sight));
   // 15.05: six dice, each 4+ a mortal wound; the unit may still shoot
   if (p.kind === 'explosives' && target) return struck(new Map([[target, { mean: 3, variance: 1.5 }]]), () => 0, b, { shoot: true, charge, act: false }, -1);
   if (p.kind === 'action') {

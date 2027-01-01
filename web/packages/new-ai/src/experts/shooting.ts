@@ -452,6 +452,15 @@ const ideasOf = (l: readonly Option[]): Idea[] => l.map((option) => ({ plan: sho
 
 // ── Fire Overwatch (15.08), asked in the enemy's turn ───────────────────
 
+/** What its guns are expected to do in snap shooting, every copy counted (GUN-COPIES): bestVolley() names each model once. */
+export function snapVolley(state: Dict, b: Body, e: Body): Damage {
+  return bestVolley(b, e, bodyGap(b, e) / PX, { sixes: true }).reduce((sum, x) => {
+    const models = b.stats.ranged.find((c) => c.weapon === x.weapon && c.unit === x.unit)!.models;
+    const k = gunList(state, b.id, x.weapon.id, models.map((m) => (x.unit === b.id ? m : `${x.unit}:${m}`))).length / models.length;
+    return addDamage(sum, { mean: x.damage.mean * k, variance: x.damage.variance * k });
+  }, NO_DAMAGE);
+}
+
 /** The window that offers Fire Overwatch and nothing else. */
 export const isOverwatch = (d: Decision): boolean => {
   const offers = (d.data?.offers ?? []) as Dict[];
@@ -473,7 +482,7 @@ export function overwatchIdeas(look: Look, d: Decision): Option[] {
       let outcomes: Option['outcomes'] | null = null;
       out.push({ by: NAME, label: `${String(o.name)}: ${b.name}`, unit: b.id, actions, get outcomes() {
         const world = { ...look.world, cp: { ...look.world.cp, [look.seat]: look.world.cp[look.seat] - Number(o.cp_cost ?? 1) } };
-        return (outcomes ??= outcomesOf(world, e, bestVolley(b, e, bodyGap(b, e) / PX, { sixes: true }).reduce((s, x) => addDamage(s, x.damage), NO_DAMAGE)));
+        return (outcomes ??= outcomesOf(world, e, snapVolley(look.rules.state as Dict, b, e)));
       } });
     }
   }
