@@ -16,7 +16,7 @@ case $kind in sh*|fi*|co*) deal=deal-acts;; *) deal=deal-moves;; esac
 ls "$work"/*.xz | xargs -P "$(nproc)" -I{} sh -c '[ -f {}.bin ] || { node --no-warnings scripts/'"$deal"'.ts {}.tmp {} > {}.log 2>&1 && mv {}.tmp {}.bin; }'
 echo "$(ls "$work"/*.bin | wc -l) files of lessons"
 rm -f "$work"/net-*.json
-xargs -P "$(nproc)" -L1 sh -c 'i=$0; python3 training/movement.py '"$work"'/*.bin --seed $i --fold $i --start weights/general-judge-2.json --threads 1 --out '"$work"'/net-$i.json "$@" > '"$work"'/net-$i.log 2>&1' <<'S'
+xargs -P "$(nproc)" -L1 sh -c 'i=$0; python3 training/movement.py '"$work"'/*.bin --seed $i --fold $i --start "${JUDGE:-weights/general-judge-3.json}" --threads 1 --out '"$work"'/net-$i.json "$@" > '"$work"'/net-$i.log 2>&1' <<'S'
 0 --slower 1
 1 --lr 3e-4 --slower 1
 2 --batch 256 --slower 1

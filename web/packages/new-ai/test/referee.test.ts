@@ -279,3 +279,14 @@ test("CALISTUS gives 2\" more only to a Solar Watch unit that used it", () => {
   r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'cus11e_katah_calistus', target_unit_id: PROSECUTORS }, sisters);
   assert.match(r.breaches.join(), /Martial Ka'tah: CALISTUS/);
 });
+
+// 12.08 "closer to the closest selected enemy unit": an enemy the player could not pick (over 3" from the unit) does not count
+catches('a consolidating model that closes on no enemy it may pick', /ends closer to the closest/, (broken) => {
+  const before = table({ [BOYZ]: [[10, 30], [8.5, 31.5]], [PROSECUTORS]: [[13.26, 30]], [ALLARUS]: [[8.5, 36.05]] });
+  const r = new Referee(before);
+  const after = structuredClone(before);
+  const to = broken ? { x: 8.5 * 40, y: 33 * 40 } : { x: 10.5 * 40, y: 31.2 * 40 };
+  after.units[BOYZ].models[1].position = to;
+  r.saw({ type: 'CONSOLIDATE', unit_id: BOYZ, movements: { '1': to } }, after);
+  return r.breaches;
+});
