@@ -1860,6 +1860,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Two profiles (04.01.03)**: refused too, at any target. "Shoot All Remaining" and "All → target" keep one profile of each gun per model, the one expected to do most (`oneProfilePerGun`, `engine/preview/shooting.ts`); a single click on the other profile is refused until the first is cleared.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
 
+#### LEADER-WEAPON — an attached character's weapon is rolled with the unit's profile
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with." 02.04 gives each weapon its own characteristics on its datasheet; 19.03: an attached unit does not make one model's profile another's (read 2027-01-01).
+- **Class**: `rules bug`. The D-CAT-2 fix looks a weapon id up on the attacking unit first, then its characters. A character's weapon with the same name as one of the unit's (Warboss and Nobz "Kustom Choppa": A6 WS2+ S7 against A4 WS3+ S5) took the unit's, in shooting, in the hit roll of a fight, in the previews and in Overwatch.
+- **How often**: 98 of 383 leader-and-unit pairs in random lists (26%): 46 with a ranged weapon, 55 with a melee weapon. Typical difference: one better BS or WS, and in melee 1 to 3 more attacks.
+- **Fix (web)**: behind `!godotDefectOn(board,'LEADER-WEAPON')`. Shooting: `getUnitWeapons` (`engine/data/loadout/stamping.ts`) gives such a weapon the id "<character>~<id>", which `getWeaponProfile` reads from that character, so range, targeting, dice, previews and Overwatch follow. A fight: the strikes are looked up as the part of the unit that strikes (`engine/attack/melee.ts`). The new AI counts it as another gun (`new-ai/facts/attack.ts`); the ported AI sends it at the same target (`ai/eval/shooting.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/leader-weapon.test.ts` (both profiles). **Risk**: M (weapon ids of some attached characters differ in new games).
+
 #### HIDDEN-SHOOTER — every model of a unit shoots a hidden unit as soon as one of them is within 15"
 - **Rule**: 11e 13.09: "While a model is hidden, it can only be visible to enemy models that are within its detection range. Unless otherwise stated, a model's detection range is 15""; 04.02: the target must be "Visible to the model that has that weapon" (read 2027-01-01).
 - **Class**: `rules bug`. Godot `get_eligible_targets` asks for the detection range per pair of models, `get_eligible_shooter_models` only for range and line of sight.
