@@ -289,13 +289,14 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     let top: Pt | null = null;
     let high = -Infinity;
     const r = size(b);
-    const open: readonly Pt[] = given && !first ? [given] : spots.get(b.id) ?? [];
+    const fixed = given !== undefined && !first; // whether it really fits there is worked out with its models
+    const open: readonly Pt[] = fixed ? [given] : spots.get(b.id) ?? [];
     for (const at of open) {
-      if (taken.some((t) => dist(t.at, at) < t.r + r)) continue;
+      if (!fixed && taken.some((t) => dist(t.at, at) < t.r + r)) continue;
       const s = suits(look, b, at, job, watchers, foeZone) + random() * jitter;
       if (s > high) { high = s; top = at; }
     }
-    if (!top) { if (given && !first) return null; continue; }
+    if (!top) continue;
     if (job === 'home') home = true;
     sense += high;
     taken.push({ at: top, r });

@@ -312,8 +312,9 @@ function coherencyPending(state: Dict): Dict[] {
  * The decision events an engine event stands for (asDecisionEvent, then — networked — a coherency_removal split per
  * owner: each seat answers for its own units; Godot ScoringController filters the pending list by entry.player only
  * when networked. Hot-seat / vs AI keep the one event: the active player's single dialog with every row).
+ * `apart`: networked, or a game in which a seat decides only for itself (ctx.seats.apart: the new AI).
  */
-export function decisionEvents(raw: Dict | null | undefined, networked = true): Dict[] {
+export function decisionEvents(raw: Dict | null | undefined, apart = true): Dict[] {
   const ev = asDecisionEvent(raw);
   if (ev === null) return [];
   if (ev.kind !== 'coherency_removal') return [ev];
@@ -322,7 +323,7 @@ export function decisionEvents(raw: Dict | null | undefined, networked = true): 
   if (owners.length === 0) return [ev];
   // not networked: one decision — the only owner's (vs AI: the human's units at the end of the AI's turn), else the
   // active player's with both players' rows (hot-seat: one dialog on the shared screen)
-  if (!networked) return [owners.length === 1 ? { ...ev, player: owners[0] } : ev];
+  if (!apart) return [owners.length === 1 ? { ...ev, player: owners[0] } : ev];
   return owners.map((p) => ({ ...ev, player: p, data: { ...((ev.data ?? {}) as Dict), pending: pending.filter((e) => Math.trunc(Number(e?.player ?? 0)) === p) } }));
 }
 
