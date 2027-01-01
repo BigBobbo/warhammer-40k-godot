@@ -1,4 +1,4 @@
-// What people play against (src/best.ts) is what won its matches: the trained movement model scores the moves in the quick version.
+// What people play against (src/best.ts) is what won its matches: the trained movement model scores the moves in both versions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bestParts, createBrain, NewAiSeat } from '../src/index.ts';
@@ -24,4 +24,10 @@ test('the quick version plays step for step like the one that passed the checks'
   assert.ok(mine.filter((s) => / movement /.test(s)).length >= 10, 'the steps reach the Movement phase');
   assert.deepEqual(mine, steps((seat, data) => version(PROVEN, data, 770 + seat), 60));
   assert.ok(bestParts().experts?.movement?.name.includes('general movement model'));
+});
+
+test('the version that thinks ahead plays step for step like the one that won its match', () => {
+  const mine = steps((seat, data) => bestParts({ data: data as never, seed: 770 + seat }), 42);
+  assert.ok(mine.filter((s) => / movement /.test(s)).length >= 1, 'the steps reach the Movement phase');
+  assert.deepEqual(mine, steps((seat, data) => version(`${PROVEN}+think:4x6`, data, 770 + seat), 42));
 });
