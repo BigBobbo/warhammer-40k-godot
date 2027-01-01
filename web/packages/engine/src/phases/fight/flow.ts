@@ -457,11 +457,11 @@ export function requestAttackAssignment(rt: FightRt, unitId: string, result: Res
   // FIGHT-SKIP fixed: a unit without a usable melee weapon "just makes no attacks and then the fight type is resolved" (12.04 FAQ);
   // nobody has to skip it
   if (Object.keys(targets).length === 0 || (!godotDefect(rt.ctx, 'FIGHT-SKIP') && legalStrikes(rt, unitId).length === 0)) { // GODOT DEFECT FIGHT-SKIP fixed
-    rt.log(() => `[11e] ${unitId} has no enemies within Engagement Range after its fight moves — no attacks possible, activation ends`);
+    rt.log(() => `[11e] ${unitId} has ${Object.keys(targets).length === 0 ? 'no enemies within Engagement Range' : 'no melee weapon to strike with'} after its fight moves — no attacks possible, activation ends`);
     {
       // GameEventLog.add_combat_result (FightPhase.gd:1216)
       const u = rt.unit(unitId);
-      meleeResultLine(rt.ctx, `P${gdInt(get(u, 'owner', rt.currentPlayer()))}: ${metaName(u, unitId)} — no enemies in engagement range, fight ends without attacks`);
+      meleeResultLine(rt.ctx, `P${gdInt(get(u, 'owner', rt.currentPlayer()))}: ${metaName(u, unitId)} — ${Object.keys(targets).length === 0 ? 'no enemies in engagement range' : 'nothing to strike with'}, fight ends without attacks`);
     }
     return finishFightActivation(rt, result);
   }
