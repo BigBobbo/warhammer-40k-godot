@@ -18,6 +18,10 @@ export interface ImagineOptions {
   readonly data: EngineData;
   /** The dice of this imagined turn: the same number gives the same turn. */
   readonly dice: number;
+  /** A unit rolls the same dice whomever it attacks (SameDice). */
+  readonly byUnit?: boolean;
+  /** Draws both players' mission cards by chance. Without it they come in the order of the alphabet: that is how the decks are kept secret (redact). */
+  readonly shuffle?: boolean;
   /** Questions the game has open. */
   readonly questions?: readonly Decision[];
   /** The parts to play with. */
@@ -42,10 +46,24 @@ export interface Imagined {
   readonly actions: number;
 }
 
+/** The same number, the same order. */
+function shuffleDecks(state: Dict, seed: number): void {
+  for (const p of ['1', '2']) {
+    const own = state.secondary_missions?.player_state?.[p] as Dict | undefined;
+    const deck = own?.deck as unknown[] | undefined;
+    if (!deck) continue;
+    const chance = new SameDice(seed);
+    chance.about(`deck ${p}`, { type: 'SHUFFLE', unit_id: p });
+    const rng = chance.newRng();
+    for (let i = deck.length - 1; i > 0; i--) { const j = Number(rng.randiRange(0, i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  }
+}
+
 /** Plays `from` (what the AI may know: see redact) to the end of the turn it is in, or of a later one. `from` itself is not changed. */
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const state = copyState(from as Dict) as State;
-  const dice = new SameDice(o.dice);
+  const dice = new SameDice(o.dice, o.byUnit);
+  if (o.shuffle) shuffleDecks(state as Dict, o.dice);
   const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: dice, seats: { isAi: () => false, networked: false, apart: true } });
   const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
   const seats = ([1, 2] as const).map((seat) => {

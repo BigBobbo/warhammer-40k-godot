@@ -85,6 +85,8 @@ export interface Encoder {
   /** All units of a side: added up, and the strongest of each. */
   readonly army: (s: SideCards) => readonly [Float32Array, Float32Array];
   readonly table: (s: SideCards) => Float32Array;
+  /** One small card. */
+  readonly card: (kind: Exclude<Kind, 'battle' | 'unit'>, x: Float32Array) => Float32Array;
 }
 export function createEncoder(k: CardScales, m: CardNets): Encoder {
   for (const kind of Object.keys(k.names) as Kind[]) if (NAMES[kind].length > 0 && NAMES[kind].join() !== k.names[kind].join()) throw new Error(`the network was trained on other ${kind} cards`);
@@ -160,7 +162,7 @@ export function createEncoder(k: CardScales, m: CardNets): Encoder {
     return got;
   };
   return {
-    units, places: 2 * width('goal') + width('area'), unit: readUnit, army,
+    units, places: 2 * width('goal') + width('area'), unit: readUnit, army, card: (kind, x) => nets[kind](x),
     table(mine) {
       const x = new Float32Array(2 * width('goal') + width('area'));
       const at = pile(x, 0, mine.goals.map(nets.goal), width('goal'), 4, true);

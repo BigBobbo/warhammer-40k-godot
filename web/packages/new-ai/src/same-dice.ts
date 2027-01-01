@@ -8,8 +8,11 @@ export class SameDice extends SeedSource {
   private readonly seed: number;
   private about_ = '';
   private readonly times = new Map<string, number>();
+  private readonly byUnit: boolean;
 
-  constructor(seed: number) { super({ testModeSeed: BigInt(seed), counter: 0 }); this.seed = seed; }
+  /** `byUnit`: a unit rolls the same dice whomever it attacks. For comparing ways to share one unit's attacks: with the targets in the name
+   *  of the dice, two plans that differ by one gun would roll differently for all the others too. */
+  constructor(seed: number, byUnit = false) { super({ testModeSeed: BigInt(seed), counter: 0 }); this.seed = seed; this.byUnit = byUnit; }
 
   /** The action about to be played. What follows from it without naming a unit (saves, say) stays part of it. */
   about(turn: string, a: Dict): void {
@@ -18,7 +21,7 @@ export class SameDice extends SeedSource {
     if (unit === undefined || type === 'ALLOCATE_SAVES') { this.about_ = `${this.about_.split('>')[0]}>${type}`; return; }
     const p = (a.payload ?? {}) as Dict;
     const targets = Array.isArray(p.assignments) ? p.assignments.map((x: Dict) => x.target_unit_id).join() : String(a.target_id ?? a.target_unit_id ?? p.target_unit_ids ?? '');
-    this.about_ = `${turn}|${type}|${String(unit)}|${targets}`;
+    this.about_ = `${turn}|${type}|${String(unit)}|${this.byUnit ? '' : targets}`;
   }
 
   override newRng(seed: number | bigint = -1): GodotRng {

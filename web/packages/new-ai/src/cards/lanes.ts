@@ -18,7 +18,7 @@ interface Floor { readonly sums: Sums; f: Float32Array; take(numbers: number): n
 
 let floor: Floor | null | undefined;
 /** The memory the sums work in. Weights are put there once and stay; everything else only passes through. */
-function theFloor(): Floor | null {
+export function theFloor(): Floor | null {
   if (floor !== undefined) return floor;
   try {
     const raw = atob(LANES);
