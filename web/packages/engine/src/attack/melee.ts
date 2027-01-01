@@ -39,6 +39,7 @@ import { getUnitFnpVs, getUnitHalfDamage } from '../damage/fnp.ts';
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
 import { resolveHazardousCheck } from '../damage/hazardous.ts';
 import { withWeaponOwner } from '../weapons/catalog.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
@@ -958,7 +959,7 @@ function resolveMeleeAttacksOwned(env: AttackEnv, action: Dict, board: Dict, rng
       result.dice.push(...(sb.dice as Dict[]));
       if (str(sb.log_text) !== '') result.log_text += sb.log_text + '\n';
     }
-    meleeHazardous(env, actorUnitId, assignment, board, rng, result);
+    withWeaponOwner(striker(assignment, actorUnitId, board), () => meleeHazardous(env, actorUnitId, assignment, board, rng, result));
   }
   return result;
 }
@@ -992,7 +993,7 @@ function resolveMeleeAttacksInteractiveOwned(env: AttackEnv, action: Dict, board
         result.has_wounds = true;
       }
     }
-    meleeHazardous(env, actorUnitId, assignment, board, rng, result);
+    withWeaponOwner(striker(assignment, actorUnitId, board), () => meleeHazardous(env, actorUnitId, assignment, board, rng, result));
   }
   return result;
 }
@@ -1044,8 +1045,11 @@ function resolveMeleeSavesAutoOwned(env: AttackEnv, hitContext: Dict, woundResul
 
 // ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
 const own = (d: unknown, key: string): string => (d !== null && typeof d === 'object' && typeof (d as Record<string, unknown>)[key] === 'string' ? ((d as Record<string, unknown>)[key] as string) : '');
+// GODOT DEFECT LEADER-WEAPON (copied): the strikes of an attached character are looked up as the unit that was selected to
+// fight, so its weapon takes that unit's profile. Fixed (04.01): as the part of the Attached unit that strikes.
+const striker = (assignment: unknown, actorUnitId: string, board: unknown): string => (godotDefectOn(board, 'LEADER-WEAPON') ? actorUnitId : own(assignment, 'attacker') || actorUnitId);
 export function resolveMeleeAssignmentHits(...a: Parameters<typeof resolveMeleeAssignmentHitsOwned>): ReturnType<typeof resolveMeleeAssignmentHitsOwned> {
-  return withWeaponOwner(a[2], () => resolveMeleeAssignmentHitsOwned(...a));
+  return withWeaponOwner(striker(a[1], a[2], a[3]), () => resolveMeleeAssignmentHitsOwned(...a));
 }
 export function resolveMeleeAssignmentWounds(...a: Parameters<typeof resolveMeleeAssignmentWoundsOwned>): ReturnType<typeof resolveMeleeAssignmentWoundsOwned> {
   return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeAssignmentWoundsOwned(...a));
@@ -1054,7 +1058,7 @@ export function resolveMeleeAssignmentSaves(...a: Parameters<typeof resolveMelee
   return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeAssignmentSavesOwned(...a));
 }
 export function resolveMeleeAssignment(...a: Parameters<typeof resolveMeleeAssignmentOwned>): ReturnType<typeof resolveMeleeAssignmentOwned> {
-  return withWeaponOwner(a[2], () => resolveMeleeAssignmentOwned(...a));
+  return withWeaponOwner(striker(a[1], a[2], a[3]), () => resolveMeleeAssignmentOwned(...a));
 }
 export function resolveSwingBackBeforeRemove(...a: Parameters<typeof resolveSwingBackBeforeRemoveOwned>): ReturnType<typeof resolveSwingBackBeforeRemoveOwned> {
   return withWeaponOwner(a[1], () => resolveSwingBackBeforeRemoveOwned(...a));
