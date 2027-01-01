@@ -16,7 +16,6 @@ import { stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
 import { oneGroup } from '../../rules/coherency.ts';
 import { checkUnitCoherency, geomModel, coercePos } from '../setup/placement.ts';
 // Perf (not in Godot): the state's converted terrain reused while it cannot have changed.
-import { modelOverlapsAnyWallMemo } from '../../rules/wall-overlap.ts';
 import { unitSkipsCollision } from '../setup/queries.ts';
 import { modelsOverlap } from '../../geometry/measure.ts';
 import { dist, toIn, vec } from '../../compat/f32.ts';
@@ -28,7 +27,7 @@ import {
   moveGroupIds, movementsFromAction, payloadForModel, resolveFightModel, rotationsFromAction, splitMoveKey, unitsInER,
 } from './helpers.ts';
 import { consolidationEligibleUnits, consolidationObjectiveLabel, endFightStatus, epicCharacters, findOneWeaponRuleConflict, forcedFightsPending, legalStrikes, pileInEligibleUnits } from './flow.ts';
-import { engagedIfPossible, selections, stillEngaged } from './move-rules.ts';
+import { endsInWall, engagedIfPossible, selections, stillEngaged } from './move-rules.ts';
 
 const ok: Validation = { valid: true, errors: [] };
 const bad = (...errors: string[]): Validation => ({ valid: false, errors });
@@ -229,7 +228,7 @@ function validateNoOverlaps(rt: FightRt, unitId: string, movements: Dict, keys: 
         if (modelsOverlap(check, geomModel(cms[i], op))) errors.push(`Model ${key} would overlap with ${cid}/${i}`);
       }
     }
-    if (modelOverlapsAnyWallMemo(rt.ctx, rt.state, models[mi], np, Number(get(models[mi], 'rotation', 0)), kws)) errors.push(`Model ${key} would overlap with walls`);
+    if (endsInWall(rt, models[mi], np, Number(get(models[mi], 'rotation', 0)), kws)) errors.push(`Model ${key} would overlap with walls`);
   }
   return errors;
 }

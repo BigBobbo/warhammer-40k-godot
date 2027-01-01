@@ -567,6 +567,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   - pile-in and consolidation are checked for the unit, not for each model. Godot asks that the unit as a whole stays engaged, and never looks at "if possible".
 - **CONSOLIDATE-CHOICE** (switch: `godotDefect(ctx,'CONSOLIDATE-CHOICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   - an Engaging Consolidation must reach every enemy within 3", an Objective one may end engaged. Godot takes all of them as selected and refuses a legal move at one of two; it does not check the Objective mode's "unengaged".
+- **FIGHT-MOVE-WALL** (switch: `godotDefect(ctx,'FIGHT-MOVE-WALL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - INFANTRY can end a pile-in or consolidation standing in a wall. Godot asks whether the unit may move through the terrain.
 - **CONSOLIDATE-OTHERWISE** (switch: `godotDefect(ctx,'CONSOLIDATE-OTHERWISE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   - a unit within 3" of an enemy can be moved to an objective. Godot's measure reads up to 0.14" long between oval bases, and a wrong mode named in the action is accepted.
 - **EPIC-ONE-MODEL** (switch: `godotDefect(ctx,'EPIC-ONE-MODEL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -721,6 +723,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | FIGHT-SKIP | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts`; `engine/phases/fight/validate.ts`; `ai/phases/fight.ts`; `ui-kit/forms.ts ×2` | `engine/test/fight-published-rules.test.ts` |
 | FIGHT-MOVE-MODELS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | CONSOLIDATE-CHOICE | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×2`; `engine/phases/fight/preview.ts`; `engine/rules/movetypes/fight-moves.ts` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-MOVE-WALL | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/move-rules.ts`; `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | CONSOLIDATE-OTHERWISE | fixed (FIXED_DEFECT_IDS) | `engine/rules/movetypes/fight-moves.ts`; `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | EPIC-ONE-MODEL | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
