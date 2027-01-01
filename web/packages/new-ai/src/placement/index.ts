@@ -47,12 +47,19 @@ export interface PlacementTool {
   inWorld(world: World): PlacementTool;
   /** Ways to end a charge move engaged with exactly `targets` (11.04). */
   /** `sides`: also tries ending on this many different sides of the enemy. */
-  charge(body: Body, targets: readonly Body[], inches: number, sides?: number): Layout[];
+  charge(body: Body, targets: readonly Body[], inches: number, sides?: number, more?: ChargeMore): Layout[];
   /** Up to `inches` closer to the closest of `targets` (12.03, 12.08); models that cannot get closer stay. */
   /** `lean`: rather on this side of the enemy models (a direction). */
   closeIn(body: Body, targets: readonly Body[], inches: number, lean?: Pt): Layout | null;
   /** Up to `inches` towards a point, ending unengaged. */
   shuffle(body: Body, to: Pt, inches: number, ok: (m: Model, at: Spot) => boolean): Layout | null;
+}
+
+export interface ChargeMore {
+  /** Models that cannot get there in a straight line go round the corner. */
+  readonly around?: boolean;
+  /** This many ends picked by chance among the legal places, with this source of it. */
+  readonly any?: { readonly count: number; readonly random: () => number };
 }
 
 export interface MoveOptions {
@@ -244,7 +251,7 @@ class Placement implements PlacementTool {
     return null;
   }
 
-  charge(body: Body, targets: readonly Body[], inches: number, sides = 0): Layout[] {
+  charge(body: Body, targets: readonly Body[], inches: number, sides = 0, more: ChargeMore = {}): Layout[] {
     const g = this.ground(body);
     const ids = new Set(targets.map((t) => t.id));
     const foes = targets.flatMap((t) => t.models.map((m) => ({ base: m.base, id: t.id })));
@@ -252,10 +259,29 @@ class Placement implements PlacementTool {
     const reach = inches - 0.02;
     const out: Layout[] = [];
     const middle = foes.reduce((a, f) => ({ x: a.x + f.base.x / foes.length, y: a.y + f.base.y / foes.length }), { x: 0, y: 0 });
-    for (let bias = 0; bias < 3 + sides; bias++) {
-      const lean = bias < 3 ? null : { x: Math.cos(((bias - 3) * 2 * Math.PI) / sides), y: Math.sin(((bias - 3) * 2 * Math.PI) / sides) };
+    const any = more.any;
+    const routes = new Map<Model, Reached[]>();
+    /** Round the corner: the shortest way over points the model can reach. */
+    const round = (m: Model, s: Spot): Spot[] | null => {
+      let all = routes.get(m);
+      if (!all) routes.set(m, (all = reachable(g, m, reach, m.base.rot).filter((x) => x.path.length > 1).sort((a, b) => a.inches - b.inches)));
+      let way: Spot[] | null = null;
+      let least = reach;
+      for (const x of all) {
+        if (x.inches >= least) break;
+        const total = x.inches + dist(x.spot, s) / PX;
+        if (total >= least || !g.leg(m, x.spot, s)) continue;
+        const path = [...x.path, s];
+        if (g.brushes(m, path) || g.chargeCost(path) > reach) continue;
+        way = path;
+        least = total;
+      }
+      return way;
+    };
+    for (let bias = 0; bias < (any ? any.count : 3 + sides); bias++) {
+      const lean = any || bias < 3 ? null : { x: Math.cos(((bias - 3) * 2 * Math.PI) / sides), y: Math.sin(((bias - 3) * 2 * Math.PI) / sides) };
       const order = body.models.map((m, i) => ({ m, i })).sort((a, b) => closest(a.m.base) - closest(b.m.base));
-      if (bias === 1) order.reverse();
+      if (any ? any.random() < 0.5 : bias === 1) order.reverse();
       const done: Base[] = [];
       const met = new Set<string>();
       const spots: Spot[] = new Array<Spot>(body.models.length);
@@ -264,21 +290,26 @@ class Placement implements PlacementTool {
       for (const { m, i } of order) {
         const start = closest(m.base);
         let best: { s: Spot; p: Spot[]; c: number } | null = null;
-        const consider = (s: Spot, extra: number): void => {
-          const c = dist(m.base, s) + extra - (lean ? 3 * ((s.x - middle.x) * lean.x + (s.y - middle.y) * lean.y) : 0);
+        const consider = (s: Spot, extra: number, bend = false): void => {
+          const c = (any ? any.random() * 300 : dist(m.base, s)) + extra - (lean ? 3 * ((s.x - middle.x) * lean.x + (s.y - middle.y) * lean.y) : 0);
           if (best && c >= best.c) return;
           const b = moveBase(m.base, s, s.rot);
           if (dist(m.base, s) / PX > reach || closest(b) >= start - 0.5) return;
           if (!g.free(m, s, done) || !g.clear(m, s, ids)) return;
-          const p = this.path(g, m, s, reach, true);
+          const p = this.path(g, m, s, reach, true) ?? (bend ? round(m, s) : null);
           if (p) best = { s, p, c };
         };
         // base contact (counts as within 1", 11.04), then within 1", then engaged, then as close as it gets
-        for (const off of [HAIR + 0.2, PX * 0.6, PX * 1.3, PX * 1.95]) {
-          for (const f of foes) {
-            if (dist(m.base, f.base) - m.base.r - f.base.r > (inches + 0.5) * PX) continue;
-            const wanted = met.has(f.id) || bias === 2 ? 0 : -400;
-            for (const s of [this.straight(m, f.base, off), ...this.touching(m, f.base, off)]) consider(s, wanted + (done.length > 0 && !joins(moveBase(m.base, s, s.rot), done) ? 5000 : 0));
+        const offs = [HAIR + 0.2, PX * 0.6, PX * 1.3, PX * 1.95];
+        if (any && any.random() < 0.5) offs.reverse();
+        for (const bend of more.around ? [false, true] : [false]) {
+          for (const off of offs) {
+            for (const f of foes) {
+              if (dist(m.base, f.base) - m.base.r - f.base.r > (inches + 0.5) * PX) continue;
+              const wanted = met.has(f.id) || bias === 2 ? 0 : -400;
+              for (const s of [this.straight(m, f.base, off), ...this.touching(m, f.base, off)]) consider(s, wanted + (done.length > 0 && !joins(moveBase(m.base, s, s.rot), done) ? 5000 : 0), bend);
+            }
+            if (best) break;
           }
           if (best) break;
         }
