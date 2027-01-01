@@ -2,10 +2,12 @@
 // That the network says here what it said while it was trained is checked against training/general.py by scripts/deal.ts --check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createGeneralJudge } from '../src/index.ts';
 import type { CardWeights } from '../src/index.ts';
 import { cardsOf, NAMES } from '../src/cards/build.ts';
 import type { Cards, Kind, SideCards } from '../src/cards/build.ts';
+import { createPanel } from '../src/cards/lanes.ts';
 import { readCards } from '../src/cards/net.ts';
 import type { PackedLayer } from '../src/cards/net.ts';
 import { centre, onTable, shifted, withBodies } from '../src/facts/world.ts';
@@ -64,6 +66,25 @@ test('the quick reading of the cards says the same as the plain one, also when u
   }
   assert.ok(spread.size > 1, 'moving makes a difference');
   agree(cardsOf(world), 'and back again');
+});
+
+test('the networks read side by side say to the last digit what they say one after the other', () => {
+  const sets: CardWeights[] = [1, 2, 3, 5].map((n) => ({ ...madeUp(4), members: Array.from({ length: n }, (_, i) => madeUp(4 + i).members[0]!) }));
+  sets.push(JSON.parse(readFileSync(new URL('../weights/general-judge-2.json', import.meta.url), 'utf8')) as CardWeights);
+  const units = [...world.bodies.values()].filter(onTable);
+  for (const k of sets) {
+    assert.ok(createPanel(k), 'the quick way works here');
+    const [quick, slow] = [createGeneralJudge(k), createGeneralJudge(k, true)];
+    let now = world;
+    // what a judge says hangs on what it was asked before (net.ts): the same questions in the same order, with moves that stay made
+    for (let i = 0; i < 120; i++) {
+      const b = now.bodies.get(units[(i * 7) % units.length]!.id)!;
+      const at = centre(b);
+      const then = withBodies(now, [[b.id, shifted(b, { x: at.x + 40 * ((i % 9) - 4), y: at.y + 55 * ((i % 5) - 2) })]]);
+      assert.equal(quick.winChance(then, 1), slow.winChance(then, 1), `${k.members.length} networks, question ${i}`);
+      if (i % 4 === 0) now = then;
+    }
+  }
 });
 
 test('both seats\' chances add up to one, points help, and a unit more or less is no trouble', () => {

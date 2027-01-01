@@ -15,7 +15,7 @@ import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
 import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
 import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
 import { Phase } from '@w40k/engine/state';
-import { endPhaseRequest } from './endphase.ts';
+import { endPhaseRequest, mayStillSwap } from './endphase.ts';
 import type { DecisionRequest, PromptPickState } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
@@ -236,6 +236,12 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       if (end !== undefined) {
         bsEndAfter = false;
         next = { ...end, player: Number(end.player ?? m.state.meta?.active_player ?? m.viewer) };
+        // the end of the Command phase is when a secondary card may be swapped: ask instead of ending it
+        if (mayStillSwap(m.ctx, m.state, Number(next.player))) {
+          const req = endPhaseRequest(m.ctx, m.state, next);
+          queueMicrotask(() => hud.prompt(req));
+          return;
+        }
       }
     }
     if (next === null) return;

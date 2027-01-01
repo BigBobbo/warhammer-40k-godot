@@ -4,7 +4,7 @@ import { pathCrossesMonsterVehicleBases } from '@w40k/engine/phases/movement';
 import { canMoveThrough11e, solidEndpointBlocker11e } from '@w40k/engine/geometry';
 import { chargePathTerrainPenalty } from '@w40k/engine/rules/charge';
 import { legCostInches } from '@w40k/engine/preview/movement';
-import { gap, inPolygon, moveBase, pointToSegment, PX } from '../facts/geometry.ts';
+import { gap, hypot, inPolygon, moveBase, pointToSegment, PX } from '../facts/geometry.ts';
 import type { Base, Pt } from '../facts/geometry.ts';
 import { ENGAGED } from '../facts/threat.ts';
 import { has, isBig } from '../facts/world.ts';
@@ -112,7 +112,7 @@ export class Ground {
     if (this.walks) return false;
     for (let i = 1; i < path.length; i++) {
       const [a, b] = [path[i - 1], path[i]];
-      const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4);
+      const steps = Math.ceil(hypot(b.x - a.x, b.y - a.y) / 4);
       for (let k = i === 1 ? 1 : 0; k <= steps; k++) {
         const at = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
         if (enginePlacement.modelOverlapsAnyWall(this.rules.ctx, this.rules.state, this.dict(m), at, b.rot, this.kws)) return true;
@@ -122,7 +122,7 @@ export class Ground {
   }
 
   private sweeps(m: Model, from: Spot, to: Spot, o: Base): boolean {
-    const len = Math.hypot(to.x - from.x, to.y - from.y);
+    const len = hypot(to.x - from.x, to.y - from.y);
     const steps = Math.max(1, Math.ceil(len / 8));
     for (let i = 0; i <= steps; i++) {
       const at = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
@@ -138,7 +138,7 @@ export class Ground {
 
   chargeCost(path: readonly Pt[]): number {
     let s = 0;
-    for (let i = 1; i < path.length; i++) s += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y) / PX;
+    for (let i = 1; i < path.length; i++) s += hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y) / PX;
     return s + chargePathTerrainPenalty({ ctx: this.rules.ctx, state: this.rules.state } as never, path as never, has(this.body, 'FLY'), this.kws);
   }
 
