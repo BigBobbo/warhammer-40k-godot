@@ -403,6 +403,10 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   **Option for the user:** the model picks out of some 600 places while its lessons try about ten, so nothing tells it when a favourite of its own is a mistake; lessons with its own favourites would.
 - Averaging nine differently trained nets, 15,295 left-out lesson decisions: same choice 15.7% (+2.7 over today, 1.9 to 3.5; single nets +2.2 to +2.8); the judge alone on the same places 14.4%. So the candidate is nine nets averaged.
 
+- 05:20 UTC: helper 23 finished keep 1: 51.1% (50.1 to 52.1, 996 games); all: keep 1 51.1%, 2 50.7%, 6 50.9%, 15 49.2%, 40 47.6%. Trial model 3 (nine nets, 20,074 lessons) now plays quick matches with keep 1 and
+  keep 2 on the same fresh seeds (`ks1`, `ks2`, from 12300000). **Rule, fixed before any of them is in:** the candidate uses the keep with the higher win chance after round 1 there.
+  The expected gain is about 1%, so check 3 needs about 4,000 pairs of whole games.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
