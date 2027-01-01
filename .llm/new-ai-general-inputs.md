@@ -458,10 +458,12 @@ web engine, not in the AI.
 
 **Switched on in the game (2027-01-01, approved by the user: "Yes, switch it on, fix both faults, then start charge"), 1.249.0.** Both versions of the new AI deploy with the model, keep 2, setup nudges off. The version that
 thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
+**Result of that match (2027-01-01, 15:02 UTC):** 300 games of mixed lists, 55.7% wins (51.8 to 59.5), +4.5 points a game (+2.4 to +6.6). Passed by rule D36, so the model stays in the thinking version too. Games that were not finished about 10 minutes
+after each helper's time limit are not counted (the cut was not the same to the minute on every helper, 10 to 26 minutes); nobody had read the results before the last file was in.
 Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
 unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
 The first version of (2), in the commit of 1.249.0, did not work: it read an older question, and its test had put the right one in its place. The next commit fixed it. Both matches (seeds 15436012 and 15460015) were played again with
-`match.ts` and end. Two helpers look for more stops with unseen units (`stop-17`, `stop-18`).
+`match.ts` and end. Two helpers looked for more stops with unseen units (`stop-17`, `stop-18`): 488 games, none.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
@@ -497,3 +499,11 @@ Written down before any result.
 - Settings (size, learning rate, how many ends go to the judge, whether the model alone says who declares) are chosen on the lessons and in trial matches only (`ck-*`, `--rounds=1` allowed there, never for check 3).
 - Check 3: `cm-*` mixed, `cmd-*` default, `cmu-*` unseen lists, whole games, all finished games counted, read once all are in. Aim 13,000 mixed games, as for setup, because step 1 measured only a small room for charge (+2.4 points, 51.9% wins).
 - Retry rule as for setup: if a check fails, more lessons or other sizes, with exam games and matches nobody has looked at; every try is reported.
+
+**"What's missing" result for charge (2027-01-01, 15:05 UTC):** 359 charge moves from 52 games. The best random end is worth 0.5% win chance *less* than the best listed one (−1.2 to +0.2). By the rule above the list is not changed.
+Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today's first picks are worth +0.55% over the average way to end (+0.15 to +0.96), not charging −1.3% (−2.1 to −0.5).
+
+**Fixed at 15:08 UTC, before any exam game was read:** in the first 685 "declare or not" lessons 75% came out exactly the same either way: the roll failed, or the unit stayed put after it. Declaring costs nothing (11.02).
+- Questions whose answers all came to the same are left out of training and of the exam, for the model and for today's expert alike. The exam is also reported apart for "declare or not" and for the end of the move.
+- From the second round of lessons on (`cl-*b`, `cl-*c`), every unit that can declares in the lesson games (`--all`) and only one in ten "declare or not" questions is asked: more lessons about where to end. The exam games stay as they were planned.
+- Second round: `cl-<n>b` on helpers 1 to 24 (helper 23: `cl-23c`; its `cl-23b` was still without `--all`), 100 minutes each, seeds 17,760,000 + 20,000 per helper. Matches for the charge model use seeds from 18,500,000.
