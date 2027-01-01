@@ -15,6 +15,7 @@ import { BaseMoveType, baseAfterMovingConditions, gdArrayStr } from './basic.ts'
 import { alive, anyAlive, distPx, flag, get, inArr, isEmpty, modelsOf, ownerOf, positioned, unitOf, unitsOf, withPosition, PX_PER_INCH } from './common.ts';
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng } from './common.ts';
 import { checkUnitCoherency, oneGroup } from '../coherency.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 export const PILE_IN_TARGET_SELECT_RANGE_INCHES = 5.0;
 export const CONSOLIDATION_ENGAGING_RANGE_INCHES = 3.0;
@@ -279,6 +280,8 @@ export class ConsolidationMove extends PileInMove {
           }
         }
         if (!inRange) violations.push('unit must be within range of the selected objective (12.08)');
+        // GODOT DEFECT CONSOLIDATE-CHOICE fixed: "Your unit must be unengaged and within range of the selected objective."
+        if (!godotDefect(env.ctx, 'CONSOLIDATE-CHOICE') && env.eng.isUnitEngaged(unitId, board)) violations.push('unit must be unengaged after an Objective Consolidation (12.08)'); // GODOT DEFECT CONSOLIDATE-CHOICE fixed
         break;
       }
     }

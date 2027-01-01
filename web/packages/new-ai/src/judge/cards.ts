@@ -1,6 +1,6 @@
 // What a secondary card would score if the turn ended with the board like this. Cards whose points
 // cannot be read from the board (actions, kills already made) are left to the experts and the engine.
-import { PX, inPolygon } from '../facts/geometry.ts';
+import { hypot, PX, inPolygon } from '../facts/geometry.ts';
 import { centre, isAircraft, side } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { other } from '../position.ts';
@@ -39,7 +39,7 @@ function conditionCount(check: string, c: Dict, card: Dict, w: World, seat: Seat
       const q = new Set<string>();
       for (const b of mine) {
         const p = centre(b);
-        if (b.models.every((m) => Math.hypot(m.base.x - mid.x, m.base.y - mid.y) > 6 * PX + m.base.r) && b.models.every((m) => m.base.x > mid.x === p.x > mid.x && m.base.y > mid.y === p.y > mid.y)) q.add(`${p.x > mid.x}${p.y > mid.y}`);
+        if (b.models.every((m) => hypot(m.base.x - mid.x, m.base.y - mid.y) > 6 * PX + m.base.r) && b.models.every((m) => m.base.x > mid.x === p.x > mid.x && m.base.y > mid.y === p.y > mid.y)) q.add(`${p.x > mid.x}${p.y > mid.y}`);
       }
       return q.size >= need ? 1 : 0;
     }
