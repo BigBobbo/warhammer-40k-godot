@@ -449,6 +449,11 @@ thinking ahead, and turns against a person from either seat; every action taken,
 Two games with unseen units stopped early (seed 15460015 in round 5, in the fight phase; seed 15436012 in round 3, in the movement phase) and count as they stood; without those pairs 54.5% (52.8 to 56.3).
 Helpers 5 and 9 had a container restart at the end of their first round: helper 9 lost the last 15 minutes, helper 5 played the next pair of seeds of each process instead. No seed counts twice.
 
+Why the two games stopped (replayed; neither is a deployment fault; **not fixed yet**): (1) 15436012: the Aquilon Terminators had already arrived from reserves in round 2, used their once-a-battle teleport in round 3
+and then must arrive again that phase; the AI's movement expert offers no place for them, though its own placement tool finds over 100, and the game does not let the phase end without it. Likely the flag left from
+the first arrival; not proven. (2) 15460015: the game still asks player 2 to fight with a Stormraven that the last attack destroyed, while only player 1 has units left that may fight, so it waits for ever. That one is in the
+web engine, not in the AI.
+
 **Result of the setup model: all four checks passed on the first counted try. Status: done.** It covers deployment only: not reserves, transports, leaders, the Warlord, who deploys first or Scout moves.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
