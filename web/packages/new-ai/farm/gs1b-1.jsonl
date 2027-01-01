@@ -53,6 +53,7 @@
 {"seed":15030052,"board":"B","first":"orks","factions":["custodes","marines"],"asCustodes":[84,12],"asOrks":[16,68],"ended":true,"seconds":[24,21]}
 {"seed":15030053,"board":"C","first":"custodes","factions":["custodes","custodes"],"asCustodes":[73,77],"asOrks":[86,73],"ended":true,"seconds":[23,35]}
 {"seed":15030054,"board":"A","first":"orks","factions":["orks","marines"],"asCustodes":[40,60],"asOrks":[67,22],"ended":true,"seconds":[39,26]}
+{"seed":15030055,"board":"B","first":"custodes","factions":["orks","orks"],"asCustodes":[57,72],"asOrks":[59,76],"ended":true,"seconds":[82,67]}
 {"seed":15032000,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[15,81],"asOrks":[75,30],"ended":true,"seconds":[69,54]}
 {"seed":15032001,"board":"A","first":"orks","factions":["orks","orks"],"asCustodes":[67,40],"asOrks":[34,80],"ended":true,"seconds":[57,65]}
 {"seed":15032002,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[69,74],"asOrks":[90,73],"ended":true,"seconds":[49,68]}
@@ -104,6 +105,7 @@
 {"seed":15032048,"board":"C","first":"orks","factions":["marines","orks"],"asCustodes":[76,55],"asOrks":[44,77],"ended":true,"seconds":[60,71]}
 {"seed":15032049,"board":"A","first":"custodes","factions":["custodes","orks"],"asCustodes":[52,72],"asOrks":[78,47],"ended":true,"seconds":[94,121]}
 {"seed":15032050,"board":"B","first":"custodes","factions":["orks","marines"],"asCustodes":[67,51],"asOrks":[73,51],"ended":true,"seconds":[17,12]}
+{"seed":15032051,"board":"C","first":"custodes","factions":["orks","orks"],"asCustodes":[78,10],"asOrks":[45,80],"ended":true,"seconds":[97,96]}
 {"seed":15034000,"board":"take_and_hold_vs_disruption_b","first":"orks","factions":["orks","custodes"],"asCustodes":[63,38],"asOrks":[38,73],"ended":true,"seconds":[33,21]}
 {"seed":15034001,"board":"C","first":"orks","factions":["orks","custodes"],"asCustodes":[64,82],"asOrks":[21,86],"ended":true,"seconds":[44,42]}
 {"seed":15034002,"board":"A","first":"orks","factions":["orks","orks"],"asCustodes":[76,30],"asOrks":[39,82],"ended":true,"seconds":[21,17]}
@@ -157,6 +159,7 @@
 {"seed":15034050,"board":"A","first":"orks","factions":["custodes","marines"],"asCustodes":[61,88],"asOrks":[82,71],"ended":true,"seconds":[59,75]}
 {"seed":15034051,"board":"purge_the_foe_vs_purge_the_foe_b","first":"orks","factions":["custodes","orks"],"asCustodes":[87,40],"asOrks":[24,74],"ended":true,"seconds":[26,29]}
 {"seed":15034052,"board":"C","first":"custodes","factions":["marines","marines"],"asCustodes":[77,55],"asOrks":[57,79],"ended":true,"seconds":[30,19]}
+{"seed":15034053,"board":"take_and_hold_vs_purge_the_foe_a","first":"custodes","factions":["orks","orks"],"asCustodes":[81,47],"asOrks":[36,75],"ended":true,"seconds":[43,46]}
 {"seed":15036000,"board":"reconnaissance_vs_reconnaissance_a","first":"orks","factions":["custodes","custodes"],"asCustodes":[66,38],"asOrks":[33,62],"ended":true,"seconds":[15,10]}
 {"seed":15036001,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[72,80],"asOrks":[73,57],"ended":true,"seconds":[49,58]}
 {"seed":15036002,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[67,80],"asOrks":[75,67],"ended":true,"seconds":[86,51]}
@@ -209,3 +212,5 @@
 {"seed":15036049,"board":"B","first":"custodes","factions":["marines","marines"],"asCustodes":[57,47],"asOrks":[75,29],"ended":true,"seconds":[54,46]}
 {"seed":15036050,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[33,88],"asOrks":[90,57],"ended":true,"seconds":[49,51]}
 {"seed":15036051,"board":"take_and_hold_vs_disruption_a","first":"orks","factions":["orks","custodes"],"asCustodes":[68,60],"asOrks":[59,83],"ended":true,"seconds":[48,47]}
+{"seed":15036052,"board":"disruption_vs_reconnaissance_b","first":"orks","factions":["orks","marines"],"asCustodes":[70,42],"asOrks":[42,83],"ended":true,"seconds":[220,205]}
+{"seed":15036053,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[89,43],"asOrks":[62,70],"ended":true,"seconds":[32,26]}
