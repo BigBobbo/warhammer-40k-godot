@@ -23,6 +23,8 @@
 // engagement / advance row disabling, the 10e unit-wide pistol exclusivity
 // pre-check in quick-assign) are dropped.
 
+import { modelsOnAnotherProfile } from '../validate/shoot.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { shootingFor } from '../phases/shooting/phase.ts';
 import type { EngineContext } from '../engine/context.ts';
 import { godotDefect } from '../engine/defects.ts';
@@ -892,6 +894,26 @@ export interface BulkAssignOptions extends WeaponRowsOptions {
 }
 
 /**
+ * 04.01.03, GUN-TWICE: a bulk plan names every profile a model carries; keep one profile of each gun per model, the one
+ * expected to do the most (the first listed of equals). Godot's rules (the faithful profile) keep them all.
+ */
+export function oneProfilePerGun<T extends { weapon_id: string; target_unit_id: string; model_ids: string[] }>(ctx: EngineContext, state: Dict, shooterId: string, payloads: readonly T[], opts: PreviewEnvOptions = {}): T[] {
+  // GODOT DEFECT GUN-TWICE (copied): two profiles of one gun may both be named. Fixed (04.01.03): one profile of a gun per model.
+  if (godotDefectOn(state, 'GUN-TWICE')) return [...payloads];
+  const env = previewEnv(ctx, state, opts);
+  const coverCache = new Map<string, boolean>();
+  const worth = payloads.map((p) => ({ p, v: Number(previewAttack(env, shooterId, p.target_unit_id, p.weapon_id, state, { model_count_override: -1, cover_cache: coverCache }).expected_damage ?? 0) || 0 }));
+  const kept: T[] = [];
+  for (const { p } of [...worth].sort((a, b) => b.v - a.v)) {
+    const spent = modelsOnAnotherProfile(kept, p.weapon_id, p.model_ids, shooterId, state, env.targeting);
+    const models = p.model_ids.filter((m) => !spent.includes(m));
+    if (models.length > 0) kept.push({ ...p, model_ids: models });
+  }
+  const order = payloads.map((p) => p.weapon_id);
+  return kept.sort((a, b) => order.indexOf(a.weapon_id) - order.indexOf(b.weapon_id));
+}
+
+/**
  * The bulk assignment plan for aiming the shooter's weapons at `targetId`.
  * null when the target is not eligible (Godot prints an ERROR and does nothing).
  *
@@ -931,6 +953,7 @@ export function planBulkAssign(ctx: EngineContext, state: Dict, shooterId: strin
       }
       plan.payloads.push(payload);
     }
+    plan.payloads = oneProfilePerGun(ctx, state, shooterId, plan.payloads, { ...opts, env });
     return plan;
   }
 
@@ -952,6 +975,7 @@ export function planBulkAssign(ctx: EngineContext, state: Dict, shooterId: strin
     }
     plan.payloads.push({ weapon_id: weaponId, target_unit_id: targetId, model_ids: firingIds });
   }
+  plan.payloads = oneProfilePerGun(ctx, state, shooterId, plan.payloads, { ...opts, env });
   ctx.logger.debug(`[ShootingController] P3-113: Quick-assigned ${plan.payloads.length} weapons to ${str(plan.target_name)} (${targetId}), skipped ${plan.skipped_names.length}`);
   return plan;
 }
