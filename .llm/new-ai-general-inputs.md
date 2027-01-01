@@ -508,3 +508,15 @@ Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today
 - From the second round of lessons on (`cl-*b`, `cl-*c`), every unit that can declares in the lesson games (`--all`) and only one in ten "declare or not" questions is asked: more lessons about where to end. The exam games stay as they were planned.
 - Second round (29 helpers, the most that can run at once; 30 to 40 were refused, so `cl-30b` to `cl-40b` do not exist): `cl-<n>b` on helpers 1 to 24 (helper 23: `cl-23c`; its `cl-23b` was still without `--all`), 100 minutes each, seeds 17,760,000 + 20,000 per helper. Sixteen more helpers (25 to 40) join this round at 15:40 UTC, `cl-25b` to `cl-40b`, seeds 18,240,000 + 20,000 x (helper - 25). Matches for the charge model use seeds from 19,000,000.
 - Game 17120004 (stopped after 79 minutes in `cw-20`) is replayed with a probe: not stuck, but one charge of a very large army with 20 listed ends and four throws each; its imagined turns finish one after the other.
+
+## Command, shooting and fight models (started 2027-01-01, approved by the user the same day, side by side with charge)
+
+Written down before anything is built.
+
+- **The position:** the same cards as for movement, setup and charge. Nothing is added to it. A new number about the position needs the user's approval first.
+- **The move:** these phases have moves of another kind ("this unit does this to that unit"), which the card of a movement can't say. The move is told with numbers of the approved kinds only: the cards of the unit that
+  acts and of the unit it acts on, before and after (after = as expected), the pair card between them, what kind of action it is, and what it costs or pays (Command Points, points). Every report lists this under "Different".
+- **The judge's estimate stays out of the input** (the user allowed that for movement only), and so does any hand-written value of a move (the "bonus" or the nudges of today's expert).
+- "What's missing" check before training, same rule as for setup and charge. Lessons, exam and matches are written down here before they are played.
+- Expectation, from step 1: no proven room in these three (51.0%, 46.8%, 48.0% wins with much harder thinking). They may well fail check 3; then that is the report.
+- Seeds and job names: shooting `sh?-*` from 21,000,000, fight `fi?-*` from 23,000,000, command `co?-*` from 25,000,000 (? = w what's missing, l lessons, x exam mixed, d exam default, u exam unseen, k trial matches, m check 3).
