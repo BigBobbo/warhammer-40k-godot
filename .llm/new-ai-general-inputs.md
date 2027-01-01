@@ -520,3 +520,6 @@ Written down before anything is built.
 - "What's missing" check before training, same rule as for setup and charge. Lessons, exam and matches are written down here before they are played.
 - Expectation, from step 1: no proven room in these three (51.0%, 46.8%, 48.0% wins with much harder thinking). They may well fail check 3; then that is the report.
 - Seeds and job names: shooting `sh?-*` from 21,000,000, fight `fi?-*` from 23,000,000, command `co?-*` from 25,000,000 (? = w what's missing, l lessons, x exam mixed, d exam default, u exam unseen, k trial matches, m check 3).
+- **If a check fails** (the user, 2027-01-01, 16:10 UTC: "keep going until all four phase models are done"; written down before any result of charge, command, shooting or fight): the same rule as for setup. Another try with
+  more lessons, another size or other settings of the same model, with exam games and matches nobody has looked at; every try is counted and reported, so that passing is not a matter of guessing often. Inputs, what it learns
+  from and the four checks stay as agreed. "Done" = all four checks passed. If a phase shows no room for a model of this kind, that is reported with the numbers as "failed"; nothing else takes its place.
