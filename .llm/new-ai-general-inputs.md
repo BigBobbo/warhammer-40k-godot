@@ -411,6 +411,19 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   candidate uses **keep 2**. Trial model 2, with 8,340 lessons instead of 20,074, had 50.7% and 50.3%: more lessons helped.
 - The second sweep of crowded armies (1.248.4): 1,772 set up, none stuck.
 
+**The candidate (fixed 2027-01-01, 07:30 UTC, before any exam game was read):** `weights/general-setup-1.json`: nine nets averaged, agreed inputs, no judge's estimate, trained on 38,880 deployments from 5,314 games
+(every `st-*` job in by 07:06), each net with another setting, start and tenth of the games to know when to stop. **Keep 2.** Trial model 3 had 20,074 of the same lessons.
+Settings: `--slower 1` with in turn: nothing more; `--lr 3e-4`; `--batch 256`; `--own 1`; `--pick 0.5`; `--decay 0.3`; `--batch 256 --lr 2e-3`; (`--batch 256` alone, without `--slower 1`); `--even 0.5`.
+
+**Its exam (check 2):** `sx-*` mixed lists 11,501 deployments from 1,579 games (**decides**: the 95% range of "same choice as the harder thinking" against today's expert must be above 0); `sd-*` default lists 1,396 (257);
+`su-exam-*` units it never saw 660 (79). None of these games is in the lessons. One look.
+
+**Its matches (check 3):** every finished game of these jobs, whole games, once **all** are in, no look before; rule D36. Two rounds of 105 and 100 minutes, fixed now.
+Mixed lists `gs1-*` and `gs1b-*` (helpers 1 to 16) and default lists `gs1d-*`, `gs1db-*` (17 to 20): the version players have now with the model and keep 2, its setup nudges off, against that version.
+Unseen units `gs1u-*`, `gs1ub-*` (21 to 23): half the general, half the hand-written judge with the movement model on both sides, with and without the setup model. Seeds from 15,000,000 + helper x 20,000.
+
+**Check 4** with the candidate: all test suites, full games with referee, the web game in the browser.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
