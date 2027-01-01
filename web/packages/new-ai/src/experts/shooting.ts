@@ -1,6 +1,6 @@
 // The shooting expert: weighs up the whole army's shooting, then commits one unit: shoot (guns may
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
-import { gunList } from '@w40k/engine/rules';
+import { expandGunCopies, gunList, gunsLeft } from '@w40k/engine/rules';
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
 import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
@@ -237,7 +237,7 @@ export const LIMIT = 100;
 const SILENT = 0.1;
 
 /** One gun of one model and everything it may do. A model named once fires every copy it carries (GUN-COPIES), so its copies go together:
- *  aiming them at different targets is not on the list. */
+ *  aiming them at different targets is not on the list, only among the random moves. */
 interface Gun { readonly model: string; readonly cq: boolean; readonly gun: string; readonly at: Aim[] }
 
 function gunsOf(all: readonly Aim[]): Gun[] {
@@ -342,17 +342,19 @@ const keyOfRows = (l: readonly Aim[]): string => l.map((a) => `${a.weapon.id}>${
 function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
   const volley = aimer(previewEnv(look.rules.ctx, look.rules.state as Dict), b.id);
   const done = new Map<string, Damage>();
-  const exactly = (a: Aim): Aim => {
-    const key = `${a.weapon.id}>${a.target.id}>${a.models.join()}`;
+  /** `guns`: one id for every gun of the row that fires. The row itself keeps the ids as the plan names them. */
+  const exactly = (a: Aim, guns: readonly string[]): Aim => {
+    const key = `${a.weapon.id}>${a.target.id}>${guns.join()}`;
     let damage = done.get(key);
-    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, gunList(look.rules.state as Dict, b.id, a.weapon.id, a.models), asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
+    if (!damage) done.set(key, (damage = volley(a.target.id, a.weapon, guns, asTarget(a.target), bodyGap(b, a.target) / PX <= a.weapon.range / 2)));
     return { ...a, damage };
   };
   return plans.map((plan) => {
+    const counted = (): Dict[] => expandGunCopies(plan.map((a) => ({ weapon_id: a.weapon.id, target_unit_id: a.target.id, model_ids: [...a.models] })), b.id, look.rules.state as Dict);
     const names = [...new Set(plan.map((a) => a.target.name))].join(' and ');
     const assignments = plan.map((a) => ({ weapon_id: a.weapon.id, target_unit_id: a.target.id, model_ids: [...a.models] }));
     let outcomes: Option['outcomes'] | null = null;
-    return { by: NAME, label: `${b.name} shoots ${names}`, unit: b.id, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], get outcomes() { return (outcomes ??= fire(look, b, plan.map(exactly)).outcomes); } };
+    return { by: NAME, label: `${b.name} shoots ${names}`, unit: b.id, actions: [{ type: 'SHOOT', actor_unit_id: b.id, player: look.seat, payload: { assignments } }], get outcomes() { return (outcomes ??= fire(look, b, counted().map((c, i) => exactly(plan[i]!, c.model_ids as string[]))).outcomes); } };
   });
 }
 
@@ -375,7 +377,8 @@ export function shotIdeas(look: Look, b: Body): Option[] {
   return firing(look, b, [...plans.values()]);
 }
 
-/** Legal ways to share the guns by chance: every model its own side of 24.07, every gun any of its aims, now and then silent. */
+/** Legal ways to share the guns by chance: every model its own side of 24.07, every gun any of its aims, now and then silent. A model with several
+ *  copies of a gun sometimes aims each on its own (04.02: named once it fires them all, named once a copy each goes where it is named). */
 export function anyShots(look: Look, b: Body, count: number, random: () => number): Option[] {
   const guns = gunsOf(aims(look, b));
   if (guns.length === 0) return [];
@@ -384,7 +387,12 @@ export function anyShots(look: Look, b: Body, count: number, random: () => numbe
   for (let i = 0; i < count; i++) {
     const close = new Map<string, boolean>();
     for (const g of guns) if (!close.has(g.model)) close.set(g.model, guns.some((x) => x.model === g.model && !x.cq) ? guns.some((x) => x.model === g.model && x.cq) && random() < 0.3 : true);
-    const plan = rows(guns.map((g) => [g, (!big && g.cq !== close.get(g.model)) || random() < SILENT ? null : g.at[Math.floor(random() * g.at.length)]!] as const));
+    const any = (g: Gun): Aim => g.at[Math.floor(random() * g.at.length)]!;
+    const plan = rows(guns.flatMap((g): Hand => {
+      if ((!big && g.cq !== close.get(g.model)) || random() < SILENT) return [[g, null]];
+      const copies = gunsLeft(look.rules.state as Dict, b.id, g.model, g.at[0]!.weapon.id);
+      return copies > 1 && random() < 0.5 ? Array.from({ length: copies }, () => [g, any(g)] as const) : [[g, any(g)]];
+    }));
     if (plan.length > 0) plans.push(plan);
   }
   return firing(look, b, plans);
