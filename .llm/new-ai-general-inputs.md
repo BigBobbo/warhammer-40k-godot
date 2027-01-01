@@ -395,6 +395,8 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 - 04:47 UTC, before any exam result was read: helpers 8, 9 and 10 play lessons (`st-8b`, `st-9b`, `st-10b`) instead of their last exam jobs. More quick matches: keep 1 53.0% (±1.8), 2 50.9% (±1.1), 6 51.3% (±1.2),
   15 49.4% (±1.4), 40 47.8% (±1.3): the more the judge may choose, the worse; the gain comes from the model.
 
+- 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
