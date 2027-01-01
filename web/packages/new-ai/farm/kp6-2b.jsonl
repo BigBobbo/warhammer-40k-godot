@@ -15,6 +15,7 @@
 {"seed":12000114,"board":"A","first":"orks","factions":["orks","custodes"],"asCustodes":[88,71],"asOrks":[78,86],"ended":true,"seconds":[83,81]}
 {"seed":12000115,"board":"B","first":"custodes","factions":["custodes","custodes"],"asCustodes":[70,60],"asOrks":[65,64],"ended":true,"seconds":[60,61]}
 {"seed":12000116,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[51,82],"asOrks":[63,77],"ended":true,"seconds":[63,71]}
+{"seed":12000117,"board":"A","first":"orks","factions":["orks","marines"],"asCustodes":[22,75],"asOrks":[77,61],"ended":true,"seconds":[177,135]}
 {"seed":12002100,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[82,69],"asOrks":[71,65],"ended":true,"seconds":[67,91]}
 {"seed":12002101,"board":"disruption_vs_reconnaissance_b","first":"custodes","factions":["orks","marines"],"asCustodes":[60,52],"asOrks":[49,77],"ended":true,"seconds":[84,83]}
 {"seed":12002102,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[81,48],"asOrks":[40,88],"ended":true,"seconds":[153,194]}
@@ -33,6 +34,8 @@
 {"seed":12002115,"board":"A","first":"orks","factions":["orks","custodes"],"asCustodes":[72,82],"asOrks":[58,73],"ended":true,"seconds":[143,109]}
 {"seed":12002116,"board":"B","first":"custodes","factions":["custodes","orks"],"asCustodes":[29,76],"asOrks":[87,21],"ended":true,"seconds":[152,189]}
 {"seed":12002117,"board":"priority_assets_vs_reconnaissance_c","first":"custodes","factions":["marines","orks"],"asCustodes":[69,72],"asOrks":[54,73],"ended":true,"seconds":[98,81]}
+{"seed":12002118,"board":"disruption_vs_reconnaissance_a","first":"orks","factions":["orks","custodes"],"asCustodes":[70,35],"asOrks":[32,66],"ended":true,"seconds":[125,105]}
+{"seed":12002119,"board":"B","first":"orks","factions":["orks","marines"],"asCustodes":[77,50],"asOrks":[51,90],"ended":true,"seconds":[194,200]}
 {"seed":12004100,"board":"take_and_hold_vs_reconnaissance_c","first":"orks","factions":["custodes","orks"],"asCustodes":[16,78],"asOrks":[76,36],"ended":true,"seconds":[122,151]}
 {"seed":12004101,"board":"purge_the_foe_vs_priority_assets_a","first":"orks","factions":["orks","marines"],"asCustodes":[61,59],"asOrks":[39,79],"ended":true,"seconds":[283,265]}
 {"seed":12004102,"board":"B","first":"custodes","factions":["orks","marines"],"asCustodes":[82,74],"asOrks":[70,62],"ended":true,"seconds":[219,249]}
@@ -46,6 +49,7 @@
 {"seed":12004110,"board":"A","first":"orks","factions":["custodes","marines"],"asCustodes":[63,86],"asOrks":[81,60],"ended":true,"seconds":[120,128]}
 {"seed":12004111,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[42,74],"asOrks":[66,65],"ended":true,"seconds":[19,24]}
 {"seed":12004112,"board":"C","first":"orks","factions":["orks","custodes"],"asCustodes":[71,63],"asOrks":[72,72],"ended":true,"seconds":[214,245]}
+{"seed":12004113,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[69,63],"asOrks":[72,77],"ended":true,"seconds":[171,143]}
 {"seed":12006100,"board":"B","first":"orks","factions":["orks","orks"],"asCustodes":[37,77],"asOrks":[88,22],"ended":true,"seconds":[102,105]}
 {"seed":12006101,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[40,73],"asOrks":[78,71],"ended":true,"seconds":[66,94]}
 {"seed":12006102,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[77,50],"asOrks":[58,79],"ended":true,"seconds":[48,56]}
@@ -63,3 +67,4 @@
 {"seed":12006114,"board":"take_and_hold_vs_take_and_hold_a","first":"orks","factions":["custodes","custodes"],"asCustodes":[57,60],"asOrks":[54,40],"ended":true,"seconds":[63,70]}
 {"seed":12006115,"board":"B","first":"orks","factions":["marines","custodes"],"asCustodes":[70,81],"asOrks":[65,62],"ended":true,"seconds":[95,82]}
 {"seed":12006116,"board":"take_and_hold_vs_priority_assets_c","first":"custodes","factions":["custodes","orks"],"asCustodes":[70,80],"asOrks":[77,53],"ended":true,"seconds":[149,195]}
+{"seed":12006117,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[63,84],"asOrks":[71,55],"ended":true,"seconds":[103,86]}
