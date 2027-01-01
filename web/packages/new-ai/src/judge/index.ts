@@ -4,8 +4,11 @@
 // expected to bring, and what each side has left to fight with. A draw counts as half a win (A5).
 import { chanceToLose } from '../facts/attack.ts';
 import { PX, dist } from '../facts/geometry.ts';
-import { engaged, nextTurn, tieOf } from '../facts/threat.ts';
-import { centre, isAircraft, side } from '../facts/world.ts';
+import { claimsOf, fightsOf, sceneOf } from '../facts/scene.ts';
+import type { Scene } from '../facts/scene.ts';
+import { nextTurn } from '../facts/threat.ts';
+import type { Tie } from '../facts/threat.ts';
+import { centre, isAircraft, movesOf, side } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { Objective, Table } from '../facts/table.ts';
 import { other } from '../position.ts';
@@ -42,11 +45,9 @@ export function reachOf(b: Body, w: World): readonly number[] {
   if (src.where !== 'table') return w.table.objectives.map(() => 0);
   const hit = src === b ? reachCache.get(b) : undefined;
   if (hit) return hit;
-  let raw = w.table.objectives.map((o) => {
-    let g = Infinity;
-    for (const m of src.models) g = Math.min(g, w.table.toObjective(m.base, o));
-    if (g <= 0) return src === b ? 1 : 0.6;
-    const turns = g / PX / Math.max(4, b.stats.move);
+  let raw = claimsOf(src, w.table).map(({ inches }) => {
+    if (inches <= 0) return src === b ? 1 : 0.6;
+    const turns = inches / Math.max(4, b.stats.move);
     return turns <= 1 ? 0.62 - 0.22 * turns : turns <= 2 ? 0.4 - 0.2 * (turns - 1) : turns <= 3.5 ? 0.12 : 0.04;
   });
   // a unit can only be in one place: standing on one objective makes it a weak claim on the others
@@ -56,61 +57,75 @@ export function reachOf(b: Body, w: World): readonly number[] {
   return raw;
 }
 
-/** Share of each unit expected to be lost to the other side's next full turn. */
-function losses(attackers: readonly Body[], defenders: readonly Body[], table: Table): Map<Body, number> {
-  const left = new Map<Body, number>();
-  for (const d of defenders) if (d.where === 'table') left.set(d, d.wounds);
-  const here = attackers.filter((a) => a.where === 'table');
-  const there = [...left.keys()];
-  // most of the time nobody is engaged, and then nothing else needs asking
-  const locked = there.some((d) => here.some((a) => engaged(a, d)));
-  const strikers = here.map((a) => {
-    let best = 0;
-    const on = there.map((d) => {
-      const s = nextTurn(a, d, table, locked ? tieOf(a, d, there, here) : 'free');
-      const dmg = s.shoot.mean + s.melee.mean;
-      const worth = (Math.min(dmg, d.wounds) / d.wounds) * d.stats.points;
-      if (worth > best) best = worth;
-      return { d, dmg };
+/** What one unit is expected to do in its next full turn to each enemy on the table, in their order, and the most that is worth. */
+interface Striker { readonly best: number; readonly deals: readonly number[] }
+const dealt = (a: Body, d: Body, table: Table, tie: Tie): number => { const s = nextTurn(a, d, table, tie); return s.shoot.mean + s.melee.mean; };
+function striker(deals: readonly number[], there: readonly Body[]): Striker {
+  let best = 0;
+  for (let i = 0; i < deals.length; i++) {
+    const d = there[i];
+    const worth = (Math.min(deals[i], d.wounds) / d.wounds) * d.stats.points;
+    if (worth > best) best = worth;
+  }
+  return { best, deals };
+}
+const strikers = new WeakMap<Scene, Readonly<Record<Seat, readonly Striker[]>>>();
+/** The units on the table of both seats, in their order, and what each does to the other side. */
+function strikersOf(w: World): Readonly<Record<Seat, readonly Striker[]>> {
+  const scene = sceneOf(w);
+  const had = strikers.get(scene);
+  if (had) return had;
+  const fights = fightsOf(w, 2);
+  const from = movesOf(w)?.from;
+  const was = from && sceneOf(from);
+  const old = was && was.on[1].length === scene.on[1].length && was.on[2].length === scene.on[2].length ? strikers.get(was) : undefined;
+  /** For every unit whether it is the same as before, and as free: then between two of those nothing has changed. */
+  const still = (s: Seat): readonly boolean[] => scene.on[s].map((b, i) => b === was!.on[s][i] && fights.busy(b, 2) === fightsOf(from!, 2).busy(b, 2));
+  const same = old ? { 2: still(2), 1: still(1) } : null;
+  const side = (s: Seat): Striker[] => {
+    const foe = other(s);
+    const there = scene.on[foe];
+    const resting = same?.[foe].every(Boolean);
+    return scene.on[s].map((a, i) => {
+      const before = same?.[s][i] ? old![s][i] : null;
+      if (before && resting) return before;
+      return striker(there.map((d, j) => (before && same![foe][j] ? before.deals[j] : dealt(a, d, w.table, fights.tie(a, d)))), there);
     });
-    return { best, on };
-  }).sort((x, y) => y.best - x.best);
-  for (const s of strikers) {
-    let pick: Body | null = null;
-    let dealt = 0;
+  };
+  const r = { 2: side(2), 1: side(1) };
+  strikers.set(scene, r);
+  return r;
+}
+
+/** Share of each unit of the seat expected to be lost to the other side's next full turn. */
+function losses(w: World, seat: Seat): Map<Body, number> {
+  const there = sceneOf(w).on[seat];
+  const left = there.map((d) => d.wounds);
+  for (const s of [...strikersOf(w)[other(seat)]].sort((x, y) => y.best - x.best)) {
+    let pick = -1;
+    let taken = 0;
     let top = 0;
-    for (const { d, dmg } of s.on) {
-      const have = left.get(d)!;
+    for (let i = 0; i < left.length; i++) {
+      const dmg = s.deals[i];
+      const have = left[i];
       if (dmg <= 0 || have <= 0) continue;
+      const d = there[i];
       const hit = Math.min(have, dmg);
       const worth = (hit / d.stats.startWounds) * d.stats.points * (dmg >= have ? 1.35 : 1);
-      if (worth > top) { top = worth; pick = d; dealt = hit; }
+      if (worth > top) { top = worth; pick = i; taken = hit; }
     }
-    if (pick) left.set(pick, left.get(pick)! - dealt * 0.85);
+    if (pick >= 0) left[pick] -= taken * 0.85;
   }
   const out = new Map<Body, number>();
-  for (const [d, l] of left) out.set(d, 1 - Math.max(0, l) / d.wounds);
+  there.forEach((d, i) => out.set(d, 1 - Math.max(0, left[i]) / d.wounds));
   return out;
 }
 
 /** Points a unit is worth as it stands: hurt units are worth less, but keep acting until they die. */
 const worth = (b: Body): number => b.stats.points * (0.35 + 0.65 * Math.min(1, b.wounds / Math.max(1, b.stats.startWounds)));
 
-const withinCache = new WeakMap<Body, readonly number[]>();
-/** The objective control the unit's models bring to each objective they are within range of. */
-function within(b: Body, table: Table): readonly number[] {
-  let r = withinCache.get(b);
-  if (!r) withinCache.set(b, (r = table.objectives.map((o) => b.models.reduce((s, m) => (table.toObjective(m.base, o) <= 0 ? s + m.oc : s), 0))));
-  return r;
-}
-
 /** Objective control right now (14.01–14.02): 0 nobody. */
-export function controller(w: World, o: Objective): number {
-  const oc = { 1: 0, 2: 0 };
-  const i = w.table.objectives.indexOf(o);
-  for (const b of w.bodies.values()) if (b.where === 'table' && !b.shocked) oc[b.owner] += within(b, w.table)[i];
-  return oc[1] > oc[2] ? 1 : oc[2] > oc[1] ? 2 : 0;
-}
+export const controller = (w: World, o: Objective): number => sceneOf(w).now[w.table.objectives.indexOf(o)];
 
 /** How many more turns of its own `seat` will have, counting the current one. */
 function turnsLeft(w: World, seat: Seat): number {
@@ -301,18 +316,26 @@ export interface Assessment {
   readonly lossOf: (b: Body) => number;
 }
 
+const assessed = new WeakMap<World, Assessment>();
 /** The hand-written reading of a picture, both sides. Also what a learned judge is shown (features.ts). */
 export function assess(w: World, weights: Weights = WEIGHTS): Assessment {
+  if (weights !== WEIGHTS) return read(w, weights);
+  // several judges ask about the same picture
+  let a = assessed.get(w);
+  if (!a) assessed.set(w, (a = read(w, weights)));
+  return a;
+}
+function read(w: World, weights: Weights): Assessment {
   const units = { 1: side(w, 1), 2: side(w, 2) };
   // what each side loses to the other's next full turn
-  const lost = { 1: losses(units[2], units[1], w.table), 2: losses(units[1], units[2], w.table) };
+  const lost = { 1: losses(w, 1), 2: losses(w, 2) };
   const lossOf = (b: Body): number => {
     const src = b.where === 'embarked' && b.inside ? w.bodies.get(b.inside) : b;
     const l = (src ? lost[b.owner].get(src) : 0) ?? 0;
     // the side that acts next hurts the other before it can answer
     return l * (w.turn === b.owner ? 1 : weights.later) * (src === b ? 1 : 0.35);
   };
-  const now = w.table.objectives.map((o) => controller(w, o));
+  const { now } = sceneOf(w);
   const weight = { 1: w.table.objectives.map(() => 0), 2: w.table.objectives.map(() => 0) };
   for (const b of w.bodies.values()) {
     if (b.oc <= 0) continue;

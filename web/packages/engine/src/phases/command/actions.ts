@@ -13,6 +13,8 @@ import { currentPlayer } from '../base.ts';
 import { L } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
 import { unitOf } from './queries.ts';
+import { secondarySwapped, secondarySwapRefusal } from './swap.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { unleashTheLionsActions } from '../../codex/custodes/stratagems/phases/command.ts';
 import { orkCommandPhase } from '../../codex/orks/index.ts';
 
@@ -36,6 +38,8 @@ export function commandAvailableActions(ctx: EngineContext, state: State): Dict[
     return actions;
   }
 
+  if (secondarySwapped(ctx, state)) return [{ type: 'END_COMMAND', description: 'End Command Phase', player }];
+
   for (const raw of loc._units_needing_test) {
     const unitId = gdStr(raw);
     if (loc._units_tested.includes(unitId)) continue;
@@ -52,7 +56,14 @@ export function commandAvailableActions(ctx: EngineContext, state: State): Dict[
   const missions = commandMissionsOf(ctx);
   if (missions.is_initialized(ctx, state, player) && !missions.is_fixed_mode(ctx, state, player)) {
     const active = missions.get_active_missions(ctx, state, player);
-    if (loc._newly_drawn_missions.length > 0 && missions.get_deck_size(ctx, state, player) > 0) {
+    // GODOT DEFECT SECONDARY-SWAP: only this turn's cards, at any time, in every Command phase
+    if (!godotDefect(ctx, 'SECONDARY-SWAP')) {
+      if (secondarySwapRefusal(ctx, state, player) === '') {
+        active.forEach((mission, i) => {
+          actions.push({ type: 'REPLACE_SECONDARY_MISSION', mission_index: i, description: `Swap ${gdStr(get(mission, 'name', '?'))}: discard it and draw a new card (1 CP, once per battle, ends your Command phase)`, player });
+        });
+      }
+    } else if (loc._newly_drawn_missions.length > 0 && missions.get_deck_size(ctx, state, player) > 0) {
       const cp = Number(get(dictOf(get(dictOf(get(state, 'players', {})), String(player), {})), 'cp', 0));
       if (cp >= 1) {
         active.forEach((mission, i) => {

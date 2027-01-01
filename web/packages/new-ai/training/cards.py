@@ -23,7 +23,7 @@ starts = lambda c: np.concatenate([[0], np.cumsum(c)[:-1]]).astype(np.int64)
 
 class Deck:
     """All cards of all files. For each kind the rows, and for each unit / loadout / moment where its rows begin. `add`: which columns
-    of which other arrays count rows of what, so that several files can be put one after the other."""
+    of which other arrays count rows of what, so that several files can be put one after the other ('#name': of the array of that name; -1: of nothing)."""
     def __init__(self, files, more={}, lists=()):
         parts = {}; self.games = []; self.names = None; self.lists = {k: [] for k in lists}
         base = dict(moment=0, loadout=0, game=0, unit=0, loose=0, decision=0)
@@ -38,9 +38,10 @@ class Deck:
                 v = np.frombuffer(raw[at:at + size].tobytes(), dt).reshape(x['shape']); at += size + (-size % 4)
                 if x['name'] in shift:
                     v = v.copy()
-                    for c, what in shift[x['name']].items(): v[:, c] += base[what]
+                    for c, what in shift[x['name']].items(): v[v[:, c] >= 0, c] += base.setdefault(what, 0)
                 counts[x['name']] = len(v); parts.setdefault(x['name'], []).append(v.astype(np.float16) if x['type'] == 'f4' and x['name'] != 'values' else v)
             for k, a in dict(moment='momentOf', loadout='loadouts', unit='unitOf', loose='looseOf', decision='decisionOf').items(): base[k] += counts.get(a, 0)
+            for k in base: base[k] += counts.get(k[1:], 0) if k[0] == '#' else 0
             base['game'] += len(head['games']); self.games += head['games']
             for k in lists: self.lists[k] += head[k]
         for k in list(parts): setattr(self, k, np.concatenate(parts[k])); parts[k] = None
@@ -57,7 +58,7 @@ class Deck:
         """How each number is brought to the same size (mean, spread), and which are left out."""
         rng = np.random.default_rng(seed); scale, keep = {}, {}; names = names or self.names
         for k in kinds:
-            v = getattr(self, k); pick = rng.choice(len(v), min(len(v), 60000), replace=False); x = v[np.sort(pick)].astype(np.float32) / (self.fine if v.dtype == np.int8 else 1)
+            v = getattr(self, k); v = v if len(v) else np.zeros((1, v.shape[1]), v.dtype); pick = rng.choice(len(v), min(len(v), 60000), replace=False); x = v[np.sort(pick)].astype(np.float32) / (self.fine if v.dtype == np.int8 else 1)
             sd = x.std(0); mean = x.mean(0)
             # rarely seen flags keep their own size, so that a unit nobody has met does not blow up
             scale[k] = (np.where(sd < 1e-4, 0, mean).astype(np.float32), np.where(sd < 1e-4, 1, np.maximum(sd, 0.1)).astype(np.float32))

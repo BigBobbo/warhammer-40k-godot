@@ -18,6 +18,8 @@ export interface ImagineOptions {
   readonly data: EngineData;
   /** The dice of this imagined turn: the same number gives the same turn. */
   readonly dice: number;
+  /** A unit rolls the same dice whomever it attacks (SameDice). */
+  readonly byUnit?: boolean;
   /** Questions the game has open. */
   readonly questions?: readonly Decision[];
   /** The parts to play with. */
@@ -55,7 +57,7 @@ function shuffleDecks(state: Dict, dice: number): void {
 /** Plays `from` (what the AI may know: see redact) to the end of the turn it is in, or of a later one. `from` itself is not changed. */
 export function imagineTurn(from: State, o: ImagineOptions): Imagined {
   const state = copyState(from as Dict) as State;
-  const dice = new SameDice(o.dice);
+  const dice = new SameDice(o.dice, o.byUnit);
   shuffleDecks(state as Dict, o.dice);
   const ctx = createEngineContext(o.data, { initialState: state as never }, { seeds: dice, seats: { isAi: () => false, networked: false, apart: true } });
   const room = Room.create({ room: 'imagined', ctx, state, tokens: {}, rngSeeds: 'none', keepResults: 1, alone: !o.followed, roomState: { decisions: o.questions ?? [] } as never });
