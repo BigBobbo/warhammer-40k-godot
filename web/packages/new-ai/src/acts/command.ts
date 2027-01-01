@@ -124,7 +124,10 @@ const say = (look: Look, a: Dict): Dict => { const { description: _d, ...rest } 
 /** What the engine makes of these actions: the Command Points, the points and the units that come out of it different. */
 function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; patches: Patch[] } | null {
   let out: { cp: number; vp: number; patches: Patch[] } | null = null;
+  const units = new Set(Object.keys(look.rules.state.units as Dict));
   const run = look.rules.rehearse(actions, (state) => {
+    // A split (Unleash the Lions) makes units the cards of this move don't have: the models go into them, none is lost.
+    const split = Object.keys((state as Dict).units as Dict).some((id) => !units.has(id));
     const was = look.world;
     const now = readWorld(look.rules.ctx, state, was.table, was, was.bodies.values().next().value?.exact ?? false);
     const patches: Patch[] = [];
@@ -139,7 +142,7 @@ function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; p
         id,
         ...(Object.keys(flags).length > 0 ? { flags } : {}), ...(Object.keys(stats).length > 0 ? { stats } : {}),
         ...(a.shocked !== b.shocked ? { shocked: b.shocked } : {}), ...(a.where !== b.where ? { where: b.where } : {}),
-        ...(b.models.length < a.models.length ? { keep: b.models.length } : {}),
+        ...(!split && b.models.length < a.models.length ? { keep: b.models.length } : {}),
       };
       if (Object.keys(p).length > 1) patches.push(p);
     }

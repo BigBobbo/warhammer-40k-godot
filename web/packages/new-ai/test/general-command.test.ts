@@ -138,3 +138,33 @@ test('ending the phase with battle-shock tests still open shows the tests it tak
   assert.ok(shocked(test_) > 0);
   assert.equal(shocked(end), shocked(test_));
 });
+
+/** Plays two brains with the model in the command seat until `found` says so; `change` may alter the new game first. */
+function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): { refused: number } {
+  const room = newRoom(setup, true);
+  change(room.state as Dict);
+  room.start();
+  const model = createActModel('command', madeUpActs(11, card));
+  let done = false;
+  let refused = 0;
+  const seats = ([1, 2] as const).map((seat) => {
+    const expert = createCommandExpert({ model });
+    const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
+    const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command }, onRefused: () => { refused++; } }));
+    return { ai, host: roomHost(room, seat) };
+  });
+  for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
+  assert.ok(done, 'the position never came up');
+  return { refused };
+}
+
+test('Unleash the Lions splits the unit: nobody is expected to die of it', () => {
+  const lists = [randomRoster('custodes', 31500013, { need: ['Allarus Custodians'] }), randomRoster('orks', 31500013)] as const;
+  const mine = (w: Look['world'], seat: number): number => [...w.bodies.values()].filter((b) => b.owner === seat).reduce((a, b) => a + b.wounds, 0);
+  untilCommand({ board: (['A', 'B', 'C'] as const)[31500013 % 3]!, first: 'custodes', seed: 31500013, lists }, (look, d) => {
+    if (d !== null || !look.offers.some((a) => a.type === 'USE_UNLEASH_THE_LIONS')) return false;
+    const split = commandIdeasFor(look, d).find((i) => i.option.actions[0]!.type === 'USE_UNLEASH_THE_LIONS')!;
+    assert.equal(mine(split.option.outcomes[0]!.world, look.seat), mine(look.world, look.seat));
+    return true;
+  });
+});
