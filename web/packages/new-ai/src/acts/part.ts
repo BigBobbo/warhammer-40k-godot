@@ -3,7 +3,7 @@
 import type { ActCard, ActModel, Plan } from '../models/general-action.ts';
 import type { Expert, Look, Option } from '../experts/types.ts';
 import { hurt } from '../facts/world.ts';
-import type { Body } from '../facts/world.ts';
+import type { Body, World } from '../facts/world.ts';
 
 /** One phase. Each has a file of its own here, and another for its lessons in scripts/acts. */
 export interface ActPart {
@@ -26,6 +26,20 @@ export function harmed(b: Body, wounds: number): Body | null {
   return h;
 }
 
+/**
+ * An option as the judge is asked about it: what today's expert adds by hand (its bonus) is left out, and with it goes what the expert took off for the
+ * price. So where the option's worlds show what the move achieves (the enemy Fire Overwatch hurts, or misses), all of them also get the Command Points and points the plan
+ * says it costs or brings. Where they show nothing, they stay the same as now and the model's order decides.
+ */
+export function asJudged(look: Pick<Look, 'world' | 'seat' | 'rules'>, card: ActCard, { plan, option }: Idea, bonus = 0): Option {
+  const { cp, vp } = card.actOf(look, plan).after;
+  const now = look.world;
+  const pay = (w: World): World => (w.cp === cp && w.vp === vp ? w : { ...w, cp: w.cp === now.cp ? cp : w.cp, vp: w.vp === now.vp ? vp : w.vp });
+  const bare = (o: Option): Option => { const shows = o.outcomes.some((x) => x.world !== now); return { ...o, outcomes: o.outcomes.map(({ p, world }) => ({ p, world: shows ? pay(world) : world, bonus })) }; };
+  const { finish } = option;
+  return { ...bare(option), ...(finish ? { finish: () => { const o = finish(); return o && bare(o); } } : {}) };
+}
+
 /** How many of the others stay behind the best few, for when the rules refuse all of those. */
 const SPARE = 6;
 
@@ -35,9 +49,8 @@ const SPARE = 6;
  */
 export function bestActs(look: Look, model: ActModel, ideas: readonly Idea[], keep: number): Option[] {
   const score = model.scorer(look);
-  const ranked = ideas.map((i) => ({ option: i.option, v: score(i.plan) })).sort((a, b) => b.v - a.v).map((x) => x.option);
-  const bare = (o: Option, bonus: number): Option => ({ ...o, outcomes: o.outcomes.map(({ p, world }) => ({ p, world, bonus })) });
-  return [...ranked.slice(0, keep).map((o) => bare(o, 0)), ...ranked.slice(keep, keep + SPARE).map((o, i) => bare(o, -2 - i))];
+  const ranked = ideas.map((i) => ({ i, v: score(i.plan) })).sort((a, b) => b.v - a.v).map((x) => x.i);
+  return [...ranked.slice(0, keep).map((i) => asJudged(look, model.card, i)), ...ranked.slice(keep, keep + SPARE).map((i, n) => asJudged(look, model.card, i, -2 - n))];
 }
 
 /** The simplest expert with a model: today's list, chosen from by the model. Where an option is none of the model's moves (`planOf` says null:
