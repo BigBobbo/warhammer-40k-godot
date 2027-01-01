@@ -4,25 +4,30 @@ import { addDamage, damageOf, NO_DAMAGE } from './attack.ts';
 import type { Conditions, Damage, Weapon } from './attack.ts';
 import { closestShot, SAFE } from './danger.ts';
 import { twoD6 } from './dice.ts';
-import { gap, PX } from './geometry.ts';
+import { gap, hypot, PX } from './geometry.ts';
 import { asTarget, centre, has, isAircraft, isBig } from './world.ts';
 import type { Body, Carried } from './world.ts';
+import { gridPoints } from './table.ts';
 import type { Table } from './table.ts';
 
 /** 03.04 engagement range. */
 export const ENGAGED = 2 * PX;
 
 const gaps = new WeakMap<Body, WeakMap<Body, number>>();
-/** Closest edge-to-edge distance between two units, px. */
+/** Closest edge-to-edge distance between two units, px. Its last digit can hang on the order of the two; the first who asks decides it for both. */
 export function bodyGap(a: Body, b: Body): number {
   let m = gaps.get(a);
   if (!m) gaps.set(a, (m = new WeakMap()));
   let g = m.get(b);
   if (g === undefined) {
     g = Infinity;
-    for (const x of a.models) for (const y of b.models) {
-      const rough = Math.hypot(x.base.x - y.base.x, x.base.y - y.base.y) - x.base.r - y.base.r;
-      if (rough < g) g = Math.min(g, gap(x.base, y.base));
+    for (const { base: x } of a.models) for (const { base: y } of b.models) {
+      // plainly further than the nearest so far: no root needed
+      const [dx, dy, most] = [x.x - y.x, x.y - y.y, g + x.r + y.r];
+      if (dx * dx + dy * dy > most * most * 1.000001) continue;
+      const rough = hypot(x.x - y.x, x.y - y.y) - x.r - y.r;
+      // round bases, and any that are far apart: that is the distance (see gap)
+      if (rough < g) g = Math.min(g, x.round && y.round ? Math.max(0, rough) : rough > 6 * PX ? rough : gap(x, y));
     }
     m.set(b, g);
     let back = gaps.get(b);
@@ -152,11 +157,16 @@ export function covered(d: Body, table: Table): boolean {
 
 /** Whether any of a few models of `a` sees the unit `d` (a quick test on the middle and the two end models). */
 export function sees(a: Body, d: Body, table: Table): boolean {
-  const pa = [centre(a), a.models[0].base, a.models[a.models.length - 1].base];
-  const pd = [centre(d), d.models[0].base, d.models[d.models.length - 1].base];
-  for (const x of pa) for (const y of pd) if (table.sees(x, y)) return true;
+  const [pa, pd] = [eyes(a), eyes(d)];
+  for (let i = 0; i < pa.length; i += 2) for (let j = 0; j < pd.length; j += 2) if (table.seesFrom(pa[i], pa[i + 1], pd[j], pd[j + 1])) return true;
   return false;
 }
+const points = new WeakMap<object, readonly number[]>();
+const eyes = (b: Body): readonly number[] => {
+  let p = points.get(b.models);
+  if (!p) points.set(b.models, (p = gridPoints([centre(b), b.models[0].base, b.models[b.models.length - 1].base])));
+  return p;
+};
 
 /**
  * How being engaged changes what `a` can do to `d`, for a side about to take its turn.

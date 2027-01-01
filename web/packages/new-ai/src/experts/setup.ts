@@ -6,7 +6,7 @@ import { dist, inPolygon, PX, pointToPolygon } from '../facts/geometry.ts';
 import type { Pt } from '../facts/geometry.ts';
 
 import { bodyGap } from '../facts/threat.ts';
-import { centre, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
+import { centre, clustered, dropped, has, isAircraft, isBig, onTable, placed, shifted, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import type { Layout, MoveSpot } from '../placement/index.ts';
 import { other } from '../position.ts';
@@ -175,20 +175,6 @@ export interface DeployIdea {
   option(): Option | null;
 }
 
-/** Round a unit's middle the way it packs together: the lead model there, the others in rings round it. */
-function cluster(b: Body, at: Pt): Body {
-  const wide = 2 * Math.max(...b.models.map((m) => m.base.r)) + 0.1 * PX;
-  const spots = b.models.map((m, i) => {
-    if (i === 0) return { x: at.x, y: at.y, rot: m.base.rot };
-    let ring = 1;
-    let k = i - 1;
-    while (k >= 6 * ring) { k -= 6 * ring; ring++; }
-    const a = (k / (6 * ring)) * Math.PI * 2;
-    return { x: at.x + Math.cos(a) * ring * wide, y: at.y + Math.sin(a) * ring * wide, rot: m.base.rot };
-  });
-  return placed(b, spots);
-}
-
 /** Every unit still to go down at every place of the grid, the guides when asked for, and whatever `more` adds. */
 export function deployIdeas(look: Look, withGuides: boolean, more: (b: Body, zone: readonly Pt[]) => { at: Pt; guide: string }[] = () => []): DeployIdea[] {
   const wait = waiting(look);
@@ -197,7 +183,7 @@ export function deployIdeas(look: Look, withGuides: boolean, more: (b: Body, zon
   const seat = look.seat;
   const help = withGuides ? setupGuides(look, zone) : null;
   return telling.flatMap((b) => [...spots.get(b.id)!.map((at): { at: Pt; guide?: string } => ({ at })), ...(help ? help(b, spots.get(b.id)!) : []), ...more(b, zone)].map(({ at, guide }): DeployIdea => {
-    const rough = cluster(b, at);
+    const rough = clustered(b, at);
     const rest = telling.filter((x) => x !== b);
     const worth = (): { value: number; world: World; stuck: number } => {
       let top = { value: -Infinity, world: withBodies(look.world, [[b.id, rough]]), stuck: Infinity };
@@ -359,8 +345,7 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     if (job === 'home') home = true;
     sense += high;
     taken.push({ at: top, r });
-    const c = b.models.map((m) => ({ x: top.x, y: top.y, rot: m.base.rot }));
-    placedNow.push([b.id, placed(b, c)]);
+    placedNow.push([b.id, dropped(b, top)]);
     first ??= { b, at: top };
   }
   return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01, left: order.length - placedNow.length, stuck };
