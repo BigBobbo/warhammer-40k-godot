@@ -543,6 +543,10 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
 - **HIDDEN-LIGHT** (switch: `godotDefectOn(board,'HIDDEN-LIGHT')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot hides models in terrain areas with dense terrain only; 11e 13.09 says light or dense. Faithful profile = Godot's; fixed profile (new games) counts both.
+- **GUN-TWICE** (switch: `godotDefectOn(board,'GUN-TWICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot accepts the same gun of the same model at two targets in one SHOOT; 11e 04.02: each weapon selected has one target. Faithful profile = Godot's; fixed profile (new games) refuses it.
+- **HIDDEN-SHOOTER** (switch: `godotDefectOn(board,'HIDDEN-SHOOTER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot lets every model with a line of sight shoot a hidden unit once one model is within 15"; 11e 13.09: each model has to be. Faithful profile = Godot's; fixed profile (new games) asks each model.
 - **LEADER-LEFT-BEHIND** (switch: `godotDefect(ctx,'LEADER-LEFT-BEHIND')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot leaves a leader attached to its dead unit when the last bodyguard is removed for coherency (03.03), so it can do nothing
   more. Faithful profile = Godot's; fixed profile (new games) makes it a unit of its own.
@@ -675,6 +679,8 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
+| GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
+| HIDDEN-SHOOTER | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-LEADER-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/coherency-leader-move.test.ts` |
