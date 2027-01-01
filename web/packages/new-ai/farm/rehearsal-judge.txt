@@ -1,0 +1,23 @@
+370 games, 8880 moments, 167356 unit cards; cards {'weapon': 35, 'unit': 166, 'friend': 32, 'foe': 49, 'claim': 20, 'goal': 27, 'area': 13, 'battle': 178}
+318 games to learn from, 52 for the exam; seat 1 wins 0.519, spread of the lead 30.7
+net 1: 21757 weights
+  epoch 1: learning 1.4819  exam 0.5543  names the winner 0.702  0.0 min
+  epoch 2: learning 1.3694  exam 0.5515  names the winner 0.703  0.0 min
+  epoch 3: learning 1.2843  exam 0.5502  names the winner 0.708  0.1 min
+net 2: 21757 weights
+  epoch 1: learning 1.5271  exam 0.5443  names the winner 0.701  0.0 min
+  epoch 2: learning 1.4300  exam 0.5422  names the winner 0.715  0.0 min
+  epoch 3: learning 1.3574  exam 0.5415  names the winner 0.714  0.1 min
+net 3: 21757 weights
+  epoch 1: learning 1.4620  exam 0.5539  names the winner 0.674  0.0 min
+  epoch 2: learning 1.3766  exam 0.5529  names the winner 0.683  0.0 min
+  epoch 3: learning 1.3042  exam 0.5524  names the winner 0.687  0.0 min
+exam (52 games): from the points 0.5169, the net 0.5466; better by -0.0297 (95% -0.0489 to -0.0054)
+names the winner: points 0.740, net 0.712
+  round 1: points 0.6766  net 0.6865
+  round 2: points 0.5983  net 0.6496
+  round 3: points 0.4819  net 0.5329
+  round 4: points 0.2886  net 0.3177
+  round 5: points 0.2382  net 0.2486
+weights/general-judge-2.json on the same exam: 0.4720, names the winner 0.779; the new net is better by -0.0746 (95% -0.2060 to 0.0761)
+written farm/rehearsal-judge.json 361 KB
