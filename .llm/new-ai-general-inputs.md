@@ -610,4 +610,5 @@ and the start of every new net's position part). `general-judge-2` stays where i
   and standing still -1.9% against the average of all moves. What it cannot exclude: a gap of up to 1.3%.
 - Lessons: `cn-<helper>`, `--all --share=0.1 --mix=3,0,3,2 --dice=1`, seeds 34,100,000 + 20,000 x (helper - 1). Aim: 30,000 decisions that are no tie.
 - Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
+  All exam games are played, and later dealt, on commit `ccd5441a0` (the mended lists). `cnx-1` started 22:15 UTC. State of the lessons then: 707 games, 6,190 decisions that are no tie, from 19 machines.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
