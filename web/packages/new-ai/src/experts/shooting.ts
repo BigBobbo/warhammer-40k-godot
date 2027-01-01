@@ -11,7 +11,7 @@ import { asTarget, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
 import { extraMove } from './extra.ts';
-import { enemies, flag, outcomesOf, Prices, step } from './shared.ts';
+import { doctrines, enemies, flag, outcomesOf, Prices, step } from './shared.ts';
 import { windowOptions } from './stratagems.ts';
 import type { Expert, Look, Option } from './types.ts';
 
@@ -61,7 +61,7 @@ function aims(look: Look, b: Body): Aim[] {
   const targets = getEligibleTargets(b.id, rules.state as Dict, deps) as Dict;
   const byId = new Map<string, Weapon>();
   for (const c of b.stats.ranged) byId.set(c.weapon.id, c.weapon);
-  const running = flag(b, 'advanced') && !flag(b, 'effect_advance_and_shoot'); // 09.06: [ASSAULT] weapons only
+  const running = flag(b, 'advanced') && !flag(b, 'effect_advance_and_shoot') && !doctrines(look, b).includes('devastator'); // 09.06: [ASSAULT] weapons only
   const out: Aim[] = [];
   for (const [tid, t] of Object.entries(targets)) {
     const d = look.world.bodies.get(tid);

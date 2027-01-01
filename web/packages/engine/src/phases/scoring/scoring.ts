@@ -45,7 +45,7 @@ import {
 } from './turn-end.ts';
 import { owned } from '../../core/diff.ts';
 import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
-import { godotDefect } from '../../engine/defects.ts';
+import { godotDefect, godotDefectOn } from '../../engine/defects.ts';
 import { endOfGameBurnBonus } from '../../missions/primary/burn.ts';
 
 type Dict = { [key: string]: any };
@@ -213,6 +213,11 @@ function validate(_ctx: EngineContext, state: State, action: Action): Validation
       break;
     case 'DISCARD_SECONDARY':
       if (Number(action.mission_index ?? -1) < 0) errors.push('Invalid mission index');
+      // GODOT DEFECT DISCARD-BEFORE-SCORE: refused only while it runs, without a reason the player sees
+      else if (!godotDefectOn(state, 'DISCARD-BEFORE-SCORE')) {
+        const gate = sec.canVoluntarilyDiscard(state, currentPlayer(state), Math.trunc(Number(action.mission_index)));
+        if (!gate.allowed) errors.push(gate.reason);
+      }
       break;
     case 'HOLD_SECONDARY': {
       const id = String(action.mission_id ?? '');
