@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { availableActionsFor, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
+import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { previewEnv } from '@w40k/engine/preview/shooting';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
@@ -61,4 +62,14 @@ test('shootingActionButtons in a Scorched Earth mission: the unported burn query
   assert.equal(b.burn, null, 'no Burn Objective button (Godot never offers BURN_OBJECTIVE either)');
   assert.ok(b.perform, 'the other options are still there');
   assert.doesNotMatch(b.blocked, /burnable/, 'the burn query is not reported as a Start Action blocker');
+});
+
+test('autoShootPlan: a model fires one profile of each gun (04.01.03)', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
+  const offered = availableActionsFor(s.ctx, s.state).actions;
+  s.state.meta.rules_profile = { fixed: FIXED_DEFECT_IDS }; // the recording plays Godot's rules; new games play these
+  for (const e of F.autoShootPlan(s.ctx, s.state, offered)) {
+    const used = e.assignments.flatMap((a) => a.model_ids.map((m) => `${m}|${a.weapon_id.split('___')[0]}`));
+    assert.equal(new Set(used).size, used.length, `${e.unitId}: ${e.assignments.map((a) => a.weapon_id).join(' ')}`);
+  }
 });

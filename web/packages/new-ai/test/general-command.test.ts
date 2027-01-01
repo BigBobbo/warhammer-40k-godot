@@ -49,6 +49,12 @@ function watched(model: Expert): Expert {
     seen.decisions++;
     seen.moves += ideas.length;
     for (const i of ideas) {
+      // a discard pays a Command Point unless that would be one too many this round: only the game's own offer says which
+      const a = i.option.actions[0]!;
+      if (a.type === 'DISCARD_SECONDARY') {
+        const offer = look.offers.find((x) => x.type === a.type && Number(x.mission_index) === Number(a.mission_index))!;
+        assert.equal(i.plan.cp ?? 0, String(offer.description).includes('gain 1 CP') ? 1 : 0, String(offer.description));
+      }
       const run = look.rules.rehearse(i.option.actions);
       if (!run.ok) seen.refused.push(`${i.option.label}: ${run.error}`);
       seen.kinds.set(i.plan.kind, (seen.kinds.get(i.plan.kind) ?? 0) + 1);
