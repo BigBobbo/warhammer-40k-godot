@@ -2,7 +2,7 @@
 // cards of every unit, objective and terrain area) and one possible move: all the cards of the moving unit as it stands now and as
 // it would stand, and a card of the move itself. The answer is one number: how promising that move is in this position.
 // Newer weights are also shown the trained general judge's win estimate for the move (approved by the user on 2026-12-31).
-import { PX } from '../facts/geometry.ts';
+import { hypot, PX } from '../facts/geometry.ts';
 import { centre, onTable, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
 import { dealer, NAMES } from '../cards/build.ts';
@@ -17,6 +17,10 @@ import type { After, MoveKind, MoveModel } from './movement.ts';
 const KINDS: readonly MoveKind[] = ['STAY', 'NORMAL', 'ADVANCE', 'FALL_BACK', 'ARRIVE', 'DISEMBARK'];
 /** The names of the numbers on the card of a move, in order (known once one has been written). */
 export const MOVE_NAMES: string[] = [];
+
+type Foe = Omit<Ties['foes'][number], 'id'>;
+/** An enemy and a unit that is not on the table yet. */
+const NOTHING: Foe = { gap: 60, sees: false, could: false, seen: false };
 
 /** What the network reads about one move. */
 export interface MoveCards { readonly unit: UnitCard; readonly move: Float32Array }
@@ -52,19 +56,20 @@ export class GeneralReader {
     const [p, q] = [centre(placed ? b : at), centre(at)];
     // forward is towards the enemy's side
     const up = w.table.zoneCentre(other(b.owner)).y >= w.table.zoneCentre(b.owner).y ? 1 : -1;
-    put('inches', Math.hypot(q.x - p.x, q.y - p.y) / PX / 12); put('across', (up * (q.x - p.x)) / PX / 12); put('forward', (up * (q.y - p.y)) / PX / 12);
+    put('inches', hypot(q.x - p.x, q.y - p.y) / PX / 12); put('across', (up * (q.x - p.x)) / PX / 12); put('forward', (up * (q.y - p.y)) / PX / 12);
     // what it opens and what it closes: how many, and how much they are worth
-    const old = new Map(was.foes.map((f) => [f.id, f]));
-    const none = { gap: 60, sees: false, could: false, seen: false };
-    const both = (name: string, f: (x: { gap: number; sees: boolean; could: boolean; seen: boolean }) => boolean): void => {
+    const both = (name: string, f: (x: Foe) => boolean): void => {
       let [won, lost, wonPoints, lostPoints] = [0, 0, 0, 0];
-      for (const x of is.foes) {
-        const [a, c] = [f(old.get(x.id) ?? none), f(x)];
+      for (let i = 0; i < is.foes.length; i++) {
+        const x = is.foes[i];
+        // the enemies stand still: they are in the same order, or none of them had anything to do with the unit
+        const [a, c] = [f(was.foes[i] ?? NOTHING), f(x)];
+        if (a === c) continue;
         const worth = points.get(x.id) ?? 0;
-        if (c && !a) { won++; wonPoints += worth; }
-        if (a && !c) { lost++; lostPoints += worth; }
+        if (c) { won++; wonPoints += worth; } else { lost++; lostPoints += worth; }
       }
-      put(`${name}Won`, won / 4); put(`${name}Lost`, lost / 4); put(`${name}WonPoints`, wonPoints / 3); put(`${name}LostPoints`, lostPoints / 3);
+      const at = naming ? name : '';
+      put(`${at}Won`, won / 4); put(`${at}Lost`, lost / 4); put(`${at}WonPoints`, wonPoints / 3); put(`${at}LostPoints`, lostPoints / 3);
     };
     both('sees', (x) => x.sees);
     both('couldSee', (x) => x.could);
@@ -72,13 +77,13 @@ export class GeneralReader {
     both('charge', (x) => x.gap > 2 && x.gap <= 12);
     both('near', (x) => x.gap <= 18);
     both('engaged', (x) => x.gap <= 2);
-    const nearer = (t: Ties): number => Math.min(60, ...t.foes.map((x) => x.gap));
+    const nearer = (t: Ties): number => t.foes.reduce((a, x) => Math.min(a, x.gap), 60);
     put('nearer', placed ? (nearer(was) - nearer(is)) / 12 : 0);
     put('goalsWon', is.on.filter((x, i) => x && !was.on[i]).length); put('goalsLost', was.on.filter((x, i) => x && !is.on[i]).length);
     // friends it stops, or starts, standing by
-    const by = (t: Ties): Set<string> => new Set(t.friends.filter((x) => x.gap <= 6).map((x) => x.id));
+    const by = (t: Ties): string[] => t.friends.filter((x) => x.gap <= 6).map((x) => x.id);
     const [f0, f1] = [by(was), by(is)];
-    put('friendsLeft', [...f0].filter((x) => !f1.has(x)).length / 4); put('friendsJoined', [...f1].filter((x) => !f0.has(x)).length / 4);
+    put('friendsLeft', f0.filter((x) => !f1.includes(x)).length / 4); put('friendsJoined', f1.filter((x) => !f0.includes(x)).length / 4);
     if (naming) MOVE_NAMES.push(...names);
     return { unit: then.unit(at), move: Float32Array.from(v) };
   }

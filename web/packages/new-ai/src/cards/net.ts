@@ -76,6 +76,11 @@ export function readRaw(out: Float32Array, r: Reader, x: Float32Array): void {
   for (let j = 0; j < x.length; j++) { const v = x[j] < r.lo[j] ? r.lo[j] : x[j] > r.hi[j] ? r.hi[j] : x[j]; if (v !== 0) add(out, l, r.from + j, v); }
 }
 
+/** Throws when the cards are not those the networks were trained on. */
+export function sameCards(k: CardScales): void {
+  for (const kind of Object.keys(k.names) as Kind[]) if (NAMES[kind].length > 0 && NAMES[kind].join() !== k.names[kind].join()) throw new Error(`the network was trained on other ${kind} cards`);
+}
+
 /** Turns cards into numbers. */
 export interface Encoder {
   /** How many numbers a unit becomes, and the objectives and terrain areas together. */
@@ -87,7 +92,7 @@ export interface Encoder {
   readonly table: (s: SideCards) => Float32Array;
 }
 export function createEncoder(k: CardScales, m: CardNets): Encoder {
-  for (const kind of Object.keys(k.names) as Kind[]) if (NAMES[kind].length > 0 && NAMES[kind].join() !== k.names[kind].join()) throw new Error(`the network was trained on other ${kind} cards`);
+  sameCards(k);
   const small = (kind: Exclude<Kind, 'battle'>): ((x: Float32Array) => Float32Array) => {
     const r = scaledReader(m[kind], k.scale[kind]);
     const rest = r.layers.slice(1);
