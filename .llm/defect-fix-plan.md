@@ -1908,6 +1908,14 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'EPIC-ONE-MODEL')` one CHARACTER gets it: `character_id` of USE_EPIC_CHALLENGE (one offer per CHARACTER when there is a choice), else the strongest one at the enemy. The flag is per unit, so a unit with several CHARACTER models of its own still has it on all of them. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
 
+#### GUN-COPIES — a model with several copies of one gun fires one of them
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with" — "You can select one or more ranged weapons that model has"; 04.02, for each weapon selected: "Select one enemy unit to be the target of that weapon"; 24.26.01: "If a model is equipped with more than one of the same weapon with the [ONE SHOT] ability (e.g. 2 hunter-killer missiles), that model can shoot with each of those weapons once per battle" (read 2027-01-01). The count is the datasheet wargear ("This model can be equipped with up to 4 Big Shoota.", Battlewagon), which the army list holds as "4x Big shoota".
+- **Class**: `rules bug`. Godot lists each weapon name once per model, so a "4x Big shoota" rolls one Big shoota.
+- **Fix (web)**: `engine/rules/gun-copies.ts`, behind `!godotDefectOn(board,'GUN-COPIES')`. A model named once for a gun fires every copy; named more often (split fire) each naming is one; `counted` payloads (the board's split picker, pending assignments) list one id per gun. A squad's count is per model: total / models, only when every model carries the gun and it divides, otherwise one. In `FIXED_DEFECT_IDS`.
+- **Melee**: a model selects one melee weapon (04.01), so copies add nothing there; [EXTRA ATTACKS] copies are not counted.
+- **Not covered**: squads where only some models carry two (a Vanguard Veteran with two pistols): the list does not say which, so one. The trained nets' cards and `facts/threat.ts` still count one gun per model (their inputs must not change).
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-copies.test.ts` (dice). **Risk**: M.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
