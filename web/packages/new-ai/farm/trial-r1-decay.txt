@@ -1,0 +1,7 @@
+== decay: --decay 0.3
+4494 decisions from 616 games, 39639 moves; to learn from 3588, to know when to stop 452, exam 454
+mixed lists: 4494 decisions, 616 games; any move 11.5%, all in %
+   today's expert                           same choice  12.2, against today +0.00 (+0.00 to +0.00)     | above the average move +0.85, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  14.0, against today +1.87 (+0.78 to +2.96)     | above the average move +1.39, against today +0.54 (+0.21 to +0.87)
+   the model                                same choice  15.3, against today +3.14 (+1.70 to +4.58)     | above the average move +1.56, against today +0.71 (+0.26 to +1.16)
+   best three of the model, then the judge  same choice  14.5, against today +2.29 (+1.18 to +3.40)     | above the average move +1.35, against today +0.50 (+0.15 to +0.85)
