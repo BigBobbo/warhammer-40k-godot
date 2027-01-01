@@ -123,3 +123,18 @@ test('a once-a-battle call is the model\'s decision: use it now, or end the phas
   assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
   assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
 });
+
+test('ending the phase with battle-shock tests still open shows the tests it takes', () => {
+  // END_COMMAND takes every open test (08.03): 'end' must not look like a board on which nobody can be shocked
+  const room = atMovement(5);
+  const state = redact(room.state, 1);
+  const rules = new Rules(room.ctx.data as never, state);
+  const world = readWorld(rules.ctx, state, tableOf((state as Dict).board as Dict), undefined, true);
+  const unit = [...world.bodies.values()].find((b) => b.owner === 1 && !b.shocked)!;
+  const offers = [{ type: 'BATTLE_SHOCK_TEST', unit_id: unit.id, player: 1 }, { type: 'USE_HOWLING_ONSLAUGHT', player: 1 }, { type: 'END_COMMAND', player: 1 }];
+  const ideas = commandIdeasFor({ seat: 1, world, rules, offers } as unknown as Look, null);
+  const [test_, end] = [ideas.find((i) => i.plan.kind === 'battle-shock test')!, ideas.find((i) => i.plan.kind === 'end')!];
+  const shocked = (i: Idea): number => i.option.outcomes.reduce((a, o) => a + (o.world.bodies.get(unit.id)!.shocked ? o.p : 0), 0);
+  assert.ok(shocked(test_) > 0);
+  assert.equal(shocked(end), shocked(test_));
+});
