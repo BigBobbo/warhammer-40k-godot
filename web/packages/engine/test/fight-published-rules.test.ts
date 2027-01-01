@@ -46,7 +46,7 @@ function striking(us: Obj, fixed: boolean): FightGame {
 const strike = (target: string, models: string[]): Action => ({ type: 'ASSIGN_ATTACKS', unit_id: 'SQUAD', target_id: target, weapon_id: CHOPPA_ID, attacking_models: models, player: 1 } as unknown as Action);
 const confirmed = (g: FightGame): string[] => {
   assert.ok(g.exec({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: 1 } as Action).success);
-  return (g.fp().confirmed_attacks as unknown as Obj[]).map((a) => `${a.weapon} ${a.target} ${(a.models as string[]).join('')}`).sort();
+  return (g.fp().confirmed_attacks as unknown as Obj[]).map((a) => `${a.weapon} ${a.target} ${(a.models as string[] | undefined)?.join('')}`).sort();
 };
 const why = (v: { errors?: string[] }): string => (v.errors ?? []).join(' ');
 
@@ -220,5 +220,21 @@ for (const fixed of [false, true]) {
     assert.ok(g.exec({ type: 'USE_EPIC_CHALLENGE', unit_id: 'SQUAD', player: 1 } as unknown as Action).success);
     assert.deepEqual(precise(g), ['BOSS']);
     assert.deepEqual(((g.state as Obj).stratagem_manager.active_effects as Obj[]).map((e) => e.target_unit_id), ['BOSS'], 'the effect, and its end with the phase, is the BOSS\'s');
+  });
+}
+
+// 24.11 [EXTRA ATTACKS] + 02.04: whether a weapon has it stands on the datasheet of the unit that swings, not on that of another unit with a
+// weapon of the same name. Read from the wrong one, a Hunta Rig's Saw Blades were refused after its other weapon, and so was ending its fight.
+for (const [mine, theirs] of [['extra attacks', ''], ['', 'extra attacks']] as const) {
+  test(`fixed (new games): another unit's weapon of the same name ${theirs ? 'has' : 'has not'} [EXTRA ATTACKS]: the unit's own counts`, () => {
+    const saw = (rule: string): Obj => ({ ...CHOPPA, name: 'Test Saw', special_rules: rule });
+    const us = units(unit('OTHER', 1, [[4000, 400]], { weapons: [saw(theirs)] }), unit('SQUAD', 1, [[400, 400]], { weapons: [CHOPPA, saw(mine)] }), unit('X', 2, [[500, 400]]));
+    const g = striking(us, true);
+    (g.state.meta as Obj).rules_profile = { fixed: [...ALL, 'D-CAT-2'] };
+    (g.ctx.settings as Obj).godotDefects = godotDefectsWithout(...ALL, 'D-CAT-2');
+    assert.ok(g.exec(strike('X', ['0'])).success);
+    const v = g.validate({ ...strike('X', ['0']), weapon_id: 'test_saw_melee' } as Action);
+    assert.equal(v.valid, mine !== '', why(v));
+    assert.deepEqual(confirmed(g), mine ? [`${CHOPPA_ID} X 0`, 'test_saw_melee X undefined'] : [`${CHOPPA_ID} X 0`]);
   });
 }

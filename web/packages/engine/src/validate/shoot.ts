@@ -53,25 +53,41 @@ function gunCopies(unit: Dict, modelId: string, gun: string): number {
   return Math.max(1, n);
 }
 
-/** GUN-TWICE: the guns named more often than the model has them, or (two profiles of one gun) at more than one target. */
+/** The gun a weapon id is a profile of ("Kannon – Frag" -> "Kannon"). */
+export function gunOf(weaponId: string, board: Dict, deps: TargetingDeps): string {
+  return baseName(str(get(deps.getWeaponProfile(weaponId, board), 'name', weaponId)));
+}
+
+const bearerUnit = (modelId: string, actor: Dict, units: Dict): Dict => (modelId.includes(':') ? (get(units, modelId.split(':')[0], actor) as Dict) : actor); // an attached character's model
+
+/** 04.01.03: the models of `modelIds` whose every copy of this gun is already assigned to another of its profiles. */
+export function modelsOnAnotherProfile(assigned: readonly Dict[], weaponId: string, modelIds: readonly unknown[], actorUnitId: string, board: Dict, deps: TargetingDeps): string[] {
+  const units = get(board, 'units', {}) as Dict;
+  const actor = get(units, actorUnitId, {}) as Dict;
+  const gun = gunOf(weaponId, board, deps);
+  const others = assigned.filter((a) => str(get(a, 'weapon_id', '')) !== weaponId && gunOf(str(get(a, 'weapon_id', '')), board, deps) === gun);
+  return modelIds.map(str).filter((modelId) => {
+    const used = others.filter((a) => (get(a, 'model_ids', []) as unknown[]).includes(modelId)).length;
+    return used > 0 && used >= gunCopies(bearerUnit(modelId, actor, units), modelId, gun);
+  });
+}
+
+/** GUN-TWICE: the guns used more often than the model has them, whichever profiles and targets. */
 function gunsUsedTwice(assignments: readonly Dict[], actor: Dict, units: Dict, board: Dict, deps: TargetingDeps): string[] {
-  const used = new Map<string, { unit: Dict; modelId: string; gun: string; times: Map<string, number>; targets: Set<string> }>();
+  const used = new Map<string, { unit: Dict; modelId: string; gun: string; times: number }>();
   for (const a of assignments) {
     const weaponId = str(get(a, 'weapon_id', ''));
-    const gun = baseName(str(get(deps.getWeaponProfile(weaponId, board), 'name', weaponId)));
+    const gun = gunOf(weaponId, board, deps);
     for (const m of get(a, 'model_ids', []) as unknown[]) {
       const modelId = str(m);
-      const unit = modelId.includes(':') ? (get(units, modelId.split(':')[0], actor) as Dict) : actor; // an attached character's model
-      const u = used.get(`${modelId}|${gun}`) ?? { unit, modelId, gun, times: new Map<string, number>(), targets: new Set<string>() };
+      const u = used.get(`${modelId}|${gun}`) ?? { unit: bearerUnit(modelId, actor, units), modelId, gun, times: 0 };
       used.set(`${modelId}|${gun}`, u);
-      u.times.set(weaponId, (u.times.get(weaponId) ?? 0) + 1);
-      u.targets.add(str(get(a, 'target_unit_id', '')));
+      u.times++;
     }
   }
   const errors: string[] = [];
   for (const u of used.values()) {
-    const most = Math.max(u.targets.size, ...u.times.values());
-    if (most > 1 && most > gunCopies(u.unit, u.modelId, u.gun)) {
+    if (u.times > 1 && u.times > gunCopies(u.unit, u.modelId, u.gun)) {
       errors.push(gdFormat("'%s' of model '%s' is used more than once — each weapon shoots once, at one target", [u.gun, u.modelId]));
     }
   }
