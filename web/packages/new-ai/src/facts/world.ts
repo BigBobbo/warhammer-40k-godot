@@ -8,7 +8,7 @@ import { unitMove } from '@w40k/engine/rules/movement';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { weaponFrom } from './attack.ts';
 import type { Target, Weapon } from './attack.ts';
-import { baseOf } from './geometry.ts';
+import { baseOf, PX } from './geometry.ts';
 import type { Base, Pt } from './geometry.ts';
 import type { Dict, Seat } from '../position.ts';
 import type { Table } from './table.ts';
@@ -280,10 +280,44 @@ export function placed(b: Body, at: readonly (Pt & { rot?: number })[], flags: D
   return { ...b, spot: {}, stands: false, where: 'table', inside: null, models: b.models.map((m, i) => ({ ...m, base: { ...m.base, x: at[i].x, y: at[i].y, rot: at[i].rot ?? m.base.rot } })), flags: { ...b.flags, ...flags } };
 }
 
+const imagined = new WeakMap<Body, Map<string, Body>>();
+/** The unit at a place it may have been imagined at before: then it is the same object, with everything known about it. The same places
+ *  come up before every step of a turn, and most of the others have not moved since. */
+function again(b: Body, to: Pt, how: string, make: () => Body): Body {
+  let known = imagined.get(b);
+  if (!known) imagined.set(b, (known = new Map()));
+  const key = `${to.x}|${to.y}|${how}`;
+  let at = known.get(key);
+  if (!at) known.set(key, (at = make()));
+  return at;
+}
+
 /** The whole unit shifted so that its middle is at `to`. */
 export function shifted(b: Body, to: Pt, flags: Dict = {}): Body {
-  const c = centre(b);
-  return placed(b, b.models.map((m) => ({ x: m.base.x + to.x - c.x, y: m.base.y + to.y - c.y, rot: m.base.rot })), flags);
+  return again(b, to, JSON.stringify(flags), () => {
+    const c = centre(b);
+    return placed(b, b.models.map((m) => ({ x: m.base.x + to.x - c.x, y: m.base.y + to.y - c.y, rot: m.base.rot })), flags);
+  });
+}
+
+/** The unit somewhere new, all its models on one spot: where they really stand is worked out later. */
+export function dropped(b: Body, to: Pt, flags: Dict = {}): Body {
+  return again(b, to, `dropped ${JSON.stringify(flags)}`, () => placed(b, b.models.map((m) => ({ x: to.x, y: to.y, rot: m.base.rot })), flags));
+}
+
+/** Round a unit's middle the way it packs together: the lead model there, the others in rings round it. */
+export function clustered(b: Body, at: Pt): Body {
+  return again(b, at, 'clustered', () => {
+    const wide = 2 * Math.max(...b.models.map((m) => m.base.r)) + 0.1 * PX;
+    return placed(b, b.models.map((m, i) => {
+      if (i === 0) return { x: at.x, y: at.y, rot: m.base.rot };
+      let ring = 1;
+      let k = i - 1;
+      while (k >= 6 * ring) { k -= 6 * ring; ring++; }
+      const a = (k / (6 * ring)) * Math.PI * 2;
+      return { x: at.x + Math.cos(a) * ring * wide, y: at.y + Math.sin(a) * ring * wide, rot: m.base.rot };
+    }));
+  });
 }
 
 /** The unit after losing `wounds` wounds; null when it is destroyed. */
@@ -308,8 +342,10 @@ export function hurt(b: Body, wounds: number): Body | null {
 export function withBodies(w: World, changes: readonly (readonly [string, Body | null])[], more: Partial<World> = {}): World {
   const bodies = new Map(w.bodies);
   const kills = { ...w.kills };
+  let moves: (readonly [Body, Body])[] | null = changes.length <= 2 ? [] : null;
   for (const [id, b] of changes) {
     const old = bodies.get(id);
+    if (old && b && old.owner === b.owner) moves?.push([old, b]); else moves = null;
     if (b) bodies.set(id, b);
     else if (old) {
       bodies.delete(id);
@@ -317,7 +353,14 @@ export function withBodies(w: World, changes: readonly (readonly [string, Body |
       for (const p of bodies.values()) if (p.inside === id) bodies.set(p.id, { ...p, spot: {}, stands: false, inside: null, where: 'table', models: old.models.length ? p.models.map((m) => ({ ...m, base: { ...m.base, x: old.models[0].base.x, y: old.models[0].base.y } })) : p.models });
     }
   }
-  return { ...w, kills, ...more, bodies };
+  const out = { ...w, kills, ...more, bodies };
+  if (moves) made.set(out, { from: w, moves });
+  return out;
 }
+/** An imagined world that is another one with a few units changed: that one, and each of those units before and after. */
+interface Made { readonly from: World; readonly moves: readonly (readonly [Body, Body])[] }
+const made = new WeakMap<World, Made>();
+/** What the world was made from, when units only moved or were hurt in it: for those who remember what they worked out about that one. */
+export const movesOf = (w: World): Made | undefined => made.get(w);
 
 export const side = (w: World, seat: Seat): Body[] => [...w.bodies.values()].filter((b) => b.owner === seat);

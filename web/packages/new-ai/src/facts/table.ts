@@ -1,6 +1,6 @@
 // The battlefield as the AI reads it: sight blockers, objectives and deployment zones. Fixed for the
 // whole game, so it is worked out once.
-import { halfSpan, inPolygon, pointToPolygon, segmentTouches, PX } from './geometry.ts';
+import { halfSpan, hypot, inPolygon, pointToPolygon, segmentTouches, PX } from './geometry.ts';
 import type { Base, Pt } from './geometry.ts';
 import { other } from '../position.ts';
 import type { Dict, Seat } from '../position.ts';
@@ -16,6 +16,19 @@ export interface Objective {
   readonly home: number;
   readonly central: boolean;
   readonly noMansLand: boolean;
+}
+
+const HALF = PX / 2;
+/** The points of the grid that sight is checked on, x and y in turns; the same point is not named twice. */
+export function gridPoints(all: readonly Pt[]): readonly number[] {
+  const out: number[] = [];
+  for (const p of all) {
+    const x = Math.round(p.x / HALF), y = Math.round(p.y / HALF);
+    let known = false;
+    for (let i = 0; i < out.length; i += 2) if (out[i] === x && out[i + 1] === y) known = true;
+    if (!known) out.push(x, y);
+  }
+  return out;
 }
 
 const pts = (v: unknown): Pt[] => (Array.isArray(v) ? v : ((v as Dict)?.data ?? [])).map((p: Dict | number[]) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number(p.x), y: Number(p.y) }));
@@ -67,9 +80,11 @@ export class Table {
   blockers(): readonly Piece[] { return this.pieces; }
 
   /** Whether a straight line of sight between two points is clear (06.01, 13.10). Checked on a half-inch grid. */
-  sees(a: Pt, b: Pt): boolean {
-    const g = PX / 2;
-    const ax = Math.round(a.x / g), ay = Math.round(a.y / g), bx = Math.round(b.x / g), by = Math.round(b.y / g);
+  sees(a: Pt, b: Pt): boolean { return this.seesFrom(Math.round(a.x / HALF), Math.round(a.y / HALF), Math.round(b.x / HALF), Math.round(b.y / HALF)); }
+
+  /** The same for two points of the half-inch grid. */
+  seesFrom(ax: number, ay: number, bx: number, by: number): boolean {
+    const g = HALF;
     const ka = ax * 128 + ay, kb = bx * 128 + by;
     const key = ka < kb ? ka * 16384 + kb : kb * 16384 + ka;
     let hit = this.sightCache.get(key);
@@ -109,7 +124,7 @@ export class Table {
   /** px from the base's edge to being within range of the objective (0: within range, 14.02). */
   toObjective(b: Base, o: Objective): number {
     let best = Infinity;
-    if (o.areas.length === 0) best = Math.max(0, Math.hypot(b.x - o.at.x, b.y - o.at.y) - 3.8 * PX);
+    if (o.areas.length === 0) best = Math.max(0, hypot(b.x - o.at.x, b.y - o.at.y) - 3.8 * PX);
     else for (const a of o.areas) best = Math.min(best, pointToPolygon(b, a));
     return Math.max(0, best - (b.round ? b.r : b.r * 0.75));
   }

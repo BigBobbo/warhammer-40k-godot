@@ -6,6 +6,7 @@
 import { publishedMissions } from '../primary/published.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { godotDefect, godotDefectOn } from '../../engine/defects.ts';
 import { godotHash } from '../../rng/godot-hash.ts';
 import { dictOf, gdIntOf, get, isDict } from '../util.ts';
 import type { Dict } from '../util.ts';
@@ -323,6 +324,14 @@ export function useNewOrdersTx(ctx: EngineContext, state: State, tx: Tx, player:
   return withSmm(ctx, state, tx, (w) => useNewOrders(w, player, missionIndex));
 }
 
+/** The battle round of the one 1 CP swap a player gets (absent: not used yet; SECONDARY-SWAP). */
+const SWAP_ROUND = 'swapped_in_round';
+
+/** The battle round in which the player made their 1 CP swap, 0 when they still have it. */
+export function secondarySwapRound(state: Dict, player: number): number {
+  return gdIntOf(get(dictOf(dictOf(get(dictOf(get(state, 'secondary_missions', {})), 'player_state', {}))[String(player)]), SWAP_ROUND, 0));
+}
+
 /** SMM.replace_drawn_mission (SMM:506-560): shuffle, draw one, put the replaced card back, shuffle. CP by the caller. */
 export function replaceDrawnMission(w: SmmWork, player: number, missionIndex: number): SwapResult {
   const st = w.ps(player);
@@ -332,6 +341,22 @@ export function replaceDrawnMission(w: SmmWork, player: number, missionIndex: nu
   const replaced = st.active.splice(missionIndex, 1)[0];
   const replacedId = replaced.id;
   clearWhenDrawnVisuals(w, replaced);
+  // GODOT DEFECT SECONDARY-SWAP: the card goes back into the deck, in every Command phase. Fixed: it is discarded, once
+  // per battle ("you can spend 1CP to discard one of your active Secondary Mission cards and draw one new ...").
+  if (!godotDefect(w.ctx, 'SECONDARY-SWAP')) {
+    st.discard.push(replacedId);
+    st[SWAP_ROUND] = battleRound(w.state);
+    w.emit({ type: 'secondary_mission', player, change: 'discarded', missionId: replacedId, reason: 'swapped' });
+    w.log(`Player ${player} discarded ${replaced.name} for a new card (once per battle)`);
+    const fresh = drawMissionsToHand(w, player, 1);
+    return {
+      success: true,
+      replaced: replaced.name,
+      replaced_id: replacedId,
+      drawn: fresh.length > 0 ? fresh[0].name : 'none (deck depleted)',
+      drawn_mission: fresh.length > 0 ? structuredClone(fresh[0]) : {},
+    };
+  }
   w.emit({ type: 'secondary_mission', player, change: 'discarded', missionId: replacedId, reason: 'replaced_back_to_deck' });
   w.log(`Player ${player} put ${replaced.name} back into deck`);
   shuffleArray(w, st.deck);
@@ -360,6 +385,12 @@ export function canVoluntarilyDiscard(state: Dict, player: number, missionIndex:
   if (missionIndex < 0 || missionIndex >= active.length) return { allowed: false, reason: 'Invalid mission index' };
   const scored = gdIntOf(get(active[missionIndex], 'vp_scored_this_turn', 0));
   if (scored > 0) return { allowed: false, reason: `Already scored ${scored} VP this turn — an achieved card cannot be discarded for CP` };
+  // GODOT DEFECT DISCARD-BEFORE-SCORE: a card whose VP are booked as the turn ends can be thrown away first. Fixed: first
+  // the met cards are scored, then others may be discarded; only a card the player holds back is still theirs to discard.
+  const due = gdIntOf(get(active[missionIndex], 'pending_score_vp', 0));
+  if (due > 0 && get<unknown>(active[missionIndex], 'score_held', false) !== true && !godotDefectOn(state, 'DISCARD-BEFORE-SCORE')) {
+    return { allowed: false, reason: `It scores ${due} VP as this turn ends. To discard it instead, choose Hold first` };
+  }
   return { allowed: true, reason: '' };
 }
 

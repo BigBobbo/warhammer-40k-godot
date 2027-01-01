@@ -60,7 +60,9 @@ import {
   detectionRangeInchesFor,
   firstDigits,
   hiddenModelVisibleTo,
+  hiddenModelVisibleToCached,
   HIDDEN_DETECTION_RANGE_INCHES,
+  newHiddenCache,
 } from './visibility.ts';
 import type { VisibilityDeps, VisibilityVerdict } from './visibility.ts';
 import { weaponOwnerKey, withWeaponOwner } from '../weapons/catalog.ts';
@@ -777,6 +779,11 @@ function getEligibleShooterModelsOwned(actorUnitId: string, weaponId: string, ta
   const isIndirect = hasIndirectFire(weaponId, board, deps);
   const uw = deps.getUnitWeapons(actorUnitId, board);
   const aliveTargets = (get(target, 'models', []) as Dict[]).filter((tm) => truthy(get(tm, 'alive', true)));
+  // GODOT DEFECT HIDDEN-SHOOTER (copied): only the unit-level list asks for the detection range, so once one model is
+  // within 15" every model with a line of sight may shoot. Fixed (13.09: "While a model is hidden, it can only be visible
+  // to enemy models that are within its detection range", 04.02: "Visible to the model that has that weapon").
+  const seenFromAnywhere = godotDefectOn(board, 'HIDDEN-SHOOTER');
+  const hc = newHiddenCache();
 
   for (const modelId of Object.keys(uw)) {
     if (!uw[modelId].includes(weaponId)) continue;
@@ -809,13 +816,14 @@ function getEligibleShooterModelsOwned(actorUnitId: string, weaponId: string, ta
       result.eligible.push(modelId);
       continue;
     }
+    const sees = (tm: Dict): boolean => (seenFromAnywhere || hiddenModelVisibleToCached(tm, target, am, board, deps, hc)) && checkLineOfSight(am, tm, board, deps);
     let los = false;
-    if (!isZero(modelPosPx(nearest))) los = checkLineOfSight(am, nearest, board, deps);
+    if (!isZero(modelPosPx(nearest))) los = sees(nearest);
     if (!los) {
       for (const tm of aliveTargets) {
         if (tm === nearest) continue; // Godot: Dictionary == (by value); model dicts are distinct
         if (isZero(modelPosPx(tm))) continue;
-        if (checkLineOfSight(am, tm, board, deps)) {
+        if (sees(tm)) {
           los = true;
           break;
         }
