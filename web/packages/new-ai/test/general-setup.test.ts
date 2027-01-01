@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { Phase } from '@w40k/engine/state';
+import { setUp } from '../scripts/crowded.ts';
+import { settingFor } from '../scripts/practice.ts';
 import { createBrain, createGeneralMoveModel, createSetupExpert, NewAiSeat } from '../src/index.ts';
 import type { GeneralMoveWeights, Look, MoveModel, Seat } from '../src/index.ts';
 import { cardsOf } from '../src/cards/build.ts';
@@ -71,4 +73,11 @@ test('the model deploys both armies legally, on every board', () => {
     assert.deepEqual(refused, [], 'nor did its own check');
     assert.equal(ai.reduce((a, x) => a + x.stats.fallbacks, 0), 0);
   }
+});
+
+test('armies with many big bases still get everybody on the table', () => {
+  const V = 'blend:0.5:weights/judge-3.json+lean:weights/leanings-1.json';
+  const trained = ['general-setup-1.json', 'general-setup-0.json'].find((f) => existsSync(new URL(`../weights/${f}`, import.meta.url)));
+  // three Squigbuggies, three Wartrikes, two Warbuggies and a Hunta Rig; pairs of Warbuggies; three Hunta Rigs, three Wartrikes and two Squigbuggies; two Squigbuggies in one unit
+  for (const [seed, text] of [[12004003, V], [13902016, V], [13601449, V], ...(trained ? [[13660616, `${V}+set:weights/${trained}:2`]] as const : [])] as const) assert.deepEqual(setUp(settingFor(seed, false).setup, text), [], `${seed} ${text}`);
 });
