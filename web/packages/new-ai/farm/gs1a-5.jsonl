@@ -2,11 +2,13 @@
 {"seed":16100001,"board":"take_and_hold_vs_priority_assets_a","first":"custodes","factions":["orks","orks"],"asCustodes":[17,70],"asOrks":[65,65],"ended":true,"seconds":[597,755]}
 {"seed":16100002,"board":"B","first":"custodes","factions":["orks","orks"],"asCustodes":[73,31],"asOrks":[40,79],"ended":true,"seconds":[916,684]}
 {"seed":16100003,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[72,24],"asOrks":[49,52],"ended":true,"seconds":[321,459]}
+{"seed":16100004,"board":"disruption_vs_reconnaissance_a","first":"orks","factions":["marines","orks"],"asCustodes":[55,83],"asOrks":[65,67],"ended":true,"seconds":[967,1135]}
 {"seed":16102000,"board":"B","first":"custodes","factions":["orks","custodes"],"asCustodes":[59,72],"asOrks":[38,76],"ended":true,"seconds":[443,317]}
 {"seed":16102001,"board":"take_and_hold_vs_reconnaissance_c","first":"orks","factions":["marines","orks"],"asCustodes":[84,62],"asOrks":[60,84],"ended":true,"seconds":[2076,1763]}
 {"seed":16102002,"board":"A","first":"custodes","factions":["orks","custodes"],"asCustodes":[65,64],"asOrks":[61,59],"ended":true,"seconds":[436,519]}
 {"seed":16104000,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[67,54],"asOrks":[58,59],"ended":true,"seconds":[1132,1162]}
 {"seed":16104001,"board":"purge_the_foe_vs_reconnaissance_b","first":"orks","factions":["orks","custodes"],"asCustodes":[81,38],"asOrks":[10,86],"ended":true,"seconds":[888,1066]}
 {"seed":16104002,"board":"purge_the_foe_vs_disruption_c","first":"orks","factions":["marines","orks"],"asCustodes":[43,77],"asOrks":[57,29],"ended":true,"seconds":[331,720]}
+{"seed":16104003,"board":"A","first":"custodes","factions":["orks","custodes"],"asCustodes":[69,35],"asOrks":[59,79],"ended":true,"seconds":[693,478]}
 {"seed":16106000,"board":"C","first":"custodes","factions":["marines","custodes"],"asCustodes":[78,68],"asOrks":[78,72],"ended":true,"seconds":[903,720]}
 {"seed":16106001,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[65,43],"asOrks":[64,70],"ended":true,"seconds":[1517,1940]}
