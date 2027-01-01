@@ -17,7 +17,7 @@ import type { EngineContext } from '@w40k/engine/engine';
 import { godotDefect } from '@w40k/engine/engine';
 import { gdFormat } from '@w40k/engine/compat';
 import { attachedUnitComponentIds, generateWeaponId } from '@w40k/engine/data';
-import { getMeleeWeaponSwingers, unitHasMeleeWeapon } from '@w40k/engine/attack';
+import { getMeleeWeaponSwingers, meleeCleavePreview, unitHasMeleeWeapon } from '@w40k/engine/attack';
 import { weaponDataHasExtraAttacks } from '@w40k/engine/weapons';
 import { attachedUnitModels } from '@w40k/engine/rules';
 import { eligibleMeleeModelIndices, modelsEngagedWithTarget } from '@w40k/engine/rules/fight';
@@ -142,13 +142,13 @@ const UNMODELLED_ABILITIES: { [id: string]: string } = {
  * `swingingModels` models with `weapon` against `targetUnit` (no re-rolls / modifiers / abilities),
  * and how much of it can land (wounds left in the target's pool). {} when either is missing.
  */
-export function damageBreakdown(weapon: Dict, targetUnit: Dict, swingingModels: number, fnpOverride = -1, poolModels: Dict[] = []): Dict {
+export function damageBreakdown(weapon: Dict, targetUnit: Dict, swingingModels: number, fnpOverride = -1, poolModels: Dict[] = [], cleave = 0): Dict {
   if (!weapon || Object.keys(weapon).length === 0 || !targetUnit || Object.keys(targetUnit).length === 0) return {};
   const stats: Dict = gget(gget(targetUnit, 'meta', {}), 'stats', {});
   const models = Math.max(1, swingingModels);
   const attacksStr = gstr(gget(weapon, 'attacks', '1'));
   const attacksAvg = averageDiceNotation(attacksStr);
-  const totalAttacks = attacksAvg * models;
+  const totalAttacks = attacksAvg * models + cleave;
   const skillInt = parseStatInt(gstr(gget(weapon, 'skill', gget(weapon, 'weapon_skill', gget(weapon, 'ws', gget(weapon, 'bs', '4'))))));
   const pHit = clampf((7 - skillInt) / 6.0, 1.0 / 6.0, 5.0 / 6.0);
   const expectedHits = totalAttacks * pHit;
@@ -1063,6 +1063,13 @@ export class AttackAssignmentModel {
     return Number(gget(this.damageBreakdown(weaponId, targetId, swingingModels, preferUnitId), 'expected_damage', 0.0));
   }
 
+  /** [CLEAVE X] dice of `models` strikers (24.06). Only with CLEAVE-PER-MODEL fixed: Godot's panel counts none. */
+  private cleaveDice(weaponId: string, targetId: string, models: number, ownerId: string): number {
+    // GODOT DEFECT CLEAVE-PER-MODEL (copied): Godot's panel counts no [CLEAVE] dice. Fixed (24.06): shown.
+    if (targetId === '' || godotDefect(this.ctx, 'CLEAVE-PER-MODEL')) return 0;
+    return meleeCleavePreview(this.env as never, ownerId || this.unitId, targetId, weaponId, this.state as never, models);
+  }
+
   /** _damage_breakdown: the weapon profile from the components (preferUnitId first) against the target. */
   damageBreakdown(weaponId: string, targetId: string, swingingModels = -1, preferUnitId = ''): Dict {
     if (this.unitId === '' || targetId === '') return {};
@@ -1086,7 +1093,9 @@ export class AttackAssignmentModel {
     if (Object.keys(weapon).length === 0) return {};
     const swinging = swingingModels < 0 ? this.carriersAcrossGroup(weaponId).length : swingingModels;
     const poolModels = attachedUnitModels(targetId, this.state) as Dict[];
-    const bd = damageBreakdown(weapon, targetUnit, swinging, getUnitFnp(targetUnit, this.env as never), poolModels);
+    const cleave = this.cleaveDice(weaponId, targetId, Math.max(1, swinging), preferUnitId);
+    const bd = damageBreakdown(weapon, targetUnit, swinging, getUnitFnp(targetUnit, this.env as never), poolModels, cleave);
+    if (cleave > 0) bd.cleave = cleave;
     bd.target_name = this.targetName(targetId);
     return bd;
   }
@@ -1194,9 +1203,21 @@ export class AttackAssignmentModel {
     return this.groups.length > 1 ? 'Each section picks ONE melee weapon (a model only fights with one):' : 'Select ONE Weapon (a model only fights with one melee weapon):';
   }
 
+  /**
+   * The weapon as the component `ownerId` has it: weaponById holds one entry per id for the whole Attached unit, and a
+   * leader's weapon can share its name with the bodyguard's and differ (LEADER-WEAPON: the dice use the striker's own).
+   */
+  weaponOf(weaponId: string, ownerId = ''): Dict {
+    // GODOT DEFECT LEADER-WEAPON (copied): the panel lists the unit's profile. Fixed (04.01): the striker's own.
+    if (ownerId !== '' && !godotDefect(this.ctx, 'LEADER-WEAPON')) {
+      for (const w of (gget(gget(this.unit(ownerId), 'meta', {}), 'weapons', []) ?? []) as Dict[]) if (generateWeaponId(gstr(gget(w, 'name', '')), gstr(gget(w, 'type', ''))) === weaponId) return w;
+    }
+    return this.weaponById[weaponId] ?? {};
+  }
+
   /** A weapon list row: "Choppa (A:3 S:4 AP:-1 D:1)". */
-  weaponRowText(weaponId: string): string {
-    const w = this.weaponById[weaponId] ?? {};
+  weaponRowText(weaponId: string, ownerId = ''): string {
+    const w = this.weaponOf(weaponId, ownerId);
     return `${gstr(gget(w, 'name', weaponId))} (A:${gstr(gget(w, 'attacks', '1'))} S:${gstr(gget(w, 'strength', 'User'))} AP:${gstr(gget(w, 'ap', '0'))} D:${gstr(gget(w, 'damage', '1'))})`;
   }
 
@@ -1216,8 +1237,8 @@ export class AttackAssignmentModel {
     let ed = 0.0;
     for (const line of g.lines) {
       if (line.count <= 0) continue;
-      const w = this.weaponById[line.weapon] ?? {};
-      atks += averageDiceNotation(gstr(gget(w, 'attacks', '1'))) * line.count;
+      const w = this.weaponOf(line.weapon, g.owner);
+      atks += averageDiceNotation(gstr(gget(w, 'attacks', '1'))) * line.count + this.cleaveDice(line.weapon, line.target, line.count, g.owner);
       ed += this.estimateExpectedDamage(line.weapon, line.target, line.count, g.owner);
     }
     return `≈${atks !== Math.floor(atks) ? gdFormat('%.1f', [atks]) : gdFormat('%d', [Math.trunc(atks)])} attacks · E[D]≈${gdFormat('%.1f', [ed])}`;
@@ -1313,7 +1334,7 @@ export class AttackAssignmentModel {
       else if (bd.uses_invuln) save = `${bd.target_invuln}++ invuln (ignores ${bdAp(bd.ap)})`;
       else save = `Sv ${bd.target_save}+ ${bdAp(bd.ap)} → ${bd.modified_save}+`;
       const rows: Array<[string, string, string, string]> = [
-        ['ATTACKS', `${bd.attacks_str} each × ${bd.models} model${s(bd.models)}`, '—', `${bdNum(bd.total_attacks)} attacks`],
+        ['ATTACKS', `${bd.attacks_str} each × ${bd.models} model${s(bd.models)}${bd.cleave ? ` + ${bd.cleave} Cleave` : ''}`, '—', `${bdNum(bd.total_attacks)} attacks`],
         ['HIT', `WS ${bd.skill}+`, pct(bd.p_hit), `${bdNum(bd.expected_hits)} hits`],
         ['WOUND', `S${bd.strength} vs T${bd.toughness} → ${bd.wound_need}+`, pct(bd.p_wound), `${bdNum(bd.expected_wounds)} wounds`],
         ['SAVE', save, `${pct(bd.p_unsaved)} fail`, `${bdNum(bd.expected_unsaved)} unsaved`],
@@ -1388,7 +1409,7 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
     if (!g.split) {
       const sel = g.lines.length ? g.lines[0].weapon : '';
       out.push(`<div class="aad-list" id="Group${gi}-WeaponList">`);
-      for (const wid of g.weapons) out.push(`<button data-ui="aad-weapon" data-group="${gi}" data-weapon="${escHtml(wid)}" class="${wid === sel ? 'on' : ''}"${dis}>${escHtml(m.weaponRowText(wid))}</button>`);
+      for (const wid of g.weapons) out.push(`<button data-ui="aad-weapon" data-group="${gi}" data-weapon="${escHtml(wid)}" class="${wid === sel ? 'on' : ''}"${dis}>${escHtml(m.weaponRowText(wid, g.owner))}</button>`);
       out.push('</div>');
     } else {
       out.push(`<div class="aad-split" id="Group${gi}-SplitBox">`);
