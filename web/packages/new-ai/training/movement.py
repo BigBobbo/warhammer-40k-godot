@@ -1,4 +1,4 @@
-"""The general movement model: one network for any army and list (.llm/new-ai-phase-models.md, .llm/new-ai-general-inputs.md).
+"""The general movement model, and the setup model (deployments: `scripts/moves.ts --setup`), each trained on its own lessons: one network for any army and list (.llm/new-ai-phase-models.md, .llm/new-ai-general-inputs.md).
 
   python training/movement.py <files of scripts/deal-moves.ts ...> --exam <files ...> [--start judge.json] [--out weights.json] [--answers file]
 
@@ -23,9 +23,17 @@ ap.add_argument('--even', type=float, default=0, help='0: a decision weighs as m
 a = ap.parse_args()
 torch.set_num_threads(a.threads)
 if a.use: a.start = a.use; a.members = len(json.load(open(a.use))['members'])
-deck = Deck(sorted(a.files) + sorted(a.exam), dict(moveOf={0: 'decision', 1: 'loose', 2: 'loose'}, decisionOf={0: 'moment', 2: 'unit'}), ['decisions']); D = deck.lists['decisions']
+def wide_rows(files):
+    """Do the files say of every move which unit it is about? Older ones only of every decision."""
+    raw = np.memmap(files[0], dtype=np.uint8, mode='r'); n = int(np.frombuffer(raw[:4].tobytes(), '<u4')[0]); return next(x['shape'][1] for x in json.loads(raw[4:4 + n].tobytes())['arrays'] if x['name'] == 'moveOf') > 3
+
+
+deck = Deck(sorted(a.files) + sorted(a.exam), dict(moveOf={0: 'decision', 1: 'loose', 2: 'loose', **({3: 'unit'} if wide_rows(a.files + a.exam) else {})}, decisionOf={0: 'moment', 2: 'unit'}), ['decisions']); D = deck.lists['decisions']
 deck.move = deck.move.reshape(len(deck.moveOf) * 2, -1); n_dec = deck.decisionOf[:, 3]; start = np.r_[np.cumsum(np.r_[0, n_dec[:-1]]), len(deck.moveOf)].astype(np.int64); of = deck.moveOf[:, 0]
 now, first = deck.values[:, 1], deck.values[:, 0]; Y = deck.values[:, 3].astype(np.float32); Y2 = np.stack([Y, deck.values[:, 2]], 1).astype(np.float32) * 10
+rowOf = deck.moveOf[:, 3] if deck.moveOf.shape[1] > 3 else np.repeat(deck.decisionOf[:, 2], n_dec)
+#: what today's expert picks: the move it likes best, nudges and all; of a deployment the one it really made (the first)
+today = now.copy(); today[start[:-1][np.array([d['type'] == 'DEPLOY_UNIT' for d in D])]] = 1e6
 gameOf = deck.momentOf[deck.decisionOf[:, 0], 0]; seeds = np.array([g['seed'] for g in deck.games])[gameOf]
 exam_seeds = set()
 for f in a.exam:
@@ -99,7 +107,7 @@ class Movement(Cards):
         """All moves of some decisions; `which`: 0 as listed, 1 as they really end."""
         ms, at = np.unique(deck.decisionOf[ds, 0], return_inverse=True); at = at.reshape(-1); b = deck.positions(ms); u = self.units(b); p = self.position(self.table(b, u))
         r = np.concatenate([np.arange(start[d], start[d + 1]) for d in ds]); g = np.repeat(np.arange(len(ds)), n_dec[ds]); T = torch.from_numpy
-        row = np.searchsorted(b['row'], deck.decisionOf[ds, 2]); before = u[T(row)][T(g)]; after = self.units(deck.thoughts(deck.moveOf[r, 1 + which]))
+        row = np.searchsorted(b['row'], rowOf[r]); before = u[T(row)]; after = self.units(deck.thoughts(deck.moveOf[r, 1 + which]))
         move = ((torch.from_numpy(deck.move[r * 2 + which].astype(np.float32)) - MS[0]) / MS[1]).clamp(-5, 5) * MS[2]
         out = self.head(torch.cat([p[T(at * 2 + deck.decisionOf[ds, 1] - 1)][T(g)], before, after, after - before, move], 1))
         # ten times: the answers are tenths of a win. The network only has to learn where the judge is wrong
@@ -164,7 +172,7 @@ def measure(score, ds, name):
     for d in ds:
         i = np.arange(start[d], start[d + 1]); y = Y[i]; best = y.max()
         three = np.where(np.isin(i, i[np.argsort(-score[i])[:3]]), now[i], -1e9); j = i[np.argmax(three)]; res['both: best three of the model, then the judge'][0].append(float(Y[j] >= best - 1e-6)); res['both: best three of the model, then the judge'][1].append(Y[j] - y.mean())
-        for k, s in (('model', score), ('today', now), ('first impression', first), *([('the trained judge alone', said[:, 0])] if a.judge else [])): j = i[np.argmax(s[i])]; res[k][0].append(float(Y[j] >= best - 1e-6)); res[k][1].append(Y[j] - y.mean())
+        for k, s in (('model', score), ('today', today), ('first impression', first), *([('the trained judge alone', said[:, 0])] if a.judge else [])): j = i[np.argmax(s[i])]; res[k][0].append(float(Y[j] >= best - 1e-6)); res[k][1].append(Y[j] - y.mean())
         res['any move'][0].append((y >= best - 1e-6).mean()); res['any move'][1].append(0)
     if a.pool and name.startswith('exam'):
         with open(a.pool, 'a') as f: f.writelines(json.dumps(dict(group=name[6:], seed=int(seeds[d]), type=D[d]['type'], round=D[d]['round'], **{k.split()[0].strip(':'): [float(res[k][0][n]), float(res[k][1][n])] for k in res if res[k][0]})) + '\n' for n, d in enumerate(ds))

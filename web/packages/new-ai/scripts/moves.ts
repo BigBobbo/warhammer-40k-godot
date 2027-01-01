@@ -3,7 +3,9 @@
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
 // would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
-//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup] [--stop=<file>]
+// `--setup`: the setup model's teacher instead: at some deployments, several units at several places (today's own choice first, guides, others
+// from the grid, any legal place), each played out to the end of both players' first turns. The game itself stops when the battle begins.
 // `--judge`: as in scripts/match.ts; it plays the game and says what the end of a play-out is worth. `--exam`: units and an army nobody
 // practises with; `--default`: the two default lists. `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -15,10 +17,13 @@ import type { Doing } from '../src/experts/shared.ts';
 import { arriveIdeas, begin, disembarkIdeas, movementExpert, moveIdeas, quickMovement, worth } from '../src/experts/movement.ts';
 import type { Idea } from '../src/experts/movement.ts';
 import { enemies, flag, Prices, step } from '../src/experts/shared.ts';
+import { deployIdeas, setupExpert, STANDS } from '../src/experts/setup.ts';
+import type { DeployIdea } from '../src/experts/setup.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { centre, readWorld } from '../src/facts/world.ts';
 import type { Body } from '../src/facts/world.ts';
-import { PX } from '../src/facts/geometry.ts';
+import { inPolygon, PX } from '../src/facts/geometry.ts';
+import { Phase } from '@w40k/engine/state';
 import { custodesSeat } from '../src/judge/features.ts';
 import { keyOf } from '../src/leanings.ts';
 import { Rules } from '../src/rules.ts';
@@ -33,6 +38,7 @@ type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const opt = (name: string, or = ''): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? or;
 const danger = process.argv.includes('--danger');
+const before = process.argv.includes('--setup');
 const share = Number(opt('share', '0.2'));
 const [nFirst = 3, nGuide = 2, nGrid = 2, nRandom = 2] = opt('mix', '3,2,2,2').split(',').map(Number);
 const nDice = Number(opt('dice', '2'));
@@ -48,7 +54,7 @@ type Spots = readonly (readonly [number, number, number])[];
 /** One move: where the idea came from (and which guide), what kind it is, where the unit would stand (as listed, then exactly), what
  *  it may still do, the first impression of the rough idea, what the brain makes of the exact one, and per play-out the win chance
  *  at the end of the own turn and of the enemy's. */
-export interface Tried { readonly from: string; readonly kind: string; readonly flying: boolean; readonly can: Doing; readonly rough: Spots; readonly exact: Spots; readonly flags: Dict; readonly first: number; readonly now: number; readonly v: readonly (readonly number[])[] }
+export interface Tried { /** The unit, where the moves of one decision are not all of the same one. */ readonly unit?: string; readonly from: string; readonly kind: string; readonly flying: boolean; readonly can: Doing; readonly rough: Spots; readonly exact: Spots; readonly flags: Dict; readonly first: number; readonly now: number; readonly v: readonly (readonly number[])[] }
 /** `step`: how many actions of the game came before it. */
 export interface Decision { readonly step: number; readonly seat: Seat; readonly round: number; readonly unit: string; readonly type: string; readonly listed: number; readonly tried: readonly Tried[] }
 export interface MoveGame { readonly seed: number; readonly commit: string; readonly exam: boolean; readonly standard: boolean; readonly lists: string; readonly judge: string; readonly factions: readonly string[]; readonly vp: readonly number[]; readonly actions: readonly (readonly [Seat, Dict | null, Dict])[]; readonly decisions: readonly Decision[] }
@@ -74,6 +80,86 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
   const random = (): number => (s = (s * 48271) % 2147483647) / 2147483647;
   for (let i = 0; i < 5; i++) random();
   const some = <T>(list: T[], n: number): T[] => { const l = [...list]; const o: T[] = []; while (o.length < n && l.length > 0) o.push(l.splice(Math.floor(random() * l.length), 1)[0]!); return o; };
+
+  /** What today's brain makes of an option, nudges and all. */
+  const nudged = (look: Look, seat: Seat): ((o: Option) => number) => {
+    const c = custodesSeat(look.world);
+    const army = c === 0 ? '' : c === seat ? 'custodes' : 'orks';
+    const nudge = (o: Option): [number, number] => (army === '' ? [1, 0] : [1 + lean.bonus(`${army}|${o.by}`), lean.add(keyOf(army, o.by, o.label))]);
+    return (o) => o.outcomes.reduce((q, x) => q + x.p * (look.judge.winChance(x.world, seat) + (x.bonus ?? 0) * nudge(o)[0]), 0) + nudge(o)[1];
+  };
+  /** Checked against the rules: what would be sent, or null. */
+  const sent = (look: Look, o: Option | null): Option | null => {
+    if (!o || o.actions.length === 0) return null;
+    const run = look.rules.rehearse(o.actions);
+    return run.ok ? { ...o, actions: o.actions.slice(0, run.played) } : null;
+  };
+  /** Plays an option out with each of the throws: the win chance at the end of every turn. */
+  const playOut = (look: Look, seat: Seat, base: number, brain: (q: Seat) => Dict): ((o: Option) => number[][]) => {
+    const state = look.rules.state;
+    const winning = (end: Dict): number => {
+      if (end.meta.game_ended) { const [x, y] = [Number(end.players[String(seat)].vp), Number(end.players[String(3 - seat)].vp)]; return x > y ? 1 : x < y ? 0 : 0.5; }
+      const seenBy = redact(end as never, seat);
+      return judge.winChance(readWorld(new Rules(data, seenBy).ctx, seenBy, tableOf((seenBy as Dict).board as Dict), undefined, danger), seat);
+    };
+    return (o) => Array.from({ length: nDice }, (_x, d) => {
+      const ends: number[] = [];
+      const end = imagineTurn(state, { data, dice: base + d, turns, first: { seat, step: { actions: o.actions, by: o.by, label: o.label, chance: 0, fallback: false } as never },
+        onTurnEnd: (q) => { if (ends.length < turns) ends.push(winning(q as Dict)); }, brain });
+      while (ends.length < turns) ends.push(winning(end.state as Dict));
+      return ends.map((x) => Math.round(x * 1e4) / 1e4);
+    });
+  };
+
+  /** The same lesson for a deployment: which unit goes where. */
+  const considerSetup = (look: Look, seat: Seat): void => {
+    if (look.world.phase !== Phase.DEPLOYMENT) return;
+    const ideas = deployIdeas(look, true, (_b, zone) => {
+      // anywhere in the zone, not only on the grid
+      const [xs, ys] = [zone.map((p) => p.x), zone.map((p) => p.y)];
+      return Array.from({ length: 4 }, () => ({ at: { x: Math.min(...xs) + random() * (Math.max(...xs) - Math.min(...xs)), y: Math.min(...ys) + random() * (Math.max(...ys) - Math.min(...ys)) }, guide: 'random' })).filter((p) => inPolygon(p.at, zone));
+    });
+    if (ideas.length < 8) return;
+    const chance = nudged(look, seat);
+    const chosen: { from: string; unit: Body; rough: Spots; exact: Spots; option: Option; now: number; first: number }[] = [];
+    const seen = new Set<string>();
+    const keep = (from: string, unit: Body, option: Option | null, now: number, first: number, rough?: Body): boolean => {
+      const o = sent(look, option);
+      if (!o) return false;
+      const a = o.actions[0]!;
+      const joined = { [unit.id]: [a.model_positions, a.model_rotations], ...Object.fromEntries(Object.keys((a.character_model_positions ?? {}) as Dict).map((k) => [k, [a.character_model_positions[k], a.character_model_rotations[k]]])) } as Dict;
+      const exact: Spots = unit.models.map((m) => { const [p, r] = joined[m.unit] as [Dict[], number[]]; return [Math.round(p[m.index]!.x * 100) / 100, Math.round(p[m.index]!.y * 100) / 100, Math.round(r[m.index]! * 1e4) / 1e4]; });
+      const key = `${unit.id} ${Math.round(exact[0]![0] / 20)},${Math.round(exact[0]![1] / 20)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      chosen.push({ from, unit, rough: rough ? spots(rough) : exact, exact, option: o, now, first });
+      return true;
+    };
+    // what today's expert would do: its own options, ranked the way the brain ranks them
+    let got = 0;
+    for (const { o, v } of setupExpert.suggest(look).map((x) => ({ o: x, v: chance(x) })).sort((x, y) => y.v - x.v)) {
+      if (got >= nFirst || v < -0.5) break; // (below that: "where it fits", for a zone that is too full)
+      const x = o.finish ? o.finish() : o;
+      const unit = x && look.world.bodies.get(String(x.actions[0]?.unit_id));
+      if (x && unit && keep('first', unit, x, v, v)) got++;
+    }
+    const take = (list: readonly DeployIdea[], n: number, name: string): void => {
+      let k = 0;
+      for (const i of some([...list], n * 6)) {
+        if (k >= n) break;
+        const w = i.worth();
+        if (keep(i.guide && i.guide !== 'random' ? `guide: ${i.guide}` : name, i.unit, i.option(), w.value, w.value, i.at)) k++;
+      }
+    };
+    take(ideas.filter((i) => i.guide && i.guide !== 'random'), nGuide, 'guide');
+    take(ideas.filter((i) => !i.guide), nGrid, 'grid');
+    take(ideas.filter((i) => i.guide === 'random'), nRandom, 'random');
+    if (chosen.length < 3) return;
+    const play = playOut(look, seat, Math.floor(random() * 1e9), () => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement() } }));
+    const r5 = (x: number): number => Math.round(x * 1e5) / 1e5;
+    const tried = chosen.map((c): Tried => ({ unit: c.unit.id, from: c.from, kind: 'ARRIVE', flying: false, can: STANDS, rough: c.rough, exact: c.exact, flags: {}, first: r5(c.first), now: r5(c.now), v: play(c.option) }));
+    decisions.push({ step: actions.length, seat, round: 0, unit: chosen[0]!.unit.id, type: 'DEPLOY_UNIT', listed: ideas.length, tried });
+  };
 
   const consider = (look: Look, seat: Seat): void => {
     // a battle that is as good as over teaches nothing
@@ -117,16 +203,9 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
       } else ({ ideas, valueOf } = disembarkIdeas(look, prices, foes, b));
     }
     if (ideas.length < 4) return;
-    const c = custodesSeat(look.world);
-    const army = c === 0 ? '' : c === seat ? 'custodes' : 'orks';
-    const nudge = (o: Option): [number, number] => (army === '' ? [1, 0] : [1 + lean.bonus(`${army}|${o.by}`), lean.add(keyOf(army, o.by, o.label))]);
-    const chance = (o: Option): number => o.outcomes.reduce((q, x) => q + x.p * (look.judge.winChance(x.world, seat) + (x.bonus ?? 0) * nudge(o)[0]), 0) + nudge(o)[1];
+    const chance = nudged(look, seat);
     // works out the exact places and checks them against the rules; what the brain would send
-    const ready = (o: Option | null): Option | null => {
-      if (!o || o.actions.length === 0) return null;
-      const run = look.rules.rehearse(o.actions);
-      return run.ok ? { ...o, actions: o.actions.slice(0, run.played) } : null;
-    };
+    const ready = (o: Option | null): Option | null => sent(look, o);
     const unit = b;
     const chosen: { from: string; kind: MoveKind; flying: boolean; can: Doing; first: number; rough: Spots; exact: Spots; flags: Dict; option: Option }[] = [];
     const seen = new Set<string>();
@@ -160,23 +239,11 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     take(ideas.filter((i) => i.guide === 'random'), nRandom, 'random');
     if (chosen.length < 3) return;
 
-    const state = look.rules.state;
     const base = Math.floor(random() * 1e9);
     const units = [...new Set(look.offers.map((a) => String(a.actor_unit_id ?? a.unit_id ?? '')).filter((x) => x !== ''))];
-    const winning = (end: Dict): number => {
-      if (end.meta.game_ended) { const [x, y] = [Number(end.players[String(seat)].vp), Number(end.players[String(3 - seat)].vp)]; return x > y ? 1 : x < y ? 0 : 0.5; }
-      const seenBy = redact(end as never, seat);
-      return judge.winChance(readWorld(new Rules(data, seenBy).ctx, seenBy, tableOf((seenBy as Dict).board as Dict), undefined, danger), seat);
-    };
+    const play = playOut(look, seat, base, (q) => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement(q === seat ? units : undefined) } }));
     const tried = chosen.map((c): Tried => {
-      const v: number[][] = [];
-      for (let d = 0; d < nDice; d++) {
-        const ends: number[] = [];
-        const end = imagineTurn(state, { data, dice: base + d, turns, first: { seat, step: { actions: c.option.actions, by: 'movement', label: c.option.label, chance: 0, fallback: false } as never },
-          onTurnEnd: (q) => { if (ends.length < turns) ends.push(winning(q as Dict)); }, brain: (q) => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement(q === seat ? units : undefined) } }) });
-        while (ends.length < turns) ends.push(winning(end.state as Dict));
-        v.push(ends.map((x) => Math.round(x * 1e4) / 1e4));
-      }
+      const v = play(c.option);
       return { from: c.from, kind: c.kind, flying: c.flying, can: c.can, rough: c.rough, exact: c.exact, flags: c.flags, first: Math.round(c.first * 1e5) / 1e5, now: Math.round((c.from === 'stay' ? look.judge.winChance(look.world, seat) : chance(c.option)) * 1e5) / 1e5, v };
     });
     decisions.push({ step: actions.length, seat, round: look.world.round, unit: b.id, type, listed: grid.length, tried });
@@ -186,10 +253,12 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     // the game between the lessons: one unit's moves at a time instead of everyone's before every move, several times faster
     const plain = process.argv.includes('--quick') ? quickMovement() : movementExpert;
     const h = roomHost(room, seat);
-    const teacher: ExpertTeam['movement'] = { ...plain, suggest: (look) => { if (random() < share) consider(look, seat); return plain.suggest(look); } };
-    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
+    const main = before ? setupExpert : plain;
+    const teacher: ExpertTeam['movement'] = { ...main, suggest: (look) => { if (random() < share) (before ? considerSetup : consider)(look, seat); return main.suggest(look); } };
+    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: before ? { setup: teacher, movement: plain } : { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
   });
-  try { for (let n = 0; !room.state.meta.game_ended && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
+  const fighting = (): boolean => { const p = Number(room.state.meta.phase); return p >= Phase.COMMAND && p !== Phase.FIRST_TURN_ROLLOFF; };
+  try { for (let n = 0; !room.state.meta.game_ended && !(before && fighting()) && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
   if (decisions.length === 0) continue;
   const vp = Object.values(room.state.players as Dict).map((q) => Number((q as Dict).vp));
   const game: MoveGame = { seed, commit, exam, standard, lists: print(setup), judge: opt('judge', 'hand').replace(/[^:]*\//g, ''), factions, vp, actions, decisions };

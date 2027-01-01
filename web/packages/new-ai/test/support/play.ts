@@ -4,7 +4,6 @@ import { createBrain, NewAiSeat } from '../../src/index.ts';
 import type { BrainOptions, Host, Seat, SeatStats, Step } from '../../src/index.ts';
 import { newRoom } from './game.ts';
 import type { GameSetup } from './game.ts';
-import { answerTo, questionsOf, waitingFor } from '../../src/one-device.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
@@ -20,10 +19,10 @@ export function roomHost(room: Room, seat: Seat, onSend?: Heard): Host {
   };
   return {
     state: () => room.state,
-    waitingOn: () => waitingFor(room),
-    questions: () => questionsOf(room, seat),
+    waitingOn: () => room.waitingOn(),
+    questions: () => room.openDecisions().filter((d) => d.player === seat),
     send: (action) => sent(action, () => room.submit(seat, action)),
-    answer: (q, action) => sent(action, () => answerTo(room, seat, q, action)),
+    answer: (q, action) => sent(action, () => room.decide(seat, q.id, action)),
   };
 }
 
