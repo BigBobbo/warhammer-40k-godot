@@ -466,6 +466,12 @@ function areas(t: Table): readonly Area[] {
   }
   return r;
 }
+/** Which of a side's area cards is the one of this terrain piece (-1: none). */
+export function areaAt(t: Table, piece: string): number {
+  const group = (id: string): string | undefined => t.blockers().find((p) => p.area && p.id === id)?.group;
+  const g = group(piece);
+  return g === undefined ? -1 : areas(t).findIndex((a) => group(a.id) === g);
+}
 const inAreas = new WeakMap<object, readonly number[]>();
 /** Share of the unit's models with their middle in each area. */
 function areaShare(b: Body, t: Table): readonly number[] {
