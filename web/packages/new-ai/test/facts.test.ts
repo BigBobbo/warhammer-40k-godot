@@ -1,8 +1,11 @@
 // The calculator: exact numbers worked out by hand from the published steps (05.02 hit, 05.03 wound, 05.04 save).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { hypot, inPolygon, pointToPolygon, pointToSegment } from '../src/facts/geometry.ts';
 import { baseOf, chanceToLose, damageOf, gap, moveBase, PX, spreadOf, twoD6, weaponFrom, woundRoll } from '../src/facts/index.ts';
+import type { Pt } from '../src/facts/geometry.ts';
 import type { Target } from '../src/facts/index.ts';
+import { dice } from './support/roster.ts';
 
 const near = (a: number, b: number, what = ''): void => assert.ok(Math.abs(a - b) < 1e-9, `${what} ${a} is not ${b}`);
 const gun = (more: Record<string, unknown> = {}): ReturnType<typeof weaponFrom> => weaponFrom('gun', { name: 'Gun', type: 'Ranged', range: '24', attacks: '1', bs: 3, strength: '4', ap: '0', damage: '1', special_rules: '', ...more });
@@ -31,6 +34,20 @@ test('dice in a profile are averaged', () => {
   near(m('D6'), 3.5);
   near(m('D3+1'), 3);
   near(m('2D6'), 7);
+});
+
+test('the quick root is Math.hypot to the last digit, and the distance to a polygon that to its nearest edge', () => {
+  const r = dice(3);
+  const any = (): number => (r() - 0.5) * 10 ** Math.floor(r() * 9 - 3);
+  for (let i = 0; i < 200000; i++) { const [x, y] = [any(), any()]; assert.equal(hypot(x, y), Math.hypot(x, y), `${x} ${y}`); }
+  for (const [x, y] of [[0, 0], [-0, 0], [3, 0], [0, -4], [NaN, 1], [Infinity, NaN], [-Infinity, 2], [1e300, 1e300], [5e-324, 0]] as const) assert.equal(hypot(x, y), Math.hypot(x, y), `${x} ${y}`);
+  const spot = (): Pt => ({ x: r() * 1760, y: r() * 2400 });
+  for (let i = 0; i < 20000; i++) {
+    const poly = Array.from({ length: 3 + Math.floor(r() * 4) }, spot);
+    const p = spot();
+    const edges = poly.map((a, j) => pointToSegment(p, a, poly[(j + 1) % poly.length]!));
+    assert.equal(pointToPolygon(p, poly), inPolygon(p, poly) ? 0 : Math.min(...edges));
+  }
 });
 
 test('the chance of a 2D6 roll', () => { near(twoD6(2), 1); near(twoD6(7), 21 / 36); near(twoD6(12), 1 / 36); });

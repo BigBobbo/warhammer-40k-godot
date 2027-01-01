@@ -40,6 +40,7 @@ const say = (look: Look, a: Dict): Dict => { const { description: _d, ...rest } 
 function start(look: Look): Option[] {
   const prices = new Prices(look);
   const out: Option[] = [];
+  const swaps: Option[] = [];
   const cards = look.world.cards[look.seat];
   for (const a of look.offers) {
     const b = look.world.bodies.get(String(a.unit_id ?? a.target_unit_id ?? ''));
@@ -49,16 +50,27 @@ function start(look: Look): Option[] {
       case 'REPLACE_SECONDARY_MISSION':
       case 'USE_NEW_ORDERS': {
         const hope = cardHope(look, cards[Number(a.mission_index)]);
-        out.push(step(look, NAME, 'swap a hopeless card', [say(look, a)], look.world, chance(look, FRESH - hope) - prices.command() - 0.002));
+        swaps.push(step(look, NAME, 'swap a hopeless card', [say(look, a)], look.world, chance(look, FRESH - hope) - prices.command() - 0.002));
         break;
       }
       case 'CALL_WAAAGH': out.push(step(look, NAME, 'Waaagh!', [say(look, a)], look.world, waaagh(look))); break;
       case 'PLANT_WAAAGH_BANNER': out.push(step(look, NAME, 'plant the banner', [say(look, a)], look.world, 0.0005)); break;
       case 'END_COMMAND': out.push(step(look, NAME, 'command phase done', [say(look, a)])); break;
-      default: break;
+      default: out.push(plain(look, prices, a)); break;
     }
   }
-  return out;
+  // the swap is the end of the Command phase ("At the end of your Command phase, you can spend 1CP ..."): nothing else can follow it
+  const waits = out.some((o) => o.actions[0]!.type !== 'END_COMMAND' && (o.outcomes[0]!.bonus ?? 0) >= 0);
+  return waits ? out : [...out, ...swaps];
+}
+
+/**
+ * An offer nobody here has thought about: nothing on the table changes, and its command points are spent. So a free one (a
+ * Combat Doctrine, which only ever allows a unit more) is taken before the phase ends, and one that costs points is not.
+ */
+function plain(look: Look, prices: Prices, a: Dict): Option {
+  const cost = Number(/\((\d+) CP\b/.exec(String(a.description))?.[1] ?? 0);
+  return step(look, NAME, String(a.description ?? a.type), [say(look, a)], look.world, -cost * prices.command());
 }
 
 const leadership = (look: Look, b: Body): number => Number(((look.rules.state.units as Dict)[b.id] as Dict).meta?.stats?.leadership ?? 7);
@@ -120,6 +132,12 @@ function endOfTurn(look: Look): Option[] {
   const cards = look.world.cards[look.seat];
   for (const a of look.offers) {
     if (a.type === 'END_SCORING') out.push(step(look, NAME, 'end the turn', [say(look, a)]));
+    else if (a.type === 'HOLD_SECONDARY') {
+      // the card keeps its points back this turn; that it may bring more later is not foreseen here, so it is seen but not chosen
+      const card = cards.find((c) => c.id === a.mission_id);
+      const vp = Number(card?.pending_score_vp ?? 0);
+      out.push(step(look, NAME, `${a.hold === false ? 'score' : 'hold'} ${String(card?.name)}`, [say(look, a)], look.world, a.hold === false ? chance(look, vp) : chance(look, -vp) - 0.001));
+    }
     else if (a.type === 'DISCARD_SECONDARY') {
       const card = cards[Number(a.mission_index)];
       const now = look.world.table.objectives.map((o) => controller(look.world, o));
