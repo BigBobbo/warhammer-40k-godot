@@ -1,0 +1,7 @@
+== scratch: --slower 1
+11650 decisions from 1586 games, 102759 moves; to learn from 9386, to know when to stop 1099, exam 1165
+mixed lists: 11650 decisions, 1586 games; any move 11.4%, all in %
+   today's expert                           same choice  12.6, against today +0.00 (+0.00 to +0.00)     | above the average move +1.05, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  14.2, against today +1.61 (+0.94 to +2.27)     | above the average move +1.45, against today +0.40 (+0.18 to +0.62)
+   the model                                same choice  15.7, against today +3.07 (+2.21 to +3.94)     | above the average move +1.48, against today +0.43 (+0.14 to +0.71)
+   best three of the model, then the judge  same choice  14.9, against today +2.29 (+1.58 to +3.00)     | above the average move +1.51, against today +0.45 (+0.22 to +0.69)
