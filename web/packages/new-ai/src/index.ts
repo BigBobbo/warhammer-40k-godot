@@ -9,6 +9,7 @@ export type { Judge, Weights } from './judge/index.ts';
 export { createLeaning, withoutNudges } from './leanings.ts';
 export { createMovementExpert } from './experts/movement.ts';
 export { createSetupExpert } from './experts/setup.ts';
+export { createChargeExpert } from './experts/charge.ts';
 export { createMoveModel } from './models/movement.ts';
 export type { MoveModel, MoveWeights } from './models/movement.ts';
 export { createGeneralMoveModel } from './models/general-movement.ts';
