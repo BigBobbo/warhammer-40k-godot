@@ -43,6 +43,8 @@ export type CommandPlan = Plan & {
   readonly objective?: string;
   /** What a card action is aimed at: objectives, units or terrain. */
   readonly aims?: readonly string[];
+  /** Mission cards kept back as the turn ends. */
+  readonly holds?: readonly string[];
   /** Which mission card in hand goes. */
   readonly card?: number;
   /** Command Points it brings, or costs (less than 0). */
@@ -79,7 +81,7 @@ function actOf({ world, seat }: Sight, plan: Plan): Act {
   const more: Partial<World> = {
     ...(p.cp ? { cp: { ...world.cp, [seat]: world.cp[seat] + p.cp } } : {}),
     ...(p.vp ? { vp: { ...world.vp, [seat]: world.vp[seat] + p.vp } } : {}),
-    ...(p.card === undefined || p.kind === 'hold a card' ? {} : { cards: { ...world.cards, [seat]: world.cards[seat].filter((_c, i) => i !== p.card) } }),
+    ...(p.card === undefined ? {} : { cards: { ...world.cards, [seat]: world.cards[seat].filter((_c, i) => i !== p.card) } }),
   };
   const after = changed.length === 0 && Object.keys(more).length === 0 ? world : withBodies(world, changed, more);
   const targets: ActTarget[] = [];
@@ -207,7 +209,7 @@ function commandIdeas(look: Look): Idea[] {
   return out.filter((x): x is Idea => x !== null);
 }
 
-/** The end of the own turn: hold a card, discard one, or end it (which scores what is not held). A held card stays held. */
+/** The end of the own turn: discard a card, end the turn (which scores every met card), or hold cards back and end it. */
 function endIdeas(look: Look): Idea[] {
   const out: (Idea | null)[] = [];
   const cards = look.world.cards[look.seat];
@@ -218,9 +220,7 @@ function endIdeas(look: Look): Idea[] {
       const got = seen(look, [say(look, a)]);
       out.push(idea(look, 'end the turn', { kind: 'end', ...(got?.vp ? { vp: got.vp } : {}) }, [say(look, a)], [{ p: 1, world: look.world }]));
     } else if (type === 'HOLD_SECONDARY') {
-      if (a.hold === false) continue; // taking a hold back would only go round in circles
-      const i = cards.findIndex((c) => c.id === a.mission_id);
-      out.push(idea(look, `hold ${String(cards[i]?.name ?? a.mission_id)}`, { kind: 'hold a card', card: i }, [say(look, a)]));
+      continue; // listed below, together with the end of the turn
     } else if (type === 'DISCARD_SECONDARY') {
       const i = Number(a.mission_index);
       const got = seen(look, [say(look, a)]);
@@ -228,6 +228,20 @@ function endIdeas(look: Look): Idea[] {
     } else if (type === 'ACROBATIC_ESCAPE_VANISH' || type === 'END_TURN_REDEPLOY') out.push(tried(look, `leaves the table: ${String(a.unit_id)}`, { kind: 'leave', unit: String(a.unit_id) }, [say(look, a)]));
     else if (type === 'DECLINE_ACROBATIC_ESCAPE_VANISH' || type === 'DECLINE_END_TURN_REDEPLOY') out.push(idea(look, `stays: ${String(a.unit_id)}`, { kind: 'stay', unit: String(a.unit_id) }, [say(look, a)]));
     else if (!LEFT_OUT.has(type)) drop(type, 'no kind of move for it');
+  }
+  // Holding goes with ending the turn, in one move: today's expert, which plays the turns on in a lesson, would otherwise take the
+  // hold back at once. So any one or more of the waiting cards are held and the turn ends; what is to be discarded goes before.
+  const waiting = look.offers.filter((a) => a.type === 'HOLD_SECONDARY' && a.hold !== false);
+  const end = look.offers.find((a) => a.type === 'END_SCORING');
+  let holds: Dict[][] = [[]];
+  for (const a of waiting) holds = holds.concat(holds.map((h) => [...h, a]));
+  for (const held of end ? holds.slice(1) : []) {
+    const actions = [...held, end!].map((a) => say(look, a));
+    const got = seen(look, actions);
+    if (!got) continue;
+    const ids = held.map((a) => String(a.mission_id));
+    const names = ids.map((id) => String(cards.find((c) => c.id === id)?.name ?? id)).join(', ');
+    out.push(idea(look, `hold ${names}`, { kind: 'hold a card', holds: ids, ...(got.vp ? { vp: got.vp } : {}) }, actions, [{ p: 1, world: look.world }]));
   }
   return out.filter((x): x is Idea => x !== null);
 }

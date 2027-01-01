@@ -132,12 +132,11 @@ function endOfTurn(look: Look): Option[] {
   const cards = look.world.cards[look.seat];
   for (const a of look.offers) {
     if (a.type === 'END_SCORING') out.push(step(look, NAME, 'end the turn', [say(look, a)]));
-    // a card held on purpose stays held: taking it back would undo the command model's choice in its play-outs (this expert itself never holds)
-    else if (a.type === 'HOLD_SECONDARY' && a.hold !== false) {
+    else if (a.type === 'HOLD_SECONDARY') {
       // the card keeps its points back this turn; that it may bring more later is not foreseen here, so it is seen but not chosen
       const card = cards.find((c) => c.id === a.mission_id);
       const vp = Number(card?.pending_score_vp ?? 0);
-      out.push(step(look, NAME, `hold ${String(card?.name)}`, [say(look, a)], look.world, chance(look, -vp) - 0.001));
+      out.push(step(look, NAME, `${a.hold === false ? 'score' : 'hold'} ${String(card?.name)}`, [say(look, a)], look.world, a.hold === false ? chance(look, vp) : chance(look, -vp) - 0.001));
     }
     else if (a.type === 'DISCARD_SECONDARY') {
       const card = cards[Number(a.mission_index)];
