@@ -472,8 +472,10 @@ export class Referee {
       const t = was.get(this.rootOf(String(x.target_unit_id)));
       if (!t) { this.breach(a, `10.02 target ${x.target_unit_id} is not on the table`); continue; }
       this.ok('10.02 shoots an enemy', t.owner !== q.owner, a, () => t.id);
-      const isIt = (w: Dict): boolean => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(String(x.weapon_id));
-      const armed = q.parts.filter((u) => ((u.meta.weapons ?? []) as Dict[]).some(isIt));
+      // LEADER-WEAPON: "<character>~<id>" is that character's own weapon of an id the unit also has
+      const [by, weapon] = String(x.weapon_id).includes('~') ? String(x.weapon_id).split('~') : ['', String(x.weapon_id)];
+      const isIt = (w: Dict): boolean => /ranged/i.test(w.type) && slug(`${w.name}ranged`) === slug(weapon!);
+      const armed = q.parts.filter((u) => (by === '' || u.id === by) && ((u.meta.weapons ?? []) as Dict[]).some(isIt));
       const gun = ((armed[0]?.meta.weapons ?? []) as Dict[]).find(isIt);
       if (!gun) { this.breach(a, `no such ranged weapon: ${x.weapon_id}`); continue; }
       const rules = `${gun.special_rules ?? ''} ${JSON.stringify(gun.abilities ?? [])}`.toLowerCase();

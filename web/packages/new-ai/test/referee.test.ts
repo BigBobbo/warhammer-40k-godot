@@ -290,3 +290,13 @@ catches('a consolidating model that closes on no enemy it may pick', /ends close
   r.saw({ type: 'CONSOLIDATE', unit_id: BOYZ, movements: { '1': to } }, after);
   return r.breaches;
 });
+
+// LEADER-WEAPON: a character's own weapon goes by "<character>~<id>"; only that character may be its owner.
+catches('a weapon id of a character who does not have it', /no such ranged weapon/, (bad) => {
+  const s = table({ [PROSECUTORS]: row(X + 1, Y + 1, 2), [BOYZ]: row(X + 1, Y + 9, 2) });
+  const gun = (s.units[PROSECUTORS].meta.weapons as Dict[]).find((w) => /ranged/i.test(w.type))!;
+  const id = `${String(gun.name)} ranged`.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const r = new Referee(s);
+  r.saw({ type: 'SHOOT', actor_unit_id: PROSECUTORS, payload: { assignments: [{ weapon_id: `${bad ? ALLARUS : PROSECUTORS}~${id}`, target_unit_id: BOYZ, model_ids: [s.units[PROSECUTORS].models[0].id] }] } }, s);
+  return r.breaches;
+});
