@@ -52,7 +52,7 @@ export class Rules {
   }
 
   /** Plays the actions on the private copy, lets `look` read the result, then takes them all back. */
-  rehearse(actions: readonly Dict[], look?: (state: State, last: DispatchResult) => void): Rehearsal {
+  rehearse(actions: readonly Dict[], look?: (state: State, last: DispatchResult) => void, through = false): Rehearsal {
     const done: DispatchResult[] = [];
     const hurt = health(this.state);
     const before = actions.length > 1 ? living(this.state) : '';
@@ -61,7 +61,7 @@ export class Rules {
       const r = dispatch(this.ctx, this.state, structuredClone(actions[i]) as Action);
       done.push(r);
       if (!r.success) { out = { ok: false, played: i, failed: i, error: r.error ?? r.failure }; break; }
-      if (r.events.some((e) => e.type === 'decision_required') || (i + 1 < actions.length && living(this.state) !== before)) { out = { ok: true, played: i + 1 }; break; }
+      if (!through && (r.events.some((e) => e.type === 'decision_required') || (i + 1 < actions.length && living(this.state) !== before))) { out = { ok: true, played: i + 1 }; break; }
     }
     if (out.ok && look && done.length > 0) look(this.state, done[done.length - 1]);
     for (let i = done.length - 1; i >= 0; i--) undo(this.state, done[i]);
