@@ -1431,7 +1431,8 @@ function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict,
   }
   const hazardous: Dict[] = [];
   for (const assignment of assignments) {
-    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, rng, autoRerolls);
+    const dice = env.ctx.seeds?.forGun(rng, 'attacks', actorUnitId, str(get(assignment, 'weapon_id', '')), str(get(assignment, 'target_unit_id', ''))) ?? rng;
+    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, dice, autoRerolls);
     if (Object.hasOwn(ar, 'dice')) result.dice.push(...(ar.dice as Dict[]));
     if (ar.log_text) result.log_text += ar.log_text + '\n';
     if (isDict(ar.save_data) && truthy(get(ar.save_data, 'success', false))) result.save_data_list.push(ar.save_data);

@@ -24,6 +24,8 @@ import { isTargetWithinEngagementRange } from '../rules/engagement.ts';
 import { actorEngaged, checkTargetVisibility, codexAny, getEligibleShooterModels, friendlyEngagementBlocks, getLoneOperativeRange, hasLoneOperative, isCloseQuartersWeapon, minDistanceToTargetRules, validateBlastTargeting } from '../rules/targeting.ts';
 import type { TargetingDeps } from '../rules/targeting.ts';
 import { withWeaponOwner } from '../weapons/catalog.ts';
+import { baseName, slug } from '../data/loadout/names.ts';
+import { splitCount } from '../data/loadout/resolver.ts';
 
 export interface Validation {
   valid: boolean;
@@ -36,6 +38,44 @@ function isEmptyDict(d: unknown): boolean {
 
 function isNull(v: unknown): boolean {
   return v === null || v === undefined;
+}
+
+/** How many of `gun` a model has: a unit of one model counts them in its wargear ("4x Big shoota"); otherwise one. */
+function gunCopies(unit: Dict, modelId: string, gun: string): number {
+  if (modelId.includes('@fd') || (get(unit, 'models', []) as Dict[]).length !== 1) return 1; // a gun borrowed through the Firing Deck is one gun
+  let n = 0;
+  for (const item of get(get(unit, 'meta', {}), 'wargear', []) as unknown[]) {
+    for (const part of str(item).split(',')) {
+      const c = splitCount(part.trim());
+      if (c !== null && slug(c[1]) === slug(gun)) n += c[0];
+    }
+  }
+  return Math.max(1, n);
+}
+
+/** GUN-TWICE: the guns named more often than the model has them, or (two profiles of one gun) at more than one target. */
+function gunsUsedTwice(assignments: readonly Dict[], actor: Dict, units: Dict, board: Dict, deps: TargetingDeps): string[] {
+  const used = new Map<string, { unit: Dict; modelId: string; gun: string; times: Map<string, number>; targets: Set<string> }>();
+  for (const a of assignments) {
+    const weaponId = str(get(a, 'weapon_id', ''));
+    const gun = baseName(str(get(deps.getWeaponProfile(weaponId, board), 'name', weaponId)));
+    for (const m of get(a, 'model_ids', []) as unknown[]) {
+      const modelId = str(m);
+      const unit = modelId.includes(':') ? (get(units, modelId.split(':')[0], actor) as Dict) : actor; // an attached character's model
+      const u = used.get(`${modelId}|${gun}`) ?? { unit, modelId, gun, times: new Map<string, number>(), targets: new Set<string>() };
+      used.set(`${modelId}|${gun}`, u);
+      u.times.set(weaponId, (u.times.get(weaponId) ?? 0) + 1);
+      u.targets.add(str(get(a, 'target_unit_id', '')));
+    }
+  }
+  const errors: string[] = [];
+  for (const u of used.values()) {
+    const most = Math.max(u.targets.size, ...u.times.values());
+    if (most > 1 && most > gunCopies(u.unit, u.modelId, u.gun)) {
+      errors.push(gdFormat("'%s' of model '%s' is used more than once — each weapon shoots once, at one target", [u.gun, u.modelId]));
+    }
+  }
+  return errors;
 }
 
 /** RulesEngine.validate_shoot(action, board). */
@@ -162,6 +202,12 @@ function validateShootOwned(action: Dict, board: Dict, deps: TargetingDeps): Val
       }
     }
   }
+
+  // GODOT DEFECT GUN-TWICE (copied): nothing stops one SHOOT from naming the same gun twice, and its dice are then rolled
+  // twice. Fixed (04.01: "For each model in the attacking unit, select which weapons that model will make attacks with";
+  // 04.02, for each weapon selected: "Select one enemy unit to be the target of that weapon"): every gun of a model is
+  // used once, at one target, whichever of its profiles fires (04.01.03).
+  if (!godotDefectOn(board, 'GUN-TWICE')) errors.push(...gunsUsedTwice(assignments, actor, units, board, deps));
 
   // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): [CLOSE-QUARTERS] weapons not counted with pistols (24.27); exclusivity itself is 11e (24.07).
   // Fixed: a [CLOSE-QUARTERS] weapon (or a codex-granted one) is in the pistol category (24.27 "[PISTOL] and

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneValue, type State } from '@w40k/engine/core';
+import { withGodotDefectsFixed } from '@w40k/engine/engine';
 import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
 import { createAiContext, type AiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
@@ -101,4 +102,22 @@ test('REPLACE_SECONDARY_MISSION: a draw with achievability <= 0.25 is replaced w
   assert.equal(recs.length, 1);
   if (d.type === 'REPLACE_SECONDARY_MISSION') assert.match(String(d._ai_description), /achievability 0\.[0-2]/);
   else assert.equal(d.type, 'END_COMMAND');
+});
+
+test('SECONDARY-SWAP fixed: a stratagem comes before the swap, and after the swap only END_COMMAND', () => {
+  for (const swapped of [false, true]) {
+    const { c, state } = fixture((s) => {
+      Object.assign(s.players['2'], { cp: 2 });
+      Object.assign(s.meta, { active_player: 2 });
+      if (swapped) s.secondary_missions.player_state['2'].swapped_in_round = s.meta.battle_round;
+    });
+    withGodotDefectsFixed(c.engine, 'SECONDARY-SWAP');
+    let asked = 0;
+    c.stratagems = new Proxy(c.stratagems, { get: (t, k, r) => { if (k === 'getImplementedFactionStratagemsForPlayer') asked++; return Reflect.get(t, k, r); } });
+    const active = state.secondary_missions.player_state['2'].active as Obj[];
+    const acts = swapped ? [] : active.map((_m, i) => ({ type: 'REPLACE_SECONDARY_MISSION', mission_index: i }));
+    const d = decideCommand(c, cloneValue(state), [...acts, { type: 'END_COMMAND' }], 2);
+    assert.equal(asked, swapped ? 0 : 1, swapped ? 'no stratagem is looked at after the swap' : 'the stratagems are looked at once, before the swap');
+    if (swapped) assert.equal(d.type, 'END_COMMAND');
+  }
 });
