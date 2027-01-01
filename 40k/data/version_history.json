@@ -2,12 +2,24 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.2",
+      "date": "2027-01-01",
+      "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",
+      "changes": [
+        "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
+        "Split fire now counts guns, not bearers, when a model carries several copies of a gun.",
+        "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's.",
+        "A unit that cannot move (Move 0) is no longer shown an advance distance."
+      ]
+    },
+    {
       "version": "1.250.1",
       "date": "2027-01-01",
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
         "Web AI: a unit that advanced and may still fire all its guns (Kult of Speed, Shoota Boyz and the like) now uses them.",
         "Fire Overwatch (new games): the 6s that hit are no longer critical hits, so Lethal Hits and Sustained Hits no longer trigger on them.",
+        "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
         "Army Builder: wargear options that exclude each other no longer stack. Picking another choice of the same swap (or taking the default weapon back) now hands the first one back, so a Telemon cannot carry both a desolator and a storm cannon; a loadout that already does is reported.",
         "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
         "Shooting: a model with several copies of a gun now fires all of them (a Battlewagon's four Big shootas, a tank's two lascannons), at one target or split between targets.",
