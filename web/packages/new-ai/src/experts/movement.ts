@@ -366,7 +366,9 @@ export function arriveIdeas(look: Look, prices: Prices, foes: readonly Body[], b
 function arrive(look: Look, prices: Prices, foes: readonly Body[], b: Body, how: How, type = 'PLACE_REINFORCEMENT', mover = true): Option[] {
   const all = arriveIdeas(look, prices, foes, b, type, mover);
   const value = (s: Idea): number => (how.score ? how.score(b, s.at, s.kind, s.flying, s.can) : worth(look, prices, foes, b, s.at, s.can));
-  return [true, false].flatMap((deep) => best(all.filter((s) => s.flying === deep), value, how.keep)).map((s) => s.option());
+  // a unit that has to arrive this phase (the game does not let it end before: Archeotech Teleport-shunter) goes wherever it fits, not only to the best few places
+  const must = type === 'PLACE_REINFORCEMENT' && Object.keys(b.flags).some((f) => f.endsWith('must_ingress'));
+  return [true, false].flatMap((deep) => best(all.filter((s) => s.flying === deep), value, must ? all.length : how.keep)).map((s) => s.option());
 }
 
 function rapidIngress(look: Look, d: Decision, how: How): Option[] {
