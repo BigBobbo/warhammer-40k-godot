@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.4",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI fits even the most crowded armies into its deployment zone",
+      "changes": [
+        "When a deployment zone is nearly full, the new AI now measures with the real shape of every base and keeps to a layout that has room for everybody. In a test with 1,660 crowded armies, four still got stuck before this."
+      ]
+    },
+    {
       "version": "1.248.3",
       "date": "2027-01-01",
       "summary": "Web game: the new AI always finds room for armies with many big bases",
