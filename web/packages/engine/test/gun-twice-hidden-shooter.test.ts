@@ -11,7 +11,7 @@ import { dispatch } from '../src/core/pipeline.ts';
 import { SeedSource } from '../src/rng/index.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { FIXED_DEFECT_IDS } from '../src/engine/defects.ts';
-import { previewEnv } from '../src/preview/shooting.ts';
+import { planBulkAssign, previewEnv } from '../src/preview/shooting.ts';
 import { getEligibleShooterModels, getEligibleTargets, isModelHidden } from '../src/rules/index-targeting.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dumped state JSON
@@ -80,6 +80,32 @@ test('GUN-TWICE fixed: the same gun on different models may have different targe
   const five = Array.from({ length: 5 }, (_, i) => gun('big_shoota_ranged', i % 2 ? X : Y, 'm1'));
   assert.ok(game(OPEN).shoot(WAGON, five.slice(1)).success, 'four Big shootas, four times');
   assert.equal(game(OPEN).shoot(WAGON, five).success, false, 'there is no fifth');
+});
+
+// 04.01.03: a model selects one profile of a weapon; the Warbiker nob's Kombi-rokkit has two.
+const KOMBI = ['dual_kombi_rokkit___busta_rokkit_ranged', 'dual_kombi_rokkit___dakkagun_ranged'] as const;
+
+test('GUN-TWICE fixed: two profiles of one gun at one target are refused, in one SHOOT and one click at a time', () => {
+  const both = KOMBI.map((w) => gun(w, X, 'm1'));
+  assert.ok(game(OPEN, 'GUN-TWICE').shoot(BIKERS, both).success, 'faithful: both fire');
+  assert.match(String(game(OPEN).shoot(BIKERS, both).error), /used more than once/);
+  const g = game(OPEN);
+  const send = (type: string, payload?: Obj): Obj => dispatch(g.ctx, g.state as never, { type, actor_unit_id: BIKERS, ...(payload ? { payload } : {}) } as never) as Obj;
+  assert.ok(send('SELECT_SHOOTER').success);
+  assert.ok(send('ASSIGN_TARGET', both[0]).success);
+  const second = send('ASSIGN_TARGET', both[1]);
+  assert.equal(second.success, false);
+  assert.match(String(second.error), /Another profile of this weapon/);
+});
+
+test('GUN-TWICE fixed: "All → target" takes one profile of each gun', () => {
+  const ids = (defect: string): string[] => {
+    const g = game(OPEN, defect);
+    return planBulkAssign(g.ctx, g.state, BIKERS, X, { mode: 'quick_assign', validate: () => true })!.payloads.map((p) => p.weapon_id);
+  };
+  assert.equal(ids('GUN-TWICE').filter((w) => KOMBI.includes(w as never)).length, 2);
+  assert.equal(ids('').filter((w) => KOMBI.includes(w as never)).length, 1);
+  assert.ok(ids('').includes(DAKKA));
 });
 
 const AREA = { id: 'area', type: 'ruins', piece_class: 'area', category: 'light', polygon: [[4, 8], [12, 8], [12, 12], [4, 12]].map(([x, y]) => ({ x: x! * PX, y: y! * PX })), walls: [] };
