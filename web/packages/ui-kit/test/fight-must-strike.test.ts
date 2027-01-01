@@ -40,7 +40,7 @@ test('the form: Skip only where the engine takes it; one row sends the whole uni
   const map = { [req.assign!.rows[0].id]: 'X' };
   assert.equal(req.assign!.problem!(map), null);
   const after = cloneValue(s) as State;
-  assert.ok(dispatch(ctx, after, req.assign!.submit(map) as Action).success);
+  assert.ok(dispatch(ctx, after, req.assign!.submit!(map) as Action).success);
 });
 
 test('only the attached leader stands at the enemy: the form is its strike', () => {

@@ -16,6 +16,8 @@ import { alive, anyAlive, distPx, flag, get, inArr, isEmpty, modelsOf, ownerOf, 
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng } from './common.ts';
 import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 import { godotDefect } from '../../engine/defects.ts';
+import { attachedUnitModels, attachedUnitTargetId } from '../attached.ts';
+import { cannotBeMoved } from '../immobile.ts';
 
 export const PILE_IN_TARGET_SELECT_RANGE_INCHES = 5.0;
 export const CONSOLIDATION_ENGAGING_RANGE_INCHES = 3.0;
@@ -94,6 +96,28 @@ export function distanceToClosestTarget(model: Dict, board: Dict, targetIds: rea
   return best;
 }
 
+/**
+ * 12.03 / 12.08 WHILE MOVING "must end its move closer to the closest pile-in target / selected enemy unit". GODOT DEFECT
+ * FIGHT-CLOSEST: Godot asks only that the distance to the nearest of all targets shrinks, so a model may end farther from
+ * the one it was closest to. Fixed: closer to that unit (an Attached unit is one); equally close, the player picks (01.04.02).
+ */
+function closerToClosest(env: MoveEnv, model: Dict, newPos: unknown, board: Dict, targetIds: readonly unknown[]): boolean {
+  const moved = withPosition(structuredClone(model), newPos);
+  if (godotDefect(env.ctx, 'FIGHT-CLOSEST')) return distanceToClosestTarget(moved, board, targetIds) < distanceToClosestTarget(model, board, targetIds); // GODOT DEFECT FIGHT-CLOSEST
+  const units = new Map<string, Dict[]>();
+  for (const tid of targetIds) {
+    const head = attachedUnitTargetId(str(tid), board);
+    if (!units.has(head)) units.set(head, (attachedUnitModels(head, board) as Dict[]).filter((m) => alive(m) && positioned(m)));
+  }
+  const to = (m: Dict, foes: Dict[]): number => Math.min(...foes.map((e) => distPx(m, e)));
+  const groups = [...units.values()].filter((foes) => foes.length > 0).map((foes) => ({ foes, before: to(model, foes) }));
+  // between bases that are not round the measure is up to 0.14" out
+  const round = (m: Dict): boolean => String(get(m, 'base_type', 'circular')) === 'circular';
+  const blur = (round(model) && groups.every((g) => g.foes.every(round)) ? 0.005 : 0.15) * PX_PER_INCH;
+  const least = Math.min(...groups.map((g) => g.before));
+  return groups.some((g) => g.before <= least + blur && to(moved, g.foes) < g.before);
+}
+
 /** 12.02-12.03 PILE IN. */
 export class PileInMove extends BaseMoveType {
   readonly id: string = 'pile_in';
@@ -106,6 +130,7 @@ export class PileInMove extends BaseMoveType {
   override eligible(env: MoveEnv, unitId: string, board: Dict): Eligibility {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit)) return { eligible: false, reasons: ['unit not found'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (env.eng.isUnitEngaged(unitId, board)) return { eligible: true, reasons: [] };
     if (truthy(flag(unit, 'charged_this_turn', false))) return { eligible: true, reasons: [] };
     if (truthy(flag(unit, 'selected_for_overrun_fight', false))) return { eligible: true, reasons: [] };
@@ -128,12 +153,10 @@ export class PileInMove extends BaseMoveType {
   }
 
   /** WHILE MOVING: base-contact models are locked; a moved model must end closer to the closest target. */
-  modelMoveAllowed(_env: MoveEnv, unitId: string, model: Dict, newPos: unknown, board: Dict, context: Dict): MoveAllowed {
+  modelMoveAllowed(env: MoveEnv, unitId: string, model: Dict, newPos: unknown, board: Dict, context: Dict): MoveAllowed {
     if (modelInBaseContactWithEnemy(unitId, model, board)) return { allowed: false, reason: 'models in base-contact with enemy models cannot be moved (12.03)' };
     const targets = (get(context, 'pile_in_targets', []) ?? []) as unknown[];
-    const before = distanceToClosestTarget(model, board, targets);
-    const after = distanceToClosestTarget(withPosition(structuredClone(model), newPos), board, targets);
-    if (after >= before) return { allowed: false, reason: 'each moved model must end closer to the closest pile-in target (12.03)' };
+    if (!closerToClosest(env, model, newPos, board, targets)) return { allowed: false, reason: 'each moved model must end closer to the closest pile-in target (12.03)' };
     return { allowed: true, reason: '' };
   }
 
@@ -160,9 +183,10 @@ export class ConsolidationMove extends PileInMove {
   override readonly id: string = 'consolidation';
   override readonly displayName: string = 'Consolidate';
 
-  override eligible(_env: MoveEnv, unitId: string, board: Dict): Eligibility {
+  override eligible(env: MoveEnv, unitId: string, board: Dict): Eligibility {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit)) return { eligible: false, reasons: ['unit not found'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (truthy(flag(unit, 'was_eligible_to_fight', false))) return { eligible: true, reasons: [] };
     return { eligible: false, reasons: ['unit was not eligible to fight this phase (12.08)'] };
   }
@@ -229,9 +253,7 @@ export class ConsolidationMove extends PileInMove {
     if (mode === 'ongoing' && modelInBaseContactWithEnemy(unitId, model, board)) return { allowed: false, reason: 'models in base-contact with enemy models cannot be moved (12.08)' };
     if (mode === 'ongoing' || mode === 'engaging') {
       const targets = (get(context, 'targets', []) ?? []) as unknown[];
-      const before = distanceToClosestTarget(model, board, targets);
-      const after = distanceToClosestTarget(withPosition(structuredClone(model), newPos), board, targets);
-      if (after >= before) return { allowed: false, reason: 'each moved model must end closer to the closest selected enemy unit (12.08)' };
+      if (!closerToClosest(env, model, newPos, board, targets)) return { allowed: false, reason: 'each moved model must end closer to the closest selected enemy unit (12.08)' };
       return { allowed: true, reason: '' };
     }
     if (mode === 'objective') {

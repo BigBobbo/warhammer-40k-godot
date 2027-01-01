@@ -1194,9 +1194,20 @@ export class AttackAssignmentModel {
     return this.groups.length > 1 ? 'Each section picks ONE melee weapon (a model only fights with one):' : 'Select ONE Weapon (a model only fights with one melee weapon):';
   }
 
+  /**
+   * The weapon as the component `ownerId` has it: weaponById holds one entry per id for the whole Attached unit, and a
+   * leader's weapon can share its name with the bodyguard's and differ (LEADER-WEAPON: the dice use the striker's own).
+   */
+  weaponOf(weaponId: string, ownerId = ''): Dict {
+    if (ownerId !== '' && !godotDefect(this.ctx, 'LEADER-WEAPON')) {
+      for (const w of (gget(gget(this.unit(ownerId), 'meta', {}), 'weapons', []) ?? []) as Dict[]) if (generateWeaponId(gstr(gget(w, 'name', '')), gstr(gget(w, 'type', ''))) === weaponId) return w;
+    }
+    return this.weaponById[weaponId] ?? {};
+  }
+
   /** A weapon list row: "Choppa (A:3 S:4 AP:-1 D:1)". */
-  weaponRowText(weaponId: string): string {
-    const w = this.weaponById[weaponId] ?? {};
+  weaponRowText(weaponId: string, ownerId = ''): string {
+    const w = this.weaponOf(weaponId, ownerId);
     return `${gstr(gget(w, 'name', weaponId))} (A:${gstr(gget(w, 'attacks', '1'))} S:${gstr(gget(w, 'strength', 'User'))} AP:${gstr(gget(w, 'ap', '0'))} D:${gstr(gget(w, 'damage', '1'))})`;
   }
 
@@ -1216,7 +1227,7 @@ export class AttackAssignmentModel {
     let ed = 0.0;
     for (const line of g.lines) {
       if (line.count <= 0) continue;
-      const w = this.weaponById[line.weapon] ?? {};
+      const w = this.weaponOf(line.weapon, g.owner);
       atks += averageDiceNotation(gstr(gget(w, 'attacks', '1'))) * line.count;
       ed += this.estimateExpectedDamage(line.weapon, line.target, line.count, g.owner);
     }
@@ -1388,7 +1399,7 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
     if (!g.split) {
       const sel = g.lines.length ? g.lines[0].weapon : '';
       out.push(`<div class="aad-list" id="Group${gi}-WeaponList">`);
-      for (const wid of g.weapons) out.push(`<button data-ui="aad-weapon" data-group="${gi}" data-weapon="${escHtml(wid)}" class="${wid === sel ? 'on' : ''}"${dis}>${escHtml(m.weaponRowText(wid))}</button>`);
+      for (const wid of g.weapons) out.push(`<button data-ui="aad-weapon" data-group="${gi}" data-weapon="${escHtml(wid)}" class="${wid === sel ? 'on' : ''}"${dis}>${escHtml(m.weaponRowText(wid, g.owner))}</button>`);
       out.push('</div>');
     } else {
       out.push(`<div class="aad-split" id="Group${gi}-SplitBox">`);

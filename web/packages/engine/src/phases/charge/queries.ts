@@ -26,6 +26,7 @@ import type { BoundedPx } from '../../rules/charge.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { cannotBeMoved } from '../../rules/immobile.ts';
 
 export { getEffectPlusCharge };
 
@@ -186,6 +187,7 @@ export function canUnitCharge(env: MoveEnv, unit: Dict, currentPlayer: number): 
   if (truthy(get(flags, 'charged_this_turn', false))) return false;
   if (get(unit, 'embarked_in', null) !== null) return false;
   if (keywordsOf(unit).includes('AIRCRAFT')) return false;
+  if (cannotBeMoved(env.ctx, unit)) return false;
   if (unitInEngagementRange(env.state, unit, currentPlayer)) return false;
   return modelsOf(unit).some(alive);
 }

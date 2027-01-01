@@ -1,6 +1,7 @@
 // What a phase's lessons need from the phase itself: which decision is worth a lesson, and which moves to try (scripts/acts.ts does the rest).
 import type { Decision } from '@w40k/net';
-import type { Look, Option, Seat } from '../../src/index.ts';
+import type { ExpertTeam, Look, Option, Seat } from '../../src/index.ts';
+import type { World } from '../../src/facts/world.ts';
 import type { ActCard, ActPhase, Plan } from '../../src/models/general-action.ts';
 
 /** What the teacher hands over at every decision of the phase's expert. */
@@ -28,12 +29,19 @@ export interface Ask {
  */
 export interface Move { readonly from: string; readonly plan: Plan; readonly option: Option; readonly now: number }
 /** `type`: the kind of decision, for the tables of the exam; `listed`: how many moves the model's list has here. */
-export interface Lesson { readonly type: string; readonly unit: string | null; readonly listed: number; readonly moves: readonly Move[] }
+export interface Lesson {
+  readonly type: string; readonly unit: string | null; readonly listed: number; readonly moves: readonly Move[];
+  /** Parts the seat that is taught plays every one of these moves out with, in place of today's. */
+  readonly experts?: Partial<ExpertTeam>;
+}
 
 export interface Hook {
   readonly phase: ActPhase;
   /** A unit rolls the same dice whomever it attacks (src/same-dice.ts). */
   readonly byUnit?: boolean;
+  /** Questions of other phases the model answers as well (the claims of its expert, src/experts/types.ts). Whoever answers them today still does in the
+   *  lesson games and in the play-outs; consider() is told of them too. */
+  readonly claims?: (d: Decision, w: World) => boolean;
   readonly consider: (ask: Ask) => Lesson | null;
 }
 
@@ -51,11 +59,11 @@ export function expected(ask: Ask, card: ActCard, plan: Plan, option: Option): {
 }
 
 /** One move however its parts are ordered. */
-const same = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (Array.isArray(v) ? v.map((y) => JSON.stringify(y)).sort() : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : typeof v === 'number' ? Math.round(v * 20) / 20 : v));
+export const same = (x: unknown): string => (Array.isArray(x) ? `[${x.map(same).sort().join()}]` : x && typeof x === 'object' ? `{${Object.entries(x).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}:${same(v)}`).sort().join()}}` : String(JSON.stringify(typeof x === 'number' ? Math.round(x * 20) / 20 : x)));
 
 /** The usual mix: today's best few, others of the list, legal ones that are not on it, and doing nothing; each only once and only if the rules
  *  accept it. `random` may make up as many as it is asked for; what turns out to be on the list after all is not counted. */
-export function mixed(ask: Ask, from: { readonly today: readonly { plan: Plan; option: Option }[]; readonly list?: readonly { plan: Plan; option: Option }[]; readonly random?: (n: number) => readonly { plan: Plan; option: Option }[]; readonly stay?: { plan: Plan; option: Option } | null }): Move[] {
+export function mixed(ask: Ask, from: { readonly today: readonly { plan: Plan; option: Option }[]; readonly list?: readonly { plan: Plan; option: Option }[]; readonly random?: (n: number) => readonly { plan: Plan; option: Option }[]; readonly stay?: { plan: Plan; option: Option; /** Today's score for it, where it is not on today's list under this name. */ now?: number } | null }): Move[] {
   const out: Move[] = [];
   const seen = new Set<string>();
   const take = (name: string, m: { plan: Plan; option: Option }, now: number): boolean => {
@@ -69,7 +77,7 @@ export function mixed(ask: Ask, from: { readonly today: readonly { plan: Plan; o
   };
   const add = (name: string, list: readonly { plan: Plan; option: Option; v?: number }[], n: number): void => { let k = 0; for (const m of list) { if (k >= n) break; if (take(name, m, m.v ?? -1)) k++; } };
   const today = from.today.map((m) => ({ ...m, v: ask.today(m.option) })).sort((a, b) => b.v - a.v);
-  if (from.stay) { const key = same(from.stay.plan); take('stay', from.stay, today.find((m) => same(m.plan) === key)?.v ?? -1); }
+  if (from.stay) { const key = same(from.stay.plan); take('stay', from.stay, from.stay.now ?? today.find((m) => same(m.plan) === key)?.v ?? -1); }
   add('first', today, ask.mix.first);
   const list = from.list ?? today;
   add('grid', some(ask.random, list.map(({ plan, option }) => { const key = same(plan); return { plan, option, v: today.find((m) => same(m.plan) === key)?.v }; }), list.length), ask.mix.grid);

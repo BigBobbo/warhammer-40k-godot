@@ -399,6 +399,12 @@ export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
 }
 
+/** The ASSIGN_TARGET payload of the picker's tokens (one per gun, "m1*2"): the models' ids, `counted` when one has two. */
+function gunPayload(weaponId: string, targetId: string, tokens: readonly string[]): Dict {
+  const ids = tokens.map((t) => t.split('*')[0]!);
+  return { weapon_id: weaponId, target_unit_id: targetId, model_ids: ids, ...(new Set(ids).size < ids.length || tokens.some((t) => t.includes('*')) ? { counted: true } : {}) };
+}
+
 /**
  * The Split Fire pickers (ShootingController._open_split_fire_picker / _open_move_fire_picker): "Send N of M" when some
  * of the weapon's bearers are already aimed elsewhere and 2+ uncommitted ones can fire here (default: all of them);
@@ -434,11 +440,13 @@ export interface SplitFirePicker {
 export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | ''; picker?: SplitFirePicker } {
   const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
   const base = { shooterId, weaponId, targetId, title: `Split Fire: ${names.weapon} → ${names.target}`, distances: { ...split.distances_inches }, committed: { ...split.committed_target_by_model } };
+  // a model's second copy of a gun is a token "m1*2" (GUN-COPIES): the picker then counts guns, not bearers
+  const noun = split.bearers.some((t) => t.includes('*')) ? 'gun(s)' : 'bearer(s)';
   if (split.eligible_remaining.length === 0) {
     // B4: every bearer that could fire here is committed elsewhere: offer to MOVE a slice (_open_move_fire_picker)
     if (split.movable.length > 0) {
       const max = split.movable.length;
-      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} bearer(s) are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
+      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} ${noun} are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
     }
     const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
     const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
@@ -448,16 +456,16 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
     }
     return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
   }
-  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } };
+  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: gunPayload(weaponId, targetId, split.eligible_remaining) };
   // B4: the first assignment of a weapon (or a single remaining bearer) commits every eligible bearer, no dialog
   if (split.already_allocated.length === 0 || split.eligible_remaining.length === 1) return { action: all, message: '', tone: '' };
   // some bearers already aimed elsewhere, 2+ uncommitted can fire here: a genuine split decision (_open_split_fire_picker)
   const max = split.eligible_remaining.length;
   const already = split.already_allocated.length;
   const ineligible = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m)).length;
-  let info = `${max} of ${split.total_bearers - already} ${names.weapon} bearer(s) can fire at ${names.target}.`;
+  let info = `${max} of ${split.total_bearers - already} ${names.weapon} ${noun} can fire at ${names.target}.`;
   if (ineligible > 0) info += `\n${ineligible} bearer(s) ineligible (range/LoS).`;
-  if (already > 0) info += `\n${already} bearer(s) already assigned to other targets.`;
+  if (already > 0) info += `\n${already} ${noun} already assigned to other targets.`;
   return { action: null, message: '', tone: '', picker: { ...base, kind: 'split', info, spinLabel: 'Send:', okLabel: 'OK', max, defaultN: max, ids: [...split.eligible_remaining] } };
 }
 
@@ -469,13 +477,14 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
 export function splitPickerActions(p: SplitFirePicker, n: number): Dict[] {
   const k = Math.max(1, Math.min(p.max, Math.trunc(Number(n) || 1)));
   const chosen = pickClosestN(p.ids, p.distances, k);
-  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: targetId, model_ids: ids } });
+  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: gunPayload(p.weaponId, targetId, ids) });
   if (p.kind === 'split') return [assign(p.targetId, chosen)];
   const out: Dict[] = [];
   const touched = [...new Set(chosen.map((m) => String(p.committed[m] ?? '')))];
   for (const old of touched) {
     if (old === '' || old === p.targetId) continue;
     out.push({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: old } });
+    // per gun: the models' guns that stay at the old target
     const keepers = Object.keys(p.committed).filter((m) => p.committed[m] === old && !chosen.includes(m));
     if (keepers.length > 0) out.push(assign(old, keepers));
   }

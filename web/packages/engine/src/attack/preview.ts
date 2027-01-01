@@ -5,6 +5,7 @@
 // Per-die probabilities enumerate the 36 (first face, re-roll face) pairs
 // through the live evaluators (src/attack/sequence.ts), as Godot does.
 
+import { gunList } from '../rules/gun-copies.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -162,7 +163,7 @@ function previewAttackOwned(env: AttackEnv, shooterUnitId: string, targetUnitId:
 
   const bearers: string[] = [];
   const uw = getUnitWeapons(shooterUnitId, board, env.loadout);
-  for (const b of Object.keys(uw)) if (uw[b].includes(weaponId)) bearers.push(b);
+  for (const b of Object.keys(uw)) if (uw[b].includes(weaponId)) bearers.push(...gunList(board, shooterUnitId, weaponId, [b]));
   let modelCount = bearers.length;
   const mco = gdIntOf(opts.model_count_override ?? -1);
   if (mco > 0) modelCount = mco;
