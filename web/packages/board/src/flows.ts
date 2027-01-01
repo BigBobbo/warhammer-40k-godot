@@ -440,11 +440,13 @@ export interface SplitFirePicker {
 export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | ''; picker?: SplitFirePicker } {
   const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
   const base = { shooterId, weaponId, targetId, title: `Split Fire: ${names.weapon} → ${names.target}`, distances: { ...split.distances_inches }, committed: { ...split.committed_target_by_model } };
+  // a model's second copy of a gun is a token "m1*2" (GUN-COPIES): the picker then counts guns, not bearers
+  const noun = split.bearers.some((t) => t.includes('*')) ? 'gun(s)' : 'bearer(s)';
   if (split.eligible_remaining.length === 0) {
     // B4: every bearer that could fire here is committed elsewhere: offer to MOVE a slice (_open_move_fire_picker)
     if (split.movable.length > 0) {
       const max = split.movable.length;
-      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} bearer(s) are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
+      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} ${noun} are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
     }
     const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
     const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
@@ -461,9 +463,9 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
   const max = split.eligible_remaining.length;
   const already = split.already_allocated.length;
   const ineligible = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m)).length;
-  let info = `${max} of ${split.total_bearers - already} ${names.weapon} bearer(s) can fire at ${names.target}.`;
+  let info = `${max} of ${split.total_bearers - already} ${names.weapon} ${noun} can fire at ${names.target}.`;
   if (ineligible > 0) info += `\n${ineligible} bearer(s) ineligible (range/LoS).`;
-  if (already > 0) info += `\n${already} bearer(s) already assigned to other targets.`;
+  if (already > 0) info += `\n${already} ${noun} already assigned to other targets.`;
   return { action: null, message: '', tone: '', picker: { ...base, kind: 'split', info, spinLabel: 'Send:', okLabel: 'OK', max, defaultN: max, ids: [...split.eligible_remaining] } };
 }
 
