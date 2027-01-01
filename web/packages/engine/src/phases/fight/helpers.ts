@@ -97,6 +97,23 @@ export function modelIndexForKey(models: Dict[], key: unknown): number {
   return -1;
 }
 
+/**
+ * ASSIGN_ATTACKS.attacking_models as the unit's model places ("0", "1", ...), whether the sender named places or model ids.
+ * GODOT DEFECT FIGHT-MODEL-IDS: the phase accepts both, but _melee_weapon_swingers knows places only, so an assignment
+ * with ids is accepted and nobody swings. Fixed: an id means its model (a number that is a place is read as the place).
+ */
+export function attackingModelRefs(rt: FightRt, unitId: string, refs: unknown[]): unknown[] {
+  if (godotDefect(rt.ctx, 'FIGHT-MODEL-IDS')) return refs; // GODOT DEFECT FIGHT-MODEL-IDS fixed: ids become places
+  const models = modelsOf(rt.unit(unitId));
+  const places = refs.map((e) => {
+    const s = String(e);
+    if (/^\d+$/.test(s) && Number(s) < models.length) return s;
+    const i = modelIndexForKey(models, s);
+    return i < 0 ? s : String(i);
+  });
+  return [...new Set(places)];
+}
+
 /** _resolve_fight_model */
 export function resolveFightModel(rt: FightRt, unitId: string, key: unknown): Dict {
   const models = modelsOf(rt.unit(unitId));

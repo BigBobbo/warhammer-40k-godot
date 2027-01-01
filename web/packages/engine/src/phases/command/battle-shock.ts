@@ -137,7 +137,9 @@ export function handleBattleShockTest(ctx: EngineContext, state: State, tx: Tx, 
   src.save(tx);
 
   // Command Re-roll on a failed test (never for the END_COMMAND auto-resolve or a preset roll).
-  if (!passed && tbSrc === '' && !Object.prototype.hasOwnProperty.call(action, 'dice_roll') && !action.auto_resolve) {
+  // GODOT DEFECT SHOCK-REROLL: 15.02 lists the rolls it re-rolls (Advance, Charge, Damage, Hazard, Hit, Save, Wound,
+  // number of attacks); a battle-shock roll is not one of them. Fixed: the roll stands.
+  if (godotDefect(ctx, 'SHOCK-REROLL') && !passed && tbSrc === '' && !Object.prototype.hasOwnProperty.call(action, 'dice_roll') && !action.auto_resolve) {
     const player = currentPlayer(state);
     if (isCommandRerollAvailable(ctx, state, player, unitId).available) {
       setL(tx, '_awaiting_reroll_decision', true);
