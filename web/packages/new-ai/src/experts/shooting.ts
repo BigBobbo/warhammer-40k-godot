@@ -11,7 +11,7 @@ import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, has, isBig, onTable, withBodies } from '../facts/world.ts';
+import { asTarget, has, onTable, withBodies } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import { bestActs, harmed } from '../acts/part.ts';
 import type { Idea } from '../acts/part.ts';
