@@ -2774,3 +2774,11 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | Z5-B2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts`; `engine/phases/shooting/phase.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
 | Z5-C1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/attack/spend-queue.ts`; `engine/codex/custodes/stratagems/shooting.ts ×2` (+2) | `engine/test/custodes-prime-target-spend-fixed.test.ts`; `engine/test/sm11e-abilities-c.test.ts` (+1) |
 | Z5-C2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-c.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
+
+#### IMMOBILE-MOVE — a unit with Move "-" advances and declares charges
+- **Rule**: 02.02 Profiles, Move: "If a model has an M characteristic of '-', it can be set up on the battlefield but otherwise cannot be moved." (The same text gives OC '-' "unable to control objectives at all"; those datasheets have OC 0 already. 20.01 keeps FORTIFICATIONS out of strategic reserves, refused already. A Drop Pod arriving from reserves is a set-up.)
+- **Found**: a Hammerfall Bunker declaring a charge in the charge lessons. In a game "-" is Move 0.
+- **Datasheets with Move 0**: Aegis Defence Line, Drop Pod, Hammerfall Bunker, Feculent Gnarlmaw, Skull Altar, Noctilith Crown, Miasmic Malignifier, Convergence of Dominion, Big'ed Bossbunka, Sporocyst. Drop Pod, Bunker and Bossbunka are in the armies the web game plays. The Tidewalls are FORTIFICATIONS with Move 4 and move as before.
+- **Godot**: offers Advance (D6"), a charge (2D6"), pile-in and consolidation (3"). Unchanged.
+- **Fix (web)**: `engine/src/rules/immobile.ts cannotBeMoved`, behind `!godotDefect(ctx,'IMMOBILE-MOVE')`: the movement types (normal, advance, fall back, charge, surge, pile in, consolidation), `canUnitCharge` / `eligibleToCharge`, Heroic Intervention, consolidation and overrun pile-in, reactive moves, Scout moves (also with Scouts on board). Only Remain Stationary is offered. `new-ai/src/facts` reads its Move as 0 and no longer counts it as a charge threat. Test `engine/test/immobile-units.test.ts`. In FIXED_DEFECT_IDS.
+- **Not changed**: the declaration is not offered at all, though 11.02 lists no such bar; its charge move could never be made.

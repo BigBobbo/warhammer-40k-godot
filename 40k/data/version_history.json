@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.2",
+      "date": "2027-01-01",
+      "summary": "Web game: units that cannot move stay where they are",
+      "changes": [
+        "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate."
+      ]
+    },
+    {
       "version": "1.250.1",
       "date": "2027-01-01",
       "summary": "Web game: a weapon with two profiles fires only one of them",
