@@ -2,11 +2,11 @@
 // functions), 11e only.
 
 import type { Validation } from '../../core/registry.ts';
-import { godotDefect } from '../../engine/defects.ts';
+import { godotDefect, godotDefectOn } from '../../engine/defects.ts';
 import { attachedUnitModels, attachedUnitTargetId, isAttachedCharacter } from '../../rules/attached.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import type { ConsolidationMove, PileInMove } from '../../rules/movetypes/fight-moves.ts';
-import { eligibleMeleeModelIndices } from '../../rules/fight.ts';
+import { eligibleMeleeModelIndices, modelsEngagedWithTarget } from '../../rules/fight.ts';
 import { eligibleToFight, groupEligibleToFight, nextSelection } from '../../rules/fight-sequencer.ts';
 import { isCounterOffensiveAvailable, isEpicChallengeAvailable } from '../../stratagems/core/charge-fight.ts';
 import { canUseStratagem } from '../../stratagems/validate.ts';
@@ -24,10 +24,11 @@ import type { V } from '../../compat/f32.ts';
 import type { FightRt, Dict } from './runtime.ts';
 import { MOVEMENT_CAP_EPSILON, STEP_ACTIVE, STEP_DONE, STEP_NOT_STARTED, get, gdInt, isEmpty, metaName, modelsOf, aliveModel } from './runtime.ts';
 import {
-  attachedCharIds, attachedDisplayName, fightIsAttachedCharacter, foldedBoard, groupIds, hasKw, inActiveFightGroup, isUnitInCombat, modelIndexForKey,
+  attachedCharIds, attachedDisplayName, attackingModelRefs, fightIsAttachedCharacter, foldedBoard, groupIds, hasKw, inActiveFightGroup, isUnitInCombat, modelIndexForKey,
   moveGroupIds, movementsFromAction, payloadForModel, resolveFightModel, rotationsFromAction, splitMoveKey, unitsInER,
 } from './helpers.ts';
-import { consolidationEligibleUnits, consolidationObjectiveLabel, endFightStatus, findOneWeaponRuleConflict, forcedFightsPending, pileInEligibleUnits } from './flow.ts';
+import { consolidationEligibleUnits, consolidationObjectiveLabel, endFightStatus, epicCharacters, findOneWeaponRuleConflict, forcedFightsPending, legalStrikes, pileInEligibleUnits } from './flow.ts';
+import { engagedIfPossible, selections, stillEngaged } from './move-rules.ts';
 
 const ok: Validation = { valid: true, errors: [] };
 const bad = (...errors: string[]): Validation => ({ valid: false, errors });
@@ -136,7 +137,7 @@ export function validateAssignAttacks(rt: FightRt, action: Dict): Validation {
   const prof = profileOf(rt.attackEnv, wid, rt.state);
   if (isEmpty(prof)) errors.push('Weapon not found: ' + wid);
   else if (String(get(prof, 'type', '')).toLowerCase() !== 'melee') errors.push('Weapon is not a melee weapon: ' + wid);
-  const am = (get(action, 'attacking_models', []) ?? []) as unknown[];
+  const am = attackingModelRefs(rt, uid, (get(action, 'attacking_models', []) ?? []) as unknown[]);
   const conflict = findOneWeaponRuleConflict(rt, wid, am, uid);
   if (conflict !== '') errors.push(`Each model fights with only ONE melee weapon per activation — '${conflict}' is already assigned for these models ([EXTRA ATTACKS] weapons are the exception)`);
   if (am.length > 0) {
@@ -149,9 +150,15 @@ export function validateAssignAttacks(rt: FightRt, action: Dict): Validation {
       let m = ids.includes(s);
       if (!m && /^[+-]?\d+$/.test(s) && eligible.includes(Number(s))) m = true;
       if (!m) {
-        errors.push(`Model ${s} is not eligible to fight (not in engagement range and not in base-to-base contact with a friendly model that is)`);
+        errors.push(`Model ${s} is not eligible to fight (not in engagement range${godotDefectOn(rt.state, 'FIGHT-SECOND-RANK') ? ' and not in base-to-base contact with a friendly model that is' : ' of an enemy model'})`); // GODOT DEFECT FIGHT-SECOND-RANK
         break;
       }
+    }
+    // GODOT DEFECT FIGHT-MODEL-TARGET fixed: 04.02 "Each target must be engaged with the model that has that weapon"
+    if (errors.length === 0 && !godotDefect(rt.ctx, 'FIGHT-MODEL-TARGET')) { // GODOT DEFECT FIGHT-MODEL-TARGET fixed
+      const near = modelsEngagedWithTarget(unit, tid, rt.state);
+      const far = am.filter((e) => !near.includes(Number(e)) && !near.some((i) => String(get(models[i], 'id', '')) === String(e)));
+      if (far.length > 0) errors.push(`Model ${far.map(String).join(', ')} of '${metaName(unit, uid)}' is not engaged with '${metaName(target, tid)}' — each model strikes only what it is itself within 2" of (04.02)`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -179,13 +186,19 @@ export function validateSkipUnit(rt: FightRt, action: Dict): Validation {
   const uid = String(get(action, 'unit_id', ''));
   const seq = rt.L.sequencer_11e;
   if (seq === null) return bad('Fight sequencer not initialized');
-  if (uid !== '' && uid === rt.L.active_fighter_id) return ok;
+  if (uid !== '' && uid === rt.L.active_fighter_id) {
+    // GODOT DEFECT FIGHT-SKIP: the selected fighter may always be skipped. 12.01: "you have to fight with all units that
+    // can". Fixed: refused while one of its models can strike (flow.ts ends the activation itself when none can).
+    const strikes = godotDefect(rt.ctx, 'FIGHT-SKIP') ? [] : legalStrikes(rt, uid); // GODOT DEFECT FIGHT-SKIP fixed
+    if (strikes.length > 0) return bad(`${attachedDisplayName(rt, uid)} can strike ${metaName(rt.unit(String(strikes[0].target_id)), String(strikes[0].target_id))} — a unit that can fight must fight (12.01): assign its attacks`);
+    return ok;
+  }
   if (eligibleToFight(rt.moveEnv, seq, uid, rt.state)) return bad(`${metaName(rt.unit(uid), uid)} must be selected to fight — eligible units cannot be skipped (12.04)`);
   return bad(`Unit ${uid} has no fight to skip`);
 }
 
-/** _validate_no_overlaps_for_movement */
-function validateNoOverlaps(rt: FightRt, unitId: string, movements: Dict): string[] {
+/** _validate_no_overlaps_for_movement (`keys`: the moved models to look at; default all) */
+function validateNoOverlaps(rt: FightRt, unitId: string, movements: Dict, keys: readonly string[] = Object.keys(movements)): string[] {
   const errors: string[] = [];
   const units = rt.units();
   const proposed = new Map<string, V>();
@@ -196,7 +209,7 @@ function validateNoOverlaps(rt: FightRt, unitId: string, movements: Dict): strin
       if (np !== null && np !== undefined) proposed.set(`${gid}|${i}`, coercePos(np));
     }
   }
-  for (const key of Object.keys(movements)) {
+  for (const key of keys) {
     const route = splitMoveKey(unitId, key);
     const ru = (get(units, route.unit_id, {}) ?? {}) as Dict;
     const models = modelsOf(ru);
@@ -320,6 +333,21 @@ function moveModelChecks(rt: FightRt, unitId: string, movements: Dict, rotations
   return errors;
 }
 
+/**
+ * GODOT DEFECT FIGHT-MOVE-MODELS: 12.03 / 12.08 are checked for the unit as a whole. Fixed: a legal-looking move is also
+ * read model by model (move-rules.ts): still engaged with what it was engaged with, and engaged if that was possible.
+ */
+function modelErrors(rt: FightRt, uid: string, movements: Dict, rotations: Dict, targets: readonly string[], kind: 'pile in' | 'ongoing' | 'engaging', baseCap: number, check: (mv: Dict) => string[]): string[] {
+  if (godotDefect(rt.ctx, 'FIGHT-MOVE-MODELS')) return []; // GODOT DEFECT FIGHT-MOVE-MODELS
+  const rule = kind === 'pile in' ? '12.03' : '12.08';
+  // 12.08 asks it of an Ongoing Consolidation only (an Engaging one starts unengaged, or by an ability's free choice)
+  const lost = (mv: Dict): string[] => (kind === 'engaging' ? [] : stillEngaged(rt, uid, mv, rotations, rule));
+  const left = lost(movements);
+  if (left.length > 0) return left;
+  return engagedIfPossible(rt, uid, movements, rotations, rule, targets, (route, model, key) => effectiveMoveCap(rt, rt.unit(route), model, rotations, key, baseCap),
+    (mv, key) => validateNoOverlaps(rt, uid, mv, [key]).length === 0 && check(mv).length === 0 && lost(mv).length === 0);
+}
+
 /** _validate_pile_in_11e */
 export function validatePileIn(rt: FightRt, action: Dict): Validation {
   const uid = String(get(action, 'unit_id', get(action, 'actor_unit_id', '')));
@@ -343,13 +371,38 @@ export function validatePileIn(rt: FightRt, action: Dict): Validation {
   if (Object.prototype.hasOwnProperty.call(ctx, 'error')) return bad(String(ctx.error));
   const rotations = rotationsFromAction(action);
   const baseCap = rt.L.pile_in_step_11e === STEP_ACTIVE ? Math.max(3.0, Number(rt.ctx.codex.sum('pile_in_inches', rt.env, uid))) : 3.0;
-  const errors = moveModelChecks(rt, uid, movements, rotations, ctx, tmpl, baseCap, 'pile in');
-  errors.push(...validateNoOverlaps(rt, uid, movements));
-  errors.push(...validateCoherency(rt, uid, movements));
-  const sim = simulateBoard(rt, uid, movements, rotations);
-  const after = tmpl.afterMovingConditions(rt.moveEnv, uid, foldedBoard(rt, uid, sim), ctx);
-  if (!after.ok) errors.push(...after.violations);
+  const checked = (mv: Dict, c: Dict): string[] => {
+    const errors = moveModelChecks(rt, uid, mv, rotations, c, tmpl, baseCap, 'pile in');
+    errors.push(...validateNoOverlaps(rt, uid, mv));
+    errors.push(...validateCoherency(rt, uid, mv));
+    const sim = simulateBoard(rt, uid, mv, rotations);
+    const after = tmpl.afterMovingConditions(rt.moveEnv, uid, foldedBoard(rt, uid, sim), c);
+    if (!after.ok) errors.push(...after.violations);
+    return errors;
+  };
+  const all = get(ctx, 'pile_in_targets', []) as string[];
+  const free = ((get(ctx, 'started_engaged_with', []) ?? []) as unknown[]).length === 0 && !godotDefect(rt.ctx, 'CONSOLIDATE-CHOICE'); // GODOT DEFECT CONSOLIDATE-CHOICE fixed
+  const errors = firstLegal(free ? selections(rt, all, action) : [all], (targets) => {
+    const c = { ...ctx, pile_in_targets: targets };
+    const found = checked(movements, c);
+    return found.length > 0 ? found : modelErrors(rt, uid, movements, rotations, targets, 'pile in', baseCap, (mv) => checked(mv, c));
+  });
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * GODOT DEFECT CONSOLIDATE-CHOICE: 12.08 Engaging: "select one or more of those enemy units"; 12.03 for an unengaged unit:
+ * "select one or more enemy units within 5"". Godot takes every one of them and refuses a legal move at one of two. Fixed: a
+ * move is legal if it is legal for one of the choices (the sender's `chosen_targets`, if it names any). The errors are the first choice's.
+ */
+function firstLegal(choices: readonly string[][], check: (targets: string[]) => string[]): string[] {
+  let first: string[] | null = null;
+  for (const c of choices) {
+    const errors = check(c);
+    if (errors.length === 0) return errors;
+    first ??= errors;
+  }
+  return first ?? [];
 }
 
 /** _validate_consolidate_11e */
@@ -379,11 +432,25 @@ export function validateConsolidate(rt: FightRt, action: Dict): Validation {
     return bad(`${consolidationObjectiveLabel(chosen)} is not within 3" of ${uid} — select one of: ${JSON.stringify(get(ctx, 'objective_candidates', []))} (12.08)`);
   }
   const rotations = rotationsFromAction(action);
-  const errors = moveModelChecks(rt, uid, movements, rotations, ctx, tmpl, 3.0, 'consolidation');
-  errors.push(...validateNoOverlaps(rt, uid, movements));
-  const sim = simulateBoard(rt, uid, movements, rotations);
-  const after = tmpl.afterMovingConditions(rt.moveEnv, uid, foldedBoard(rt, uid, sim), ctx);
-  if (!after.ok) errors.push(...after.violations);
+  const checked = (mv: Dict, c: Dict): string[] => {
+    const errors = moveModelChecks(rt, uid, mv, rotations, c, tmpl, 3.0, 'consolidation');
+    errors.push(...validateNoOverlaps(rt, uid, mv));
+    const sim = simulateBoard(rt, uid, mv, rotations);
+    const after = tmpl.afterMovingConditions(rt.moveEnv, uid, foldedBoard(rt, uid, sim), c);
+    if (!after.ok) errors.push(...after.violations);
+    return errors;
+  };
+  if (mode === 'objective') {
+    const errors = checked(movements, ctx);
+    return { valid: errors.length === 0, errors };
+  }
+  const all = get(ctx, 'targets', []) as string[];
+  const free = mode === 'engaging' && !godotDefect(rt.ctx, 'CONSOLIDATE-CHOICE'); // GODOT DEFECT CONSOLIDATE-CHOICE fixed
+  const errors = firstLegal(free ? selections(rt, all, action) : [all], (targets) => {
+    const c = { ...ctx, targets };
+    const found = checked(movements, c);
+    return found.length > 0 ? found : modelErrors(rt, uid, movements, rotations, targets, mode === 'ongoing' ? 'ongoing' : 'engaging', 3.0, (mv) => checked(mv, c));
+  });
   return { valid: errors.length === 0, errors };
 }
 
@@ -392,6 +459,9 @@ export function validateUseEpicChallenge(rt: FightRt, action: Dict): Validation 
   const player = gdInt(get(action, 'player', rt.L.current_selecting_player));
   if (uid === '') return bad('No unit specified for Epic Challenge');
   const c = isEpicChallengeAvailable(rt.ctx, rt.state, player, uid);
+  const named = String(get(action, 'character_id', '') ?? '');
+  // GODOT DEFECT EPIC-ONE-MODEL fixed: the CHARACTER the player names must be one of this unit's
+  if (c.available && named !== '' && !godotDefect(rt.ctx, 'EPIC-ONE-MODEL') && !epicCharacters(rt, uid).includes(named)) return bad(`${metaName(rt.unit(named), named)} is not a CHARACTER in ${attachedDisplayName(rt, uid)} (15.03)`); // GODOT DEFECT EPIC-ONE-MODEL fixed
   return c.available ? ok : bad(c.reason);
 }
 

@@ -607,16 +607,16 @@ export function detectionRangeInchesFor(model: Dict, unit: Dict, observerModel: 
  * on the observer, so the pair loops of one visibility query (or one PairScan, within its epoch)
  * compute them once instead of once per model pair.
  */
-interface TargetHiddenCache {
+export interface TargetHiddenCache {
   hidden: Map<Dict, boolean>;
   known: boolean;
   base: number;
   bonus: number;
 }
-const newHiddenCache = (): TargetHiddenCache => ({ hidden: new Map(), known: false, base: 0, bonus: 0 });
+export const newHiddenCache = (): TargetHiddenCache => ({ hidden: new Map(), known: false, base: 0, bonus: 0 });
 
 /** = hiddenModelVisibleTo(model, unit, observerModel, board, deps), the target-side inputs from `hc`. */
-function hiddenModelVisibleToCached(model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
+export function hiddenModelVisibleToCached(model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
   let hidden = hc.hidden.get(model);
   if (hidden === undefined) {
     hidden = isModelHidden(model, unit, board, deps);
