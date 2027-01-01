@@ -577,6 +577,10 @@ all finished games counted once all are in. It only says what may be expected: i
 The rule is the one used for movement and setup: the best random legal move is chosen on half of the throws and compared with the best listed one on the other half; if random is better (95% range above 0) for pile-ins, consolidations or
 strikes, that list is mended before any lesson is made.
 
+Result (21:25 UTC): 52 games, 354 decisions, 198 of them with enough moves of both kinds to compare. Best random minus best listed: **-0.7% win chance** (-1.4 to +0.0). Consolidations -1.4% (-2.5 to -0.3), pile-ins +0.1% (-1.1 to +1.3),
+strikes -0.3% (-2.2 to +1.5, only 16 decisions: little evidence). Nowhere above 0, so by the rule the list is not changed. Random moves stay among the lessons, so a gap in the strikes would still show there.
+Also seen: what today's expert picks first is worth no more than the average legal move (-0.1%, -0.3 to +0.1). So either there is much to learn here or the choices of this phase hardly matter; the exam will tell.
+
 **The judge trained again, written down before the games (18:45 UTC).** Practice games `p3-<helper>`, 45 minutes on every helper that is not building or reviewing (about 20), seeds 29,000,000 + 20,000 a helper, played by the player version on the code with the rule repairs.
 Same nets, inputs and settings as `general-judge-2` (`training/judge.sh`), every seventh game the exam. It replaces `general-judge-2` as the judge of the lessons if it is better on that exam (95% range of the difference above 0), and in a
 match on mixed lists (`jm-*`, seeds from 30,000,000, `mix:0.5` of each, the rest the player version) is not clearly worse. Otherwise `general-judge-2` stays and that is reported.
