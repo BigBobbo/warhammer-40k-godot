@@ -8,7 +8,7 @@ import { Phase } from '@w40k/engine/state';
 import { twoD6 } from '../facts/dice.ts';
 import { commandExpert } from '../experts/command.ts';
 import type { Expert, Look, Option, Outcome } from '../experts/types.ts';
-import { onTable, readWorld, side, withBodies } from '../facts/world.ts';
+import { hurt, onTable, readWorld, side, withBodies } from '../facts/world.ts';
 import type { Body, Stats, World } from '../facts/world.ts';
 import type { Decision } from '@w40k/net';
 import type { Act, ActCard, ActModel, ActTarget, Plan, Sight } from '../models/general-action.ts';
@@ -34,6 +34,10 @@ export interface Patch {
   readonly stats?: Readonly<Partial<Record<'toughness' | 'save' | 'invuln' | 'fnp' | 'move' | 'leadership', number>>>;
   /** Models left, when the unit loses some (a split unit). */
   readonly keep?: number;
+  /** Wounds it loses to dice the move rolls (Breakin' Heads): on the card their expectation. */
+  readonly hurt?: number;
+  /** A leader of the unit that leaves the table without it. */
+  readonly without?: string;
   readonly where?: Body['where'];
 }
 
@@ -74,10 +78,22 @@ function patched(b: Body, p: Patch): Body {
   };
 }
 
+/** The unit without one of its leaders: what stays on the table. */
+function without(b: Body, part: string): Body {
+  const models = b.models.filter((m) => m.unit !== part);
+  return { ...b, parts: b.parts.filter((x) => x !== part), models, core: models, wounds: models.reduce((a, m) => a + m.wounds, 0), oc: b.shocked ? 0 : models.reduce((a, m) => a + m.oc, 0) };
+}
+
+/** null: nothing of the unit is left. */
+function changedBy(u: Body, x: Patch): Body | null {
+  const v = patched(x.without === undefined ? u : without(u, x.without), x);
+  return x.hurt === undefined ? v : hurt(v, x.hurt);
+}
+
 function actOf({ world, seat }: Sight, plan: Plan): Act {
   const p = plan as CommandPlan;
   const b = p.unit === undefined ? undefined : bodyOf(world, p.unit);
-  const changed = (p.patches ?? []).flatMap((x): [string, Body][] => { const u = bodyOf(world, x.id); return u ? [[u.id, patched(u, x)]] : []; });
+  const changed = (p.patches ?? []).flatMap((x): [string, Body | null][] => { const u = bodyOf(world, x.id); return u ? [[u.id, changedBy(u, x)]] : []; });
   const more: Partial<World> = {
     ...(p.cp ? { cp: { ...world.cp, [seat]: world.cp[seat] + p.cp } } : {}),
     ...(p.vp ? { vp: { ...world.vp, [seat]: world.vp[seat] + p.vp } } : {}),
@@ -117,23 +133,33 @@ function drop(what: string, why: string): null {
 /** Once-a-battle calls: when to make one is the model's decision, never taken because it is free. */
 const CALLS: ReadonlySet<string> = new Set(['CALL_WAAAGH', 'PLANT_WAAAGH_BANNER', 'USE_HOWLING_ONSLAUGHT']);
 
+/** Whether these actions make such a call; in a stratagem window it is the War Cry. */
+export const makesCall = (actions: readonly Dict[]): boolean => actions.some((a) => CALLS.has(String(a.type)) || (a.type === 'USE_WINDOW_STRATAGEM' && /war_cry/.test(String(a.stratagem_id))));
+
 const DOCTRINE: Readonly<Record<string, CommandKind>> = { devastator: 'doctrine: shoot after advancing', assault: 'doctrine: charge after advancing', tactical: 'doctrine: act after falling back' };
 
 const say = (look: Look, a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? look.seat }; };
 
-/** What the engine makes of these actions: the Command Points, the points and the units that come out of it different. */
-function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; patches: Patch[] } | null {
-  let out: { cp: number; vp: number; patches: Patch[] } | null = null;
+type Seen = { cp: number; vp: number; patches: Patch[] };
+/** What the engine makes of one run of a move, and the wounds each unit lost in it. */
+type Run = Seen & { readonly lost: ReadonlyMap<string, number> };
+
+/** One run of these actions on the private copy: the Command Points, the points and the units that come out of it different. */
+function run(look: Look, actions: readonly Dict[]): Run | string {
+  let out: Run | null = null;
   const units = new Set(Object.keys(look.rules.state.units as Dict));
-  const run = look.rules.rehearse(actions, (state) => {
+  const done = look.rules.rehearse(actions, (state) => {
     // A split (Unleash the Lions) makes units the cards of this move don't have: the models go into them, none is lost.
     const split = Object.keys((state as Dict).units as Dict).some((id) => !units.has(id));
     const was = look.world;
     const now = readWorld(look.rules.ctx, state, was.table, was, was.bodies.values().next().value?.exact ?? false);
     const patches: Patch[] = [];
+    const lost = new Map<string, number>();
     for (const [id, a] of was.bodies) {
       const b = now.bodies.get(id);
-      if (!b || a === b) continue;
+      if (!b) { if (!split) lost.set(id, a.wounds); continue; }
+      if (a === b) continue;
+      if (!split && b.wounds < a.wounds) lost.set(id, a.wounds - b.wounds);
       const flags: Dict = {};
       for (const k of new Set([...Object.keys(a.flags), ...Object.keys(b.flags)])) if (JSON.stringify(a.flags[k]) !== JSON.stringify(b.flags[k])) flags[k] = b.flags[k] ?? null;
       const stats: Dict = {};
@@ -146,10 +172,55 @@ function seen(look: Look, actions: readonly Dict[]): { cp: number; vp: number; p
       };
       if (Object.keys(p).length > 1) patches.push(p);
     }
-    out = { cp: now.cp[look.seat] - was.cp[look.seat], vp: now.vp[look.seat] - was.vp[look.seat], patches };
+    out = { cp: now.cp[look.seat] - was.cp[look.seat], vp: now.vp[look.seat] - was.vp[look.seat], patches, lost };
   });
-  if (!run.ok) return drop(String(actions[0]?.type), `refused: ${run.error}`);
-  return out;
+  return done.ok ? out! : String(done.error);
+}
+
+/** How many throws a move that rolls dice is tried with, and the moves found to roll any (label: times listed), for the report. */
+const THROWS = 48;
+export const diced: Map<string, number> = new Map();
+
+/**
+ * What the engine makes of these actions. A move that rolls dice (it draws from the engine's dice) is tried with the same
+ * throws at every listing: `patches` is then what is expected, and `ways` what the throws came to, each with its chance.
+ */
+function seen(look: Look, actions: readonly Dict[]): (Seen & { ways?: { p: number; patches: Patch[] }[] }) | null {
+  const seeds = look.rules.ctx.seeds;
+  const counter = seeds.counter;
+  const first = run(look, actions);
+  if (typeof first === 'string') { seeds.counter = counter; return drop(String(actions[0]?.type), `refused: ${first}`); }
+  if (seeds.counter === counter) return first;
+  const runs: Run[] = [];
+  for (let k = 1; k <= THROWS; k++) {
+    seeds.counter = k * 1000;
+    const r = run(look, actions);
+    if (typeof r !== 'string') runs.push(r);
+  }
+  seeds.counter = counter;
+  diced.set(String(actions[0]?.stratagem_id ?? actions[0]?.type), (diced.get(String(actions[0]?.stratagem_id ?? actions[0]?.type)) ?? 0) + 1);
+  // how often each thing came out: the wounds go as a number, what dice deaths change besides (count of models, stats) with them
+  const ids = [...new Set(runs.flatMap((r) => [...r.patches.map((p) => p.id), ...r.lost.keys()]))];
+  const ways = new Map<string, { n: number; patches: Patch[] }>();
+  for (const r of runs) {
+    const patches = ids.flatMap((id): Patch[] => {
+      const { keep: _k, ...p } = r.patches.find((x) => x.id === id) ?? { id };
+      const lost = r.lost.get(id);
+      const q: Patch = { ...p, ...(lost ? { hurt: lost } : {}) };
+      return Object.keys(q).length > 1 ? [q] : [];
+    });
+    const key = JSON.stringify(patches);
+    const w = ways.get(key);
+    if (w) w.n++; else ways.set(key, { n: 1, patches });
+  }
+  const often = [...ways.values()].sort((a, b) => b.n - a.n);
+  const patches = ids.flatMap((id): Patch[] => {
+    const { hurt: _h, ...p } = often.map((w) => w.patches.find((x) => x.id === id)).find((x) => x !== undefined) ?? { id };
+    const mean = runs.reduce((a, r) => a + (r.lost.get(id) ?? 0), 0) / runs.length;
+    const q: Patch = { ...p, ...(mean > 0 ? { hurt: Math.round(mean * 100) / 100 } : {}) };
+    return Object.keys(q).length > 1 ? [q] : [];
+  });
+  return { cp: first.cp, vp: first.vp, patches, ways: often.map((w) => ({ p: w.n / runs.length, patches: w.patches })) };
 }
 
 /** One move with what the judge is to look at: the battle as the plan expects it, unless told otherwise. */
@@ -162,7 +233,21 @@ function idea(look: Look, label: string, plan: CommandPlan, actions: readonly Di
 function tried(look: Look, label: string, plan: CommandPlan, actions: readonly Dict[]): Idea | null {
   const got = seen(look, actions);
   if (!got) return null;
-  return idea(look, label, { ...plan, ...(got.cp ? { cp: got.cp } : {}), ...(got.vp ? { vp: got.vp } : {}), ...(got.patches.length > 0 ? { patches: got.patches } : {}) }, actions);
+  const whole: CommandPlan = { ...plan, ...(got.cp ? { cp: got.cp } : {}), ...(got.vp ? { vp: got.vp } : {}), ...(got.patches.length > 0 ? { patches: got.patches } : {}) };
+  // after dice the judge is asked about every way they can fall
+  return idea(look, label, whole, actions, got.ways?.map(({ p, patches }) => ({ p, world: actOf(look, { ...whole, patches }).after })));
+}
+
+/**
+ * Leaving the table at the end of a turn. The game can let a leader go without the unit it leads: the card then shows the
+ * unit without it. The judge can't count half a unit in reserves, so for it nothing changes, as before.
+ */
+function leaveIdea(look: Look, id: string, action: Dict): Idea | null {
+  const plan: CommandPlan = { kind: 'leave', unit: id };
+  const b = bodyOf(look.world, id);
+  const made = tried(look, `leaves the table: ${id}`, plan, [action]);
+  if (!made || !b || b.id === id || (made.plan as CommandPlan).patches) return made;
+  return idea(look, `leaves the table: ${id}`, { ...(made.plan as CommandPlan), patches: [{ id: b.id, without: id }] }, [action], [{ p: 1, world: look.world }]);
 }
 
 /** 08.03: a battle-shock test is 2D6 against the unit's Leadership. Both ways it can go; the card shows the likelier one. */
@@ -243,7 +328,7 @@ function endIdeas(look: Look): Idea[] {
       const i = Number(a.mission_index);
       const got = seen(look, [say(look, a)]);
       if (got) out.push(idea(look, `discard ${String(cards[i]?.name ?? i)}`, { kind: 'discard a card', card: i, ...(got.cp ? { cp: got.cp } : {}) }, [say(look, a)]));
-    } else if (type === 'ACROBATIC_ESCAPE_VANISH' || type === 'END_TURN_REDEPLOY') out.push(tried(look, `leaves the table: ${String(a.unit_id)}`, { kind: 'leave', unit: String(a.unit_id) }, [say(look, a)]));
+    } else if (type === 'ACROBATIC_ESCAPE_VANISH' || type === 'END_TURN_REDEPLOY') out.push(leaveIdea(look, String(a.unit_id), say(look, a)));
     else if (type === 'DECLINE_ACROBATIC_ESCAPE_VANISH' || type === 'DECLINE_END_TURN_REDEPLOY') out.push(idea(look, `stays: ${String(a.unit_id)}`, { kind: 'stay', unit: String(a.unit_id) }, [say(look, a)]));
     else if (!LEFT_OUT.has(type)) drop(type, 'no kind of move for it');
   }
@@ -346,11 +431,13 @@ export function commandIdeasFor(look: Look, d: Decision | null): Idea[] {
     case 'reactive_stratagem': return windowIdeas(look, d);
     case 'secondary_interaction': return interactionIdeas(look, d);
     case 'card_action': return cardActionIdeas(look, d);
-    case 'end_turn_redeploy': {
+    case 'end_turn_redeploy':
+    case 'acrobatic_escape': {
       const id = String(d.data.unit_id ?? '');
       const act = (type: string): Dict => ({ type, unit_id: id, player: d.actingPlayer });
-      const leave = tried(look, `leaves the table: ${id}`, { kind: 'leave', unit: id }, [act('END_TURN_REDEPLOY')]);
-      return [idea(look, `stays: ${id}`, { kind: 'stay', unit: id }, [act('DECLINE_END_TURN_REDEPLOY')]), ...(leave ? [leave] : [])];
+      const [go, no] = d.kind === 'end_turn_redeploy' ? ['END_TURN_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'] : ['ACROBATIC_ESCAPE_VANISH', 'DECLINE_ACROBATIC_ESCAPE_VANISH'];
+      const leave = leaveIdea(look, id, act(go!));
+      return [idea(look, `stays: ${id}`, { kind: 'stay', unit: id }, [act(no!)]), ...(leave ? [leave] : [])];
     }
     default: return [];
   }
@@ -363,13 +450,16 @@ const isSwap = (i: Idea): boolean => i.plan.kind === 'swap a card';
 export function createCommandExpert({ model, keep = 3 }: { readonly model: ActModel; readonly keep?: number }): Expert {
   const choose = (look: Look, ideas: Idea[], base: () => Option[]): Option[] => {
     if (ideas.length < 2) return base();
-    // 'At the end of your Command phase': a swap is weighed once the model would end the phase, against ending it
+    // 'At the end of your Command phase': a swap is weighed once ending the phase is what would be done, against ending it
     const rest = ideas.filter((i) => !isSwap(i));
     const swaps = ideas.filter(isSwap);
     if (swaps.length === 0 || rest.length < 1) return bestActs(look, model, ideas, keep);
     const ranked = bestActs(look, model, rest, keep);
     const end = rest.find((i) => i.plan.kind === 'end');
-    if (!end || ranked[0]?.label !== end.option.label) return ranked;
+    // what the judge would take of the moves it gets (Brain.pick: the first of the best), whatever the model's order
+    const judged = (o: Option): number => o.outcomes.reduce((a, x) => a + x.p * (look.judge.winChance(x.world, look.seat) + (x.bonus ?? 0)), 0);
+    const chances = ranked.map(judged);
+    if (!end || ranked[chances.indexOf(Math.max(...chances))]?.label !== end.option.label) return ranked;
     return bestActs(look, model, [end, ...swaps], keep);
   };
   return {

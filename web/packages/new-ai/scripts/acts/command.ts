@@ -1,8 +1,8 @@
 // The command model's lessons (.llm/new-ai-plans/command.md): at a decision of the command expert, which moves are played out.
-import { commandIdeasFor } from '../../src/acts/command.ts';
+import { commandIdeasFor, makesCall } from '../../src/acts/command.ts';
 import { commandExpert } from '../../src/experts/command.ts';
 import type { Idea } from '../../src/acts/part.ts';
-import type { Option } from '../../src/index.ts';
+import type { Expert, Look, Option } from '../../src/index.ts';
 import { mixed } from './hook.ts';
 import type { Hook } from './hook.ts';
 
@@ -12,6 +12,16 @@ const ALL = 8;
 const RARE = new Set(['call', 'doctrine: shoot after advancing', 'doctrine: charge after advancing', 'doctrine: act after falling back', 'choose', 'leave']);
 /** What was taught already in this turn, for the rare ones that don't go by the share. */
 const taught = new WeakMap<object, Set<string>>();
+
+/**
+ * Today's expert, which takes a free call after any step but ending the phase, without the calls for the rest of this turn.
+ * Where a call is on the list, the moves are played out with it: else every other move would mean "this, and call now", and
+ * a useless one would beat ending the phase by what the call is worth. The move that is tried itself goes through as it is.
+ */
+export function holdingCalls({ round, turn }: Look['world']): Expert {
+  const hold = (look: Look, options: Option[]): Option[] => (look.world.round === round && look.world.turn === turn ? options.filter((o) => !makesCall(o.actions)) : options);
+  return { ...commandExpert, suggest: (look) => hold(look, commandExpert.suggest(look)), answer: (look, d) => hold(look, commandExpert.answer!(look, d)) };
+}
 
 const STAY = new Set(['end', 'no stratagem', 'no doctrine', 'no card action', 'battle-shock test', 'stay']);
 
@@ -45,6 +55,6 @@ export const commandHook: Hook = {
       const ours = ask.legal(ideas.find((i) => i.plan === m.plan)?.option ?? m.option);
       return ours ? { ...m, option: ours } : m;
     });
-    return moves.length < 2 ? null : { type, unit: null, listed: ideas.length, moves };
+    return moves.length < 2 ? null : { type, unit: null, listed: ideas.length, moves, ...(call ? { experts: { command: holdingCalls(ask.look.world) } } : {}) };
   },
 };
