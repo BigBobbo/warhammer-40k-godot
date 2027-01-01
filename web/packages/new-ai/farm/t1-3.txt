@@ -1,0 +1,32 @@
+5e0df4d Merge branch 'claude/magical-euler-r2aat9' of https://github.com/BigBobbo/warhammer-40k-godot into claude/new-ai-games-7
+files: 37
+pass 120
+cancelled 0
+fail 1
+skipped 0
+not ok 2 - the movement model with made-up weights on board B, orks in seat 1: a complete, legal game (seed 62)
+  ---
+  duration_ms: 32302.701203
+  type: 'test'
+  location: '/home/user/warhammer-40k-godot/web/packages/new-ai/test/support/legal.ts:41:3'
+  failureType: 'testCodeFailure'
+  error: 'victory points 69-0'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    oneGame (file:///home/user/warhammer-40k-godot/web/packages/new-ai/test/support/legal.ts:77:10)
+    TestContext.<anonymous> (file:///home/user/warhammer-40k-godot/web/packages/new-ai/test/support/legal.ts:43:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
