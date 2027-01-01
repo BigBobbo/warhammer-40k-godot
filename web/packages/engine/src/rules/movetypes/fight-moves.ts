@@ -17,6 +17,7 @@ import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng 
 import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 import { godotDefect } from '../../engine/defects.ts';
 import { attachedUnitModels, attachedUnitTargetId } from '../attached.ts';
+import { cannotBeMoved } from '../immobile.ts';
 
 export const PILE_IN_TARGET_SELECT_RANGE_INCHES = 5.0;
 export const CONSOLIDATION_ENGAGING_RANGE_INCHES = 3.0;
@@ -129,6 +130,7 @@ export class PileInMove extends BaseMoveType {
   override eligible(env: MoveEnv, unitId: string, board: Dict): Eligibility {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit)) return { eligible: false, reasons: ['unit not found'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (env.eng.isUnitEngaged(unitId, board)) return { eligible: true, reasons: [] };
     if (truthy(flag(unit, 'charged_this_turn', false))) return { eligible: true, reasons: [] };
     if (truthy(flag(unit, 'selected_for_overrun_fight', false))) return { eligible: true, reasons: [] };
@@ -181,9 +183,10 @@ export class ConsolidationMove extends PileInMove {
   override readonly id: string = 'consolidation';
   override readonly displayName: string = 'Consolidate';
 
-  override eligible(_env: MoveEnv, unitId: string, board: Dict): Eligibility {
+  override eligible(env: MoveEnv, unitId: string, board: Dict): Eligibility {
     const unit = unitOf(board, unitId);
     if (isEmpty(unit)) return { eligible: false, reasons: ['unit not found'] };
+    if (cannotBeMoved(env.ctx, unit)) return { eligible: false, reasons: ['Move "-": this unit cannot be moved (02.02)'] };
     if (truthy(flag(unit, 'was_eligible_to_fight', false))) return { eligible: true, reasons: [] };
     return { eligible: false, reasons: ['unit was not eligible to fight this phase (12.08)'] };
   }
