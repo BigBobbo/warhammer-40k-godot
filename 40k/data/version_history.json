@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.249.0",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI deploys with a trained model, and two rare games that got stuck now go on",
+      "changes": [
+        "The new AI now uses a trained neural net to decide where its units deploy, with any army. In 13,190 test games with mixed lists it won 53.8% against the version before, 3.4 points a game better.",
+        "A unit that must arrive from reserves this phase now goes wherever there is room, so the Movement phase can always end.",
+        "When the last unit a player could pick to fight is destroyed in that same step, the Fight phase now goes on with the other player instead of waiting for ever."
+      ]
+    },
+    {
       "version": "1.248.4",
       "date": "2027-01-01",
       "summary": "Web game: the new AI fits even the most crowded armies into its deployment zone",
