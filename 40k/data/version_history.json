@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.249.1",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI's units now really strike in melee",
+      "changes": [
+        "Most melee weapons of the new AI rolled no dice at all, so its charges and fights did almost nothing. Every weapon now rolls.",
+        "Its Extra Attacks weapons are counted once, as they should be.",
+        "It no longer throws away a mission card whose points are about to be scored."
+      ]
+    },
+    {
       "version": "1.249.0",
       "date": "2027-01-01",
       "summary": "Web game: the new AI deploys with a trained model, and two rare games that got stuck now go on",
