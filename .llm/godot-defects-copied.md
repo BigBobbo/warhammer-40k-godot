@@ -543,6 +543,24 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
 - **HIDDEN-LIGHT** (switch: `godotDefectOn(board,'HIDDEN-LIGHT')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot hides models in terrain areas with dense terrain only; 11e 13.09 says light or dense. Faithful profile = Godot's; fixed profile (new games) counts both.
+- **GUN-TWICE** (switch: `godotDefectOn(board,'GUN-TWICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot accepts the same gun of the same model at two targets in one SHOOT; 11e 04.02: each weapon selected has one target. Faithful profile = Godot's; fixed profile (new games) refuses it.
+- **HIDDEN-SHOOTER** (switch: `godotDefectOn(board,'HIDDEN-SHOOTER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot lets every model with a line of sight shoot a hidden unit once one model is within 15"; 11e 13.09: each model has to be. Faithful profile = Godot's; fixed profile (new games) asks each model.
+- **FIGHT-MODEL-IDS** (switch: `godotDefect(ctx,'FIGHT-MODEL-IDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - strikes ordered with model ids roll no dice. Godot `FightPhase._validate_assign_attacks` accepts model ids as well as places in the unit, `RulesEngine._melee_weapon_swingers` knows places only: the strike is accepted and nobody swings.
+- **FIGHT-MODEL-TARGET** (switch: `godotDefect(ctx,'FIGHT-MODEL-TARGET')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a model engaged with X strikes Y because a mate stands next to Y. Godot checks the target against the whole unit, and the models against any enemy.
+- **FIGHT-SECOND-RANK** (switch: `godotDefectOn(board,'FIGHT-SECOND-RANK')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a model in base contact with a friend at the enemy fights too. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.
+- **FIGHT-SKIP** (switch: `godotDefect(ctx,'FIGHT-SKIP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a unit that can strike may be skipped. Godot `FightPhase._validate_skip_unit` accepts it for whichever unit was selected.
+- **FIGHT-MOVE-MODELS** (switch: `godotDefect(ctx,'FIGHT-MOVE-MODELS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - pile-in and consolidation are checked for the unit, not for each model. Godot asks that the unit as a whole stays engaged, and never looks at "if possible".
+- **CONSOLIDATE-CHOICE** (switch: `godotDefect(ctx,'CONSOLIDATE-CHOICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - an Engaging Consolidation must reach every enemy within 3", an Objective one may end engaged. Godot takes all of them as selected and refuses a legal move at one of two; it does not check the Objective mode's "unengaged".
+- **EPIC-ONE-MODEL** (switch: `godotDefect(ctx,'EPIC-ONE-MODEL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - Epic Challenge gives [PRECISION] to the whole attached unit. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
 - **LEADER-LEFT-BEHIND** (switch: `godotDefect(ctx,'LEADER-LEFT-BEHIND')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot leaves a leader attached to its dead unit when the last bodyguard is removed for coherency (03.03), so it can do nothing
   more. Faithful profile = Godot's; fixed profile (new games) makes it a unit of its own.
@@ -558,6 +576,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot wakes a healed-back model where it fell, on top of whoever stands there. Faithful profile = Godot's; fixed profile (new games) sets it up as 01.02.03 says.
 - **RULE-MOVE-END** (switch: `godotDefect(ctx,'RULE-MOVE-END')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot lets moves made by a rule end in a wall (INFANTRY) or, for Tactical Fluidity, on another model. Faithful profile = Godot's; fixed profile (new games) refuses both.
+- **SHOCK-REROLL** (switch: `godotDefect(ctx,'SHOCK-REROLL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot offers Command Re-roll on a failed battle-shock test, which 15.02 does not list. Faithful profile = Godot's; fixed profile (new games) lets the roll stand.
+- **SECONDARY-SWAP** (switch: `godotDefect(ctx,'SECONDARY-SWAP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot swaps a card drawn this turn for 1 CP in every Command phase and puts it back into the deck. Faithful profile = Godot's; fixed profile (new games): any active card, once per battle, at the end of the Command phase, and it is discarded.
+- **DISCARD-BEFORE-SCORE** (switch: `godotDefect(ctx,'DISCARD-BEFORE-SCORE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot lets a card whose points are booked be discarded before it scores. Faithful profile = Godot's; fixed profile (new games) scores it first, unless the player holds it back.
 - **EMERGENCY-IN-WALL** (switch: `godotDefect(ctx,'EMERGENCY-IN-WALL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot sets INFANTRY from a destroyed transport up inside walls. Faithful profile = Godot's; fixed profile (new games) keeps them out (13.06.01).
 - **TERRAIN-FLAT-COST** (switch: `godotDefect(ctx,'TERRAIN-FLAT-COST')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -675,6 +699,15 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
+| GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
+| HIDDEN-SHOOTER | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
+| FIGHT-MODEL-IDS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/helpers.ts` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-MODEL-TARGET | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts`; `board/attack-dialog.ts ×2` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-SECOND-RANK | fixed (FIXED_DEFECT_IDS) | `engine/rules/fight.ts`; `engine/phases/fight/validate.ts` (the message) | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-SKIP | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts`; `engine/phases/fight/validate.ts`; `ai/phases/fight.ts`; `ui-kit/forms.ts ×2` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-MOVE-MODELS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
+| CONSOLIDATE-CHOICE | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×2`; `engine/phases/fight/preview.ts`; `engine/rules/movetypes/fight-moves.ts` | `engine/test/fight-published-rules.test.ts` |
+| EPIC-ONE-MODEL | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-LEADER-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/coherency-leader-move.test.ts` |
@@ -685,6 +718,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | REDEPLOY-TURN | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/redeploy-reserves.test.ts` |
 | REVIVE-SPOT | fixed (FIXED_DEFECT_IDS) | `engine/codex/heal.ts` | `engine/test/revive-spot.test.ts` |
 | RULE-MOVE-END | fixed (FIXED_DEFECT_IDS) | `engine/rules/reactive-move.ts`; `engine/codex/space_marines/abilities-b-effects.ts` | `engine/test/revive-spot.test.ts` |
+| SHOCK-REROLL | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/battle-shock.ts` | `engine/test/command-turn-end-published.test.ts` |
+| SECONDARY-SWAP | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/{swap,phase,actions}.ts`; `engine/missions/secondary/deck.ts`; `ui-kit/{endphase,missions}.ts` | `engine/test/command-turn-end-published.test.ts`; `ui-kit/test/secondary-swap.test.ts` |
+| DISCARD-BEFORE-SCORE | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/deck.ts`; `engine/phases/scoring/scoring.ts` | `engine/test/command-turn-end-published.test.ts` |
 | WARLORD-BLOCKED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/warlord-blocked.test.ts` |
 | TERRAIN-FLAT-COST | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/rules/charge.ts`; `board/charge-aids.ts` | `engine/test/terrain-flat-cost.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |

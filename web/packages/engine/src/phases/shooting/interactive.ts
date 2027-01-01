@@ -1096,7 +1096,8 @@ export function allocateSavesSummaries(sp: ShootingPhase, action: Action): { ok:
   for (let i = 0; i < count; i++) {
     const sd = pending[i];
     const defender = gdInt(dictOf(dictOf(work.units)[gdStr(sd.target_unit_id ?? '')]).owner ?? 0);
-    const r = resolveAllocateSaves({ ctx: sp.ctx, state: work }, sd, defender, batches[i] ?? {}, work, rng, { commandRerollAvailable: isCommandRerollAvailable(sp.ctx, sp.state, defender, gdStr(sd.target_unit_id ?? '')).available });
+    const dice = sp.ctx.seeds.forGun(rng, 'saves', gdStr(sd.shooter_unit_id ?? ''), gdStr(sd.weapon_name ?? ''), gdStr(sd.target_unit_id ?? ''));
+    const r = resolveAllocateSaves({ ctx: sp.ctx, state: work }, sd, defender, batches[i] ?? {}, work, dice, { commandRerollAvailable: isCommandRerollAvailable(sp.ctx, sp.state, defender, gdStr(sd.target_unit_id ?? '')).available });
     if (!r.success || r.batch === null) return { ok: false, errors: r.errors, summaries: [] };
     applySetDiffsToBoard(work, r.diffs);
     const summary: Dict = { ...dup(r.batch), diffs: dup(r.diffs) };

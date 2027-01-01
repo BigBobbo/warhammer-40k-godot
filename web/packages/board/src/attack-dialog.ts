@@ -20,7 +20,7 @@ import { attachedUnitComponentIds, generateWeaponId } from '@w40k/engine/data';
 import { getMeleeWeaponSwingers, unitHasMeleeWeapon } from '@w40k/engine/attack';
 import { weaponDataHasExtraAttacks } from '@w40k/engine/weapons';
 import { attachedUnitModels } from '@w40k/engine/rules';
-import { eligibleMeleeModelIndices } from '@w40k/engine/rules/fight';
+import { eligibleMeleeModelIndices, modelsEngagedWithTarget } from '@w40k/engine/rules/fight';
 import { getUnitFnp } from '@w40k/engine/damage';
 import { fightMeleeTargetsForComponent } from '@w40k/engine/phases/fight';
 import { modelDistanceInches } from '@w40k/engine/rules/transports';
@@ -65,6 +65,8 @@ export interface AadGroup {
   label: string;
   split: boolean;
   lines: AadLine[];
+  /** the targets every model of the section is itself engaged with (GODOT DEFECT FIGHT-MODEL-TARGET fixed); absent: the component's */
+  reach?: string[];
 }
 
 /** One attack assignment (attacker = the component unit, models = its model indices as strings). */
@@ -387,6 +389,16 @@ export class AttackAssignmentModel {
     return out;
   }
 
+  /**
+   * GODOT DEFECT FIGHT-MODEL-TARGET: the dialog offers a model whatever its unit is engaged with. 04.02: "Each target must be
+   * engaged with the model that has that weapon." Fixed: the targets this very model is engaged with (null: faithful).
+   */
+  private modelReach(key: string): string[] | null {
+    if (godotDefect(this.ctx, 'FIGHT-MODEL-TARGET')) return null; // GODOT DEFECT FIGHT-MODEL-TARGET fixed
+    const owner = this.modelKeyUnit[key] ?? this.unitId;
+    return (this.componentTargets[owner] ?? []).filter((t) => modelsEngagedWithTarget(this.unit(owner), t, this.state).includes(Math.trunc(Number(mkIndex(key)))));
+  }
+
   /** _build_groups */
   private buildGroups(): void {
     this.groups = [];
@@ -398,10 +410,12 @@ export class AttackAssignmentModel {
       for (const wid of Object.keys(this.weaponCarriers)) if (this.weaponCarriers[wid].includes(key)) weapons.push(wid);
       if (weapons.length === 0) continue;
       weapons.sort();
-      const signature = `${ownerId}|${weapons.join('|')}`;
+      const reach = this.modelReach(key);
+      if (reach !== null && reach.length === 0) continue;
+      const signature = `${ownerId}|${weapons.join('|')}${reach === null ? '' : `@${reach.join(',')}`}`;
       let g = bySignature.get(signature);
       if (g === undefined) {
-        g = { key: signature, owner: ownerId, weapons, models: [], labels: [], label: '', split: false, lines: [] };
+        g = { key: signature, owner: ownerId, weapons, models: [], labels: [], label: '', split: false, lines: [], ...(reach === null ? {} : { reach }) };
         bySignature.set(signature, g);
       }
       g.models.push(key);
@@ -433,6 +447,11 @@ export class AttackAssignmentModel {
       const g = bySignature.get(sig)!;
       g.label = g.labels.length ? g.labels.join(' / ') : 'Models';
       this.groups.push(g);
+    }
+    // the same models with the same weapons, apart only by whom they stand at: say so
+    for (const g of this.groups) {
+      const twin = this.groups.some((x) => x !== g && x.owner === g.owner && x.weapons.join('|') === g.weapons.join('|'));
+      if (twin && g.reach) g.label += ` at ${g.reach.map((t) => this.targetName(t)).join(' + ')}`;
     }
   }
 
@@ -536,6 +555,8 @@ export class AttackAssignmentModel {
   /** _targets_for_group */
   targetsForGroup(gi: number): string[] {
     if (gi < 0 || gi >= this.groups.length) return this.targetIds();
+    const own = this.groups[gi].reach;
+    if (own !== undefined) return own;
     const ownerId = this.groups[gi].owner;
     if (!Object.prototype.hasOwnProperty.call(this.componentTargets, ownerId)) return this.targetIds();
     return this.componentTargets[ownerId];
@@ -894,6 +915,11 @@ export class AttackAssignmentModel {
     return g.weapons.map((wid) => ({ weapon: wid, count: 0, target: this.selectedTargetId() }));
   }
 
+  /** The targets a section may be split between: every unit target (Godot), or those its own models reach (FIGHT-MODEL-TARGET fixed). */
+  splitTargets(gi: number): string[] {
+    return this.groups[gi]?.reach ?? this.targetIds();
+  }
+
   /** _on_split_toggled: Split… / Merge */
   toggleSplit(gi: number): void {
     const g = this.groups[gi];
@@ -920,7 +946,7 @@ export class AttackAssignmentModel {
       if (g.weapons.length > 1) {
         for (const wid of g.weapons) lines.push({ weapon: wid, count: wid === currentWid ? g.models.length : 0, target: tid });
       } else {
-        const keys = this.targetIds();
+        const keys = this.splitTargets(gi);
         const nextTid = keys.length > 1 ? keys[(keys.indexOf(tid) + 1) % keys.length] : tid;
         lines.push({ weapon: currentWid, count: g.models.length, target: tid });
         lines.push({ weapon: currentWid, count: 0, target: nextTid });
@@ -1103,6 +1129,16 @@ export class AttackAssignmentModel {
         for (const [owner, idxs] of byOwner) {
           let t = this.componentRegularTargetIn(out, owner);
           if (t === '') t = this.clampTargetForComponent(owner, eaTargetId);
+          if (!godotDefect(this.ctx, 'FIGHT-MODEL-TARGET')) { // GODOT DEFECT FIGHT-MODEL-TARGET fixed: each model at an enemy it reaches
+            const byTarget = new Map<string, string[]>();
+            for (const i of idxs) {
+              const reach = this.modelReach(mk(owner, Number(i))) ?? [];
+              const at = reach.includes(t) ? t : reach.includes(eaTargetId) ? eaTargetId : reach[0];
+              if (at !== undefined) byTarget.set(at, [...(byTarget.get(at) ?? []), i]);
+            }
+            for (const [at, models] of byTarget) out.push({ attacker: owner, weapon: weaponId, target: at, models });
+            continue;
+          }
           out.push({ attacker: owner, weapon: weaponId, target: t, models: idxs });
         }
       }
@@ -1344,7 +1380,7 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
   out.push(`<div id="GroupsHeader">${escHtml(m.groupsHeaderText())}</div><div id="GroupsBox">`);
   m.groups.forEach((g, gi) => {
     const reach = m.targetsForGroup(gi);
-    const canSplit = g.models.length > 1 && (g.weapons.length > 1 || ids.length > 1);
+    const canSplit = g.models.length > 1 && (g.weapons.length > 1 || m.splitTargets(gi).length > 1);
     out.push(`<div class="aad-group${gi === m.focusedGroup ? ' focused' : ''}" id="Group${gi}" data-group="${gi}" data-split="${g.split}"><div class="aad-group-head"><span id="Group${gi}-GroupLabel" class="aad-group-label">${escHtml(`${g.label} ×${g.models.length}`)}</span> `);
     out.push(`<button data-ui="aad-group-target" data-group="${gi}" id="Group${gi}-GroupTargetButton" title="${escHtml(`Click to send this section at a different target (in Engagement Range of it: ${reach.map((t) => m.targetName(t)).join(', ')})`)}"${reach.length < 2 || !opts.mine ? ' disabled' : ''}>${escHtml(m.groupTargetButtonText(gi))}</button>`);
     if (canSplit) out.push(` <button data-ui="aad-split" data-group="${gi}" id="Group${gi}-SplitButton" title="Divide this section between several weapons or several targets"${dis}>${g.split ? 'Merge' : 'Split…'}</button>`);
@@ -1361,7 +1397,7 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
         seen.set(line.weapon, (seen.get(line.weapon) ?? 0) + 1);
         const suffix = seen.get(line.weapon) === 1 ? '' : `_${seen.get(line.weapon)}`;
         const w = m.weaponById[line.weapon] ?? {};
-        out.push(`<div class="aad-split-row" id="SplitRow_${escHtml(line.weapon + suffix)}" data-line="${li}"><span>${escHtml(gstr(gget(w, 'name', line.weapon)))}</span> <button data-ui="aad-count" data-group="${gi}" data-line="${li}" data-delta="-1"${line.count <= 0 || !opts.mine ? ' disabled' : ''}>−</button><span class="aad-count" id="Count_${escHtml(line.weapon + suffix)}">${line.count}</span><button data-ui="aad-count" data-group="${gi}" data-line="${li}" data-delta="1"${line.count >= g.models.length || !opts.mine ? ' disabled' : ''}>+</button> <button data-ui="aad-line-target" data-group="${gi}" data-line="${li}" id="LineTarget_${escHtml(line.weapon + suffix)}" title="Click to send this row's models at a different target"${ids.length < 2 || !opts.mine ? ' disabled' : ''}>→ ${escHtml(m.targetName(line.target))}</button></div>`);
+        out.push(`<div class="aad-split-row" id="SplitRow_${escHtml(line.weapon + suffix)}" data-line="${li}"><span>${escHtml(gstr(gget(w, 'name', line.weapon)))}</span> <button data-ui="aad-count" data-group="${gi}" data-line="${li}" data-delta="-1"${line.count <= 0 || !opts.mine ? ' disabled' : ''}>−</button><span class="aad-count" id="Count_${escHtml(line.weapon + suffix)}">${line.count}</span><button data-ui="aad-count" data-group="${gi}" data-line="${li}" data-delta="1"${line.count >= g.models.length || !opts.mine ? ' disabled' : ''}>+</button> <button data-ui="aad-line-target" data-group="${gi}" data-line="${li}" id="LineTarget_${escHtml(line.weapon + suffix)}" title="Click to send this row's models at a different target"${m.splitTargets(gi).length < 2 || !opts.mine ? ' disabled' : ''}>→ ${escHtml(m.targetName(line.target))}</button></div>`);
       });
       out.push('</div>');
     }
