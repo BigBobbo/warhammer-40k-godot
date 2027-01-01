@@ -13,6 +13,8 @@
 set -u
 cd "$(dirname "$0")/.."
 job=$1; minutes=$2; kind=$3; first=$4; shift 4
+# a bigger nursery for short-lived objects: the same games, some 5% sooner with every core busy
+export NODE_OPTIONS="--max-semi-space-size=128 ${NODE_OPTIONS:-}"
 work=${FARM_WORK:-/tmp/new-ai-farm}/$job; mkdir -p "$work" farm; rm -f "$work/STOP"
 end=$(($(date +%s) + minutes * 60)); cores=$(nproc)
 run() {

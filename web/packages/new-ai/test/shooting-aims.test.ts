@@ -1,5 +1,6 @@
 // What the shooting expert lists, and how good it thinks a volley is: no [ONE SHOT] weapon twice (24.26), and the game's own
 // answer about cover (13.08), close quarters (10.06), a target in a fight (17.03) and indirect fire (10.07).
+import { gunList } from '@w40k/engine/rules';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { previewAttack } from '@w40k/engine/attack';
@@ -55,7 +56,8 @@ function stand(at: Places, unit: string, terrain: Dict[] = [], flags: Record<str
       const a = all.find((x) => x.weapon.name === gun && x.target.id === target)!;
       assert.ok(a, `${gun} at ${target}: ${all.map((x) => `${x.weapon.name} at ${x.target.id}`)}`);
       const shown = previewAttack(env, unit, target, a.weapon.id, rules.state as Dict, {}) as Dict;
-      return { mean: a.damage.mean, should: damageOf(a.weapon, a.models.length, asTarget(a.target), c).mean, plain: damageOf(a.weapon, a.models.length, asTarget(a.target)).mean, shown };
+      const guns = gunList(rules.state as Dict, unit, a.weapon.id, a.models).length; // every copy a model carries fires
+      return { mean: a.damage.mean, guns, should: damageOf(a.weapon, guns, asTarget(a.target), c).mean, plain: damageOf(a.weapon, guns, asTarget(a.target)).mean, shown };
     },
   };
 }
@@ -109,6 +111,7 @@ test('-1 to hit for a vehicle in a fight; 17.03: and at a vehicle that is in one
   near(locked.mean, locked.should, 'locked in a fight');
   const wagon: Places = { [RAIDER]: [[20, 20]], [WAGON]: [[20, 40]] };
   const alone = stand(wagon, RAIDER).look('Godhammer Lascannon', WAGON, {});
+  assert.equal(alone.guns, 2, 'the Land Raider has two Godhammer lascannons');
   near(alone.mean, alone.should, 'wagon on its own');
   const fought = stand({ ...wagon, [SQUAD]: [[20, 45.5]] }, RAIDER).look('Godhammer Lascannon', WAGON, { hit: -1 });
   assert.equal(fought.shown.hit_modifier, -1);
