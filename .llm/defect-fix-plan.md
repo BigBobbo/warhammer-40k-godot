@@ -2715,6 +2715,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | R2 | fixed (FIXED_DEFECT_IDS) | `engine/preview/charge.ts`; `engine/rules/charge.ts ×6` | `engine/test/charge-distance-array-paths.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
 | R5 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/codex/hooks.ts`; `engine/rules/movetypes/charge-move.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
 | SIM-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/other.ts ×2`; `sim/metrics.ts ×2` | `engine/test/custodes-unleash-command.test.ts`; `sim/test/metrics.test.ts` (+1) |
+| SNAP-CRIT | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×2` | `engine/test/snap-no-crit.test.ts` |
 | U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
 | U3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts`; `engine/codex/custodes/abilities.ts`; `engine/codex/orks/abilities.ts` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u3.test.ts` |
 | X1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×2` | `engine/test/xenos-hunter-auto-fixed.test.ts` |
@@ -2809,3 +2810,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 - **Godot**: offers Advance (D6"), a charge (2D6"), pile-in and consolidation (3"). Unchanged.
 - **Fix (web)**: `engine/src/rules/immobile.ts cannotBeMoved`, behind `!godotDefect(ctx,'IMMOBILE-MOVE')`: the movement types (normal, advance, fall back, charge, surge, pile in, consolidation), `canUnitCharge` / `eligibleToCharge`, Heroic Intervention, consolidation and overrun pile-in, reactive moves, Scout moves (also with Scouts on board). Only Remain Stationary is offered. `new-ai/src/facts` reads its Move as 0 and no longer counts it as a charge threat. Test `engine/test/immobile-units.test.ts`. In FIXED_DEFECT_IDS.
 - **Not changed**: the declaration is not offered at all, though 11.02 lists no such bar; its charge move could never be made.
+
+#### SNAP-CRIT — snap-shooting hits count as critical hits
+- **Rule**: 15.09 Snap Shooting: "Each attack only hits on an unmodified hit roll of 6 (irrespective of the attacking weapon's BS characteristic or any modifiers). Those hits are not critical hits." 10.07 (indirect shooting) has no such sentence.
+- **Found**: review of the new AI's Fire Overwatch moves (2027-01-01).
+- **Godot**: clamps the critical hit threshold to 6+, so every Overwatch hit is critical: [LETHAL HITS] auto-wounds and [SUSTAINED HITS] adds hits on all of them. Unchanged.
+- **Fix (web)**: `engine/src/attack/ranged.ts`, behind `!godotDefect(ctx,'SNAP-CRIT')`: an attack of a snap shot is never a critical hit (Dakkastorm does not make one either). This includes hits on a lower number a rule allows (Sentinel Protocols). The roll is still a hit. `new-ai/src/facts/attack.ts damageOf` with `sixes` counts no critical hits. Test `engine/test/snap-no-crit.test.ts`. In FIXED_DEFECT_IDS.
