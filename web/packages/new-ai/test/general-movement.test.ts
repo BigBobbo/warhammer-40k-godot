@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createCrowd } from '../src/cards/lanes.ts';
 import { createGeneralJudge, createGeneralMoveModel, redact } from '../src/index.ts';
 import type { GeneralMoveWeights, Judge, MoveModel } from '../src/index.ts';
 import { cardsOf, dealer } from '../src/cards/build.ts';
@@ -86,14 +87,33 @@ test('the quick network says what the plainest one says', () => {
   const cards = cardsOf(now);
   const [mine, theirs] = [cards[1], cards[2]];
   const position = run(m.position, [...army(mine), ...army(theirs), ...pile('goal', mine.goals, 4, true), ...pile('area', mine.areas, 6, false), ...tidy(k.scale.battle, mine.battle)], true);
-  const score = createGeneralMoveModel(k).scorer(now)!;
-  for (const b of ours) {
+  for (const one of [false, true]) for (const b of ours) {
+    const score = createGeneralMoveModel(k, null, one).scorer(now)!;
     const at = forward(b, 5);
     const [before, after] = [unit(dealer(now).unit(b)), unit(dealer(withBodies(now, [[b.id, at]])).unit(at))];
     const move = new GeneralReader(now, b).read(at, 'NORMAL', false, everything).move;
     const slow = run(m.head, [...position, ...before, ...after, ...after.map((x, i) => x - before[i]!), ...tidy(k.moveScale, move)], false)[0]!;
     assert.ok(Math.abs(slow - score(b, at, 'NORMAL', false, everything)) < 1e-4, `${b.name}: ${slow} and ${score(b, at, 'NORMAL', false, everything)}`);
   }
+});
+
+test('the networks read side by side say what they say one after the other', () => {
+  const sets: GeneralMoveWeights[] = [1, 2, 5, 9].map((n) => ({ ...madeUpMoves(3), members: Array.from({ length: n }, (_, i) => madeUpMoves(3 + i).members[0]!) }));
+  for (const f of trained) { const k = JSON.parse(readFileSync(file(f), 'utf8')) as GeneralMoveWeights; if (!k.judge) sets.push(k); }
+  assert.ok(createCrowd(sets[0]!, sets[0]!.members), 'the quick way works here');
+  let most = 0;
+  for (const k of sets) {
+    const [quick, slow] = [createGeneralMoveModel(k).scorer(now)!, createGeneralMoveModel(k, null, true).scorer(now)!];
+    for (const b of now.bodies.values()) {
+      if (!onTable(b)) continue;
+      for (const inches of [0, 3, 8]) {
+        const at = inches === 0 ? b : forward(b, inches);
+        const [x, y] = [quick, slow].map((f) => f(b, at, inches === 0 ? 'STAY' : 'NORMAL', false, everything));
+        most = Math.max(most, Math.abs(x! - y!));
+      }
+    }
+  }
+  assert.ok(most < 1e-4, `up to ${most} apart`);
 });
 
 test('weights for other cards are refused', () => {
