@@ -114,6 +114,9 @@ function drop(what: string, why: string): null {
   return null;
 }
 
+/** Once-a-battle calls: when to make one is the model's decision, never taken because it is free. */
+const CALLS: ReadonlySet<string> = new Set(['CALL_WAAAGH', 'PLANT_WAAAGH_BANNER', 'USE_HOWLING_ONSLAUGHT']);
+
 const DOCTRINE: Readonly<Record<string, CommandKind>> = { devastator: 'doctrine: shoot after advancing', assault: 'doctrine: charge after advancing', tactical: 'doctrine: act after falling back' };
 
 const say = (look: Look, a: Dict): Dict => { const { description: _d, ...rest } = a; return { ...rest, player: rest.player ?? look.seat }; };
@@ -202,7 +205,8 @@ function commandIdeas(look: Look): Idea[] {
       }
       case 'SKIP_COMBAT_DOCTRINE': out.push(tried(look, 'no doctrine', { kind: 'no doctrine' }, [say(look, a)])); break;
       case 'USE_UNLEASH_THE_LIONS': out.push(tried(look, `split: ${b?.name ?? id}`, { kind: 'stratagem', ...who }, [say(look, a)])); break;
-      case 'END_COMMAND': if (!testing) out.push(idea(look, 'command phase done', { kind: 'end' }, [say(look, a)])); break;
+      // 'Not now' for a once-a-battle call is ending the phase, so that is on the list beside one even while tests are open (it takes them).
+      case 'END_COMMAND': if (!testing || look.offers.some((x) => CALLS.has(String(x.type)))) out.push(idea(look, 'command phase done', { kind: 'end' }, [say(look, a)])); break;
       default: if (!LEFT_OUT.has(type)) drop(type, 'no kind of move for it');
     }
   }

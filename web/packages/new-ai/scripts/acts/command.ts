@@ -38,7 +38,9 @@ export const commandHook: Hook = {
     // today's list, in the model's plans: its own option for today's score, ours (the expected battle) for the play-out
     const today = options.flatMap((option) => { const i = ideas.find((x) => sent(x.option) === sent(option)); return i ? [{ plan: i.plan, option }] : []; });
     const mix = ideas.length <= ALL ? { ...ask.mix, first: ALL, grid: ALL } : ask.mix;
-    const stay = ideas.find((i) => STAY.has(i.plan.kind)) ?? null;
+    // beside a call, 'not now' is ending the phase: after any other step today's expert, playing on, makes the call at once
+    const call = ideas.some((i) => i.plan.kind === 'call');
+    const stay = (call ? ideas.find((i) => i.plan.kind === 'end' || i.plan.kind === 'no stratagem') : undefined) ?? ideas.find((i) => STAY.has(i.plan.kind)) ?? null;
     const moves = mixed({ ...ask, mix }, { today, list: ideas, stay }).map((m) => {
       const ours = ask.legal(ideas.find((i) => i.plan === m.plan)?.option ?? m.option);
       return ours ? { ...m, option: ours } : m;
