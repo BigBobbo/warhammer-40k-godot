@@ -29,6 +29,7 @@
 {"seed":16520028,"board":"A","first":"orks","factions":["wolves","wolves"],"asCustodes":[59,57],"asOrks":[46,71],"ended":true,"seconds":[148,123]}
 {"seed":16520029,"board":"B","first":"custodes","factions":["custodes","wolves"],"asCustodes":[67,58],"asOrks":[57,65],"ended":true,"seconds":[49,48]}
 {"seed":16520030,"board":"C","first":"custodes","factions":["orks","orks"],"asCustodes":[58,67],"asOrks":[44,73],"ended":true,"seconds":[90,61]}
+{"seed":16520031,"board":"A","first":"custodes","factions":["custodes","wolves"],"asCustodes":[57,57],"asOrks":[41,65],"ended":true,"seconds":[80,70]}
 {"seed":16522000,"board":"B","first":"orks","factions":["marines","wolves"],"asCustodes":[71,57],"asOrks":[53,55],"ended":true,"seconds":[161,157]}
 {"seed":16522001,"board":"C","first":"orks","factions":["wolves","wolves"],"asCustodes":[24,84],"asOrks":[78,49],"ended":true,"seconds":[56,73]}
 {"seed":16522002,"board":"A","first":"orks","factions":["wolves","wolves"],"asCustodes":[53,45],"asOrks":[75,37],"ended":true,"seconds":[94,91]}
@@ -60,6 +61,7 @@
 {"seed":16522028,"board":"disruption_vs_disruption_c","first":"custodes","factions":["orks","wolves"],"asCustodes":[20,76],"asOrks":[72,39],"ended":true,"seconds":[92,84]}
 {"seed":16522029,"board":"A","first":"custodes","factions":["wolves","wolves"],"asCustodes":[55,53],"asOrks":[65,33],"ended":true,"seconds":[117,102]}
 {"seed":16522030,"board":"take_and_hold_vs_priority_assets_b","first":"orks","factions":["marines","wolves"],"asCustodes":[47,64],"asOrks":[70,61],"ended":true,"seconds":[132,125]}
+{"seed":16522031,"board":"purge_the_foe_vs_disruption_c","first":"orks","factions":["wolves","orks"],"asCustodes":[48,48],"asOrks":[36,54],"ended":true,"seconds":[94,99]}
 {"seed":16524000,"board":"take_and_hold_vs_take_and_hold_a","first":"orks","factions":["wolves","wolves"],"asCustodes":[87,23],"asOrks":[33,70],"ended":true,"seconds":[119,110]}
 {"seed":16524001,"board":"B","first":"orks","factions":["wolves","custodes"],"asCustodes":[57,50],"asOrks":[50,56],"ended":true,"seconds":[17,16]}
 {"seed":16524002,"board":"C","first":"custodes","factions":["custodes","wolves"],"asCustodes":[54,57],"asOrks":[47,56],"ended":true,"seconds":[58,49]}
@@ -88,6 +90,8 @@
 {"seed":16524025,"board":"purge_the_foe_vs_disruption_b","first":"custodes","factions":["custodes","wolves"],"asCustodes":[30,57],"asOrks":[59,35],"ended":true,"seconds":[102,97]}
 {"seed":16524026,"board":"C","first":"custodes","factions":["wolves","marines"],"asCustodes":[54,60],"asOrks":[75,53],"ended":true,"seconds":[177,190]}
 {"seed":16524027,"board":"A","first":"orks","factions":["orks","wolves"],"asCustodes":[61,46],"asOrks":[43,75],"ended":true,"seconds":[54,62]}
+{"seed":16524028,"board":"reconnaissance_vs_reconnaissance_b","first":"orks","factions":["wolves","marines"],"asCustodes":[44,51],"asOrks":[53,47],"ended":true,"seconds":[102,75]}
+{"seed":16524029,"board":"C","first":"orks","factions":["custodes","marines"],"asCustodes":[63,50],"asOrks":[58,73],"ended":true,"seconds":[40,43]}
 {"seed":16526000,"board":"C","first":"custodes","factions":["custodes","custodes"],"asCustodes":[51,73],"asOrks":[67,32],"ended":true,"seconds":[44,42]}
 {"seed":16526001,"board":"take_and_hold_vs_take_and_hold_a","first":"custodes","factions":["wolves","wolves"],"asCustodes":[38,66],"asOrks":[51,51],"ended":true,"seconds":[135,146]}
 {"seed":16526002,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[71,31],"asOrks":[39,68],"ended":true,"seconds":[27,24]}
@@ -117,3 +121,4 @@
 {"seed":16526026,"board":"B","first":"custodes","factions":["marines","orks"],"asCustodes":[64,62],"asOrks":[65,59],"ended":true,"seconds":[136,111]}
 {"seed":16526027,"board":"C","first":"orks","factions":["wolves","custodes"],"asCustodes":[70,40],"asOrks":[48,61],"ended":true,"seconds":[57,46]}
 {"seed":16526028,"board":"A","first":"custodes","factions":["wolves","orks"],"asCustodes":[60,66],"asOrks":[80,57],"ended":true,"seconds":[137,163]}
+{"seed":16526029,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[84,26],"asOrks":[68,57],"ended":true,"seconds":[88,112]}
