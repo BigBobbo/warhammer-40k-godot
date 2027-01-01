@@ -113,7 +113,10 @@ test('the same move in another position gets another score', () => {
 });
 
 test('the card of a move tells the truth about the hand after it, and nothing of the cards to come', () => {
-  const model = createActModel('command', madeUpActs(11, card));
+  // made-up weights with every number of the move let through (some are shut off at random, and two cards may differ in just those)
+  const made = madeUpActs(11, card);
+  const open = Buffer.from(new Float32Array(made.actNames.length).fill(1).buffer).toString('base64');
+  const model = createActModel('command', { ...made, actScale: [made.actScale[0], made.actScale[1], open] });
   const done = { discards: 0, ends: 0, turned: 0, checked: 0, paused: 0 };
   // games until one has had a turn that stopped to ask before it ended
   for (const seed of SEEDS) {
@@ -198,26 +201,16 @@ test('with no weights the command expert is as it was', () => {
 
 test('a once-a-battle call is the model\'s decision: use it now, or end the phase without it', () => {
   const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
-  const room = newRoom({ board: 'B', first: 'custodes', seed: 3, lists }, true);
-  room.start();
-  // these made-up weights: the game they play comes to the offer
-  const model = createActModel('command', madeUpActs(12, card));
-  let asked: { ideas: Idea[]; chosen: string[] } | null = null;
-  const seats = ([1, 2] as const).map((seat) => {
-    const expert = createCommandExpert({ model });
-    const command: Expert = { ...expert, suggest: (look) => {
-      const out = expert.suggest(look);
-      if (look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) asked ??= { ideas: commandIdeasFor(look, null), chosen: out.map((o) => o.label) };
-      return out;
-    } };
-    return { ai: new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command } })), host: roomHost(room, seat) };
+  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (look, d) => {
+    if (d !== null || !look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+    const ideas = commandIdeasFor(look, null);
+    // any model: which weights it has makes no difference to what is on the list and what it chooses from
+    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)) }).suggest(look).map((o) => o.label);
+    assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
+    assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
+    assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
+    return true;
   });
-  for (let n = 0; n < 4000 && !asked && seats.some((s) => s.ai.act(s.host)); n++);
-  assert.ok(asked, 'Howling Onslaught was never offered');
-  const { ideas, chosen } = asked as { ideas: Idea[]; chosen: string[] };
-  assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
-  assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
-  assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
 });
 
 test('ending the phase with battle-shock tests still open shows the tests it takes', () => {
@@ -236,23 +229,24 @@ test('ending the phase with battle-shock tests still open shows the tests it tak
 });
 
 /** Plays two brains with the model in the command seat until `found` says so; `change` may alter the new game first. */
-function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): { refused: number } {
-  const room = newRoom(setup, true);
-  change(room.state as Dict);
-  room.start();
-  // these made-up weights: the games they play come to the positions asked for
-  const model = createActModel('command', madeUpActs(12, card));
-  let done = false;
-  let refused = 0;
-  const seats = ([1, 2] as const).map((seat) => {
-    const expert = createCommandExpert({ model });
-    const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
-    const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command }, onRefused: () => { refused++; } }));
-    return { ai, host: roomHost(room, seat) };
-  });
-  for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
-  assert.ok(done, 'the position never came up');
-  return { refused };
+function untilCommand(setup: Parameters<typeof newRoom>[0], found: (look: Look, d: Decision | null) => boolean, change: (state: Dict) => void = () => {}): void {
+  // which positions a game comes to depends on the made-up weights and on the rules: several are tried
+  for (let weights = 12; weights < 24; weights++) {
+    const room = newRoom(setup, true);
+    change(room.state as Dict);
+    room.start();
+    const model = createActModel('command', madeUpActs(weights, card));
+    let done = false;
+    const seats = ([1, 2] as const).map((seat) => {
+      const expert = createCommandExpert({ model });
+      const command: Expert = { ...expert, suggest: (look) => { done ||= found(look, null); return expert.suggest(look); }, answer: (look, d) => { done ||= found(look, d); return expert.answer!(look, d); } };
+      const ai = new NewAiSeat(createBrain({ data: room.ctx.data as never, seat, seed: seat, experts: { movement: quickMovement(), command } }));
+      return { ai, host: roomHost(room, seat) };
+    });
+    for (let n = 0; n < 6000 && !done && seats.some((s) => s.ai.act(s.host)); n++);
+    if (done) return;
+  }
+  assert.fail('the position never came up');
 }
 
 test('Unleash the Lions splits the unit: nobody is expected to die of it', () => {

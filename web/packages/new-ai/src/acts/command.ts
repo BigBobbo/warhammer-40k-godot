@@ -215,6 +215,15 @@ function run(look: Look, actions: readonly Dict[]): Run | string {
 const THROWS = 48;
 export const diced: Map<string, number> = new Map();
 
+/** The same for the end of the turn: what is booked and which cards go is no throw of dice (the enemy's turn, which begins, rolls them). */
+function ended(look: Look, actions: readonly Dict[]): Seen | null {
+  const seeds = look.rules.ctx.seeds;
+  const counter = seeds.counter;
+  const got = run(look, actions);
+  seeds.counter = counter;
+  return typeof got === 'string' ? drop(String(actions[0]?.type), `refused: ${got}`) : got;
+}
+
 /**
  * What the engine makes of these actions. A move that rolls dice (it draws from the engine's dice) is tried with the same
  * throws at every listing: `patches` is then what is expected, and `ways` what the throws came to, each with its chance.
@@ -357,7 +366,7 @@ function endIdeas(look: Look): Idea[] {
     const type = String(a.type);
     if (type === 'END_SCORING') {
       // The card of the move says what is booked now; the judge keeps looking at the cards in hand, as it does today.
-      const got = seen(look, [say(look, a)]);
+      const got = ended(look, [say(look, a)]);
       out.push(idea(look, 'end the turn', { kind: 'end', ...(got ? booked(got) : {}) }, [say(look, a)], [{ p: 1, world: look.world }]));
     } else if (type === 'HOLD_SECONDARY') {
       continue; // listed below, together with the end of the turn
@@ -377,7 +386,7 @@ function endIdeas(look: Look): Idea[] {
   for (const a of waiting) holds = holds.concat(holds.map((h) => [...h, a]));
   for (const held of end ? holds.slice(1) : []) {
     const actions = [...held, end!].map((a) => say(look, a));
-    const got = seen(look, actions);
+    const got = ended(look, actions);
     if (!got) continue;
     const ids = held.map((a) => String(a.mission_id));
     const names = ids.map((id) => String(cards.find((c) => c.id === id)?.name ?? id)).join(', ');
