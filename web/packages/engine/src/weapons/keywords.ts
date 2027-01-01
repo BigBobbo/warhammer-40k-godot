@@ -95,8 +95,8 @@ export function isLanceWeapon(weaponId: string, board: Dict, tables: WeaponTable
   return profileHas(getWeaponProfile(weaponId, board, tables), 'lance', (kw) => toUpper(kw) === 'LANCE', board);
 }
 
-export function hasExtraAttacks(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'extra attacks', (kw) => toLower(kw).includes('extra attacks'), board);
+export function hasExtraAttacks(weaponId: string, board: Dict, tables: WeaponTables = {}, unitId = ''): boolean {
+  return profileHas(getWeaponProfile(weaponId, board, tables, unitId), 'extra attacks', (kw) => toLower(kw).includes('extra attacks'), board);
 }
 
 /** RulesEngine.weapon_data_has_extra_attacks: the same test on a raw weapon dict. */
