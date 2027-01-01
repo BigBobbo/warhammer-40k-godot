@@ -23,11 +23,12 @@ type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 
 const room = newRoom({ board: 'A', first: 'custodes', seed: 1, lists: ['sm11e_codex_test', 'multiple_orkasms'] });
 const SQUAD = 'U_HEAVY_INTERCESSOR_SQUAD_A';
+const MONSTER = 'U_CAPTAIN_A';
 const [GROTS, WAGON] = ['U_GRETCHIN_A', 'U_GUNWAGON_A'];
 const row = (x: number, y: number, n: number): [number, number][] => Array.from({ length: n }, (_, i) => [x + i * 1.5, y]);
 
 /** Only these units, their models at these inches, in player 1's Shooting phase. */
-function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = []) {
+function stand(at: Record<string, readonly (readonly [number, number])[]>, terrain: Dict[] = [], change: (s: Dict) => void = () => {}) {
   const s = structuredClone(room.state) as Dict;
   s.board.terrain_features = terrain;
   for (const u of Object.values(s.units) as Dict[]) {
@@ -37,6 +38,7 @@ function stand(at: Record<string, readonly (readonly [number, number])[]>, terra
     u.models.forEach((m: Dict, i: number) => { m.alive = Boolean(p?.[i]); m.position = p?.[i] ? { x: p[i]![0] * PX, y: p[i]![1] * PX } : null; });
   }
   Object.assign(s.meta, { phase: 8, battle_round: 2, active_player: 1 });
+  change(s);
   const rules = new Rules(room.ctx.data as never, s as never);
   const world = readWorld(rules.ctx, rules.state as never, tableOf(s.board), undefined, true);
   const offers = [{ type: 'SELECT_SHOOTER', actor_unit_id: SQUAD }, { type: 'SKIP_UNIT', actor_unit_id: SQUAD }, { type: 'END_SHOOTING' }];
@@ -62,6 +64,20 @@ test('every listed and random plan gives a gun one target, and the rules accept 
   const plans = [...shotIdeas(look, b), ...anyShots(look, b, 40, random)];
   assert.ok(plans.length > 10);
   for (const o of plans) { oneTargetEach(b, o); const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
+});
+
+// 03.03 / 19.03: a model has only its own keywords (Mozrog with Squighog Boyz); the engine refuses a mix unless the unit's own models may
+test('an attached MONSTER does not let the others mix pistols with their guns', () => {
+  const look = stand({ [SQUAD]: row(10, 10, 5), [MONSTER]: [[10, 12]], [GROTS]: row(10, 18, 11), [WAGON]: row(30, 20, 1) }, [], (s) => {
+    s.units[SQUAD].attachment_data = { attached_characters: [MONSTER] };
+    s.units[MONSTER].attached_to = SQUAD;
+    s.units[MONSTER].meta.keywords = [...s.units[MONSTER].meta.keywords, 'MONSTER'];
+  });
+  const b = look.world.bodies.get(SQUAD)!;
+  assert.ok(b.stats.keywords.has('MONSTER') && b.stats.ranged.some((c) => c.weapon.closeQuarters && c.models.length > 1), 'there is something to mix up');
+  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
+  assert.ok(plans.length > 10);
+  for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
 test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {

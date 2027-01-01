@@ -10,7 +10,7 @@ import type { Damage, Weapon } from '../facts/attack.ts';
 import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
 import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
-import { asTarget, has, isBig, onTable } from '../facts/world.ts';
+import { asTarget, has, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import { bestActs } from '../acts/part.ts';
 import type { Idea } from '../acts/part.ts';
@@ -92,9 +92,7 @@ export function aims(look: Look, b: Body): Aim[] {
 function shots(look: Look, prices: Prices, b: Body): Option[] {
   const all = aims(look, b);
   if (all.length === 0) return [];
-  // 03.03 / 19.03: a model has only its own keywords, so an attached MONSTER does not let the others mix pistols and guns.
-  // The engine asks the unit's own (bodyguard) keywords; b.stats has those of every attached unit as well.
-  const big = (((look.rules.state as Dict).units[b.id]?.meta?.keywords ?? []) as string[]).some((k) => ['MONSTER', 'VEHICLE'].includes(String(k).toUpperCase()));
+  const big = mixes(look, b);
   const targets = [...new Set(all.map((a) => a.target))];
   const seen = new Set<string>();
   const out: Option[] = [];
@@ -123,6 +121,10 @@ function shots(look: Look, prices: Prices, b: Body): Option[] {
   }
   return out;
 }
+
+// 03.03 / 19.03: a model has only its own keywords, so an attached MONSTER does not let the others mix pistols and guns.
+// The engine asks the unit's own (bodyguard) keywords; b.stats has those of every attached unit as well.
+const mixes = (look: Look, b: Body): boolean => (((look.rules.state as Dict).units[b.id]?.meta?.keywords ?? []) as string[]).some((k) => ['MONSTER', 'VEHICLE'].includes(String(k).toUpperCase()));
 
 /** One target per gun. With `split`, a gun only joins in while the target is still likely to live. */
 export function choose(prices: Prices, all: readonly Aim[], main: Body, split: boolean, big: boolean): Aim[] {
@@ -251,8 +253,8 @@ function gunsOf(all: readonly Aim[]): Gun[] {
 type Hand = readonly (readonly [Gun, Aim | null])[];
 
 /** 24.07: a model fires its [CLOSE-QUARTERS] weapons or its others; a MONSTER or VEHICLE may fire both. The unit-wide choices. */
-function sides(b: Body, guns: readonly Gun[]): Gun[][] {
-  if (isBig(b)) return [[...guns]];
+function sides(big: boolean, guns: readonly Gun[]): Gun[][] {
+  if (big) return [[...guns]];
   const both = new Set(guns.filter((g) => g.cq).map((g) => g.model).filter((m) => guns.some((g) => g.model === m && !g.cq)));
   if (both.size === 0) return [[...guns]];
   return [guns.filter((g) => !(g.cq && both.has(g.model))), guns.filter((g) => !(!g.cq && both.has(g.model)))];
@@ -355,7 +357,7 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
 /** The ways the model may share a unit's guns. */
 export function shotIdeas(look: Look, b: Body): Option[] {
   const plans = new Map<string, Aim[]>();
-  const choices = sides(b, gunsOf(aims(look, b))).filter((g) => g.length > 0);
+  const choices = sides(mixes(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
   for (const guns of choices) {
     const groups = alike(guns);
     const ways = groups.reduce((n, g) => n * choose2(g.length + g[0]!.at.length, g[0]!.at.length), 1);
@@ -376,10 +378,11 @@ export function anyShots(look: Look, b: Body, count: number, random: () => numbe
   const guns = gunsOf(aims(look, b));
   if (guns.length === 0) return [];
   const plans: Aim[][] = [];
+  const big = mixes(look, b);
   for (let i = 0; i < count; i++) {
     const close = new Map<string, boolean>();
     for (const g of guns) if (!close.has(g.model)) close.set(g.model, guns.some((x) => x.model === g.model && !x.cq) ? guns.some((x) => x.model === g.model && x.cq) && random() < 0.3 : true);
-    const plan = rows(guns.map((g) => [g, (!isBig(b) && g.cq !== close.get(g.model)) || random() < SILENT ? null : g.at[Math.floor(random() * g.at.length)]!] as const));
+    const plan = rows(guns.map((g) => [g, (!big && g.cq !== close.get(g.model)) || random() < SILENT ? null : g.at[Math.floor(random() * g.at.length)]!] as const));
     if (plan.length > 0) plans.push(plan);
   }
   return firing(look, b, plans);
