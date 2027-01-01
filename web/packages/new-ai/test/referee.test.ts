@@ -279,3 +279,34 @@ test("CALISTUS gives 2\" more only to a Solar Watch unit that used it", () => {
   r.saw({ type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'cus11e_katah_calistus', target_unit_id: PROSECUTORS }, sisters);
   assert.match(r.breaches.join(), /Martial Ka'tah: CALISTUS/);
 });
+
+// 12.08 "closer to the closest selected enemy unit": an enemy the player could not pick (over 3" from the unit) does not count
+catches('a consolidating model that closes on no enemy it may pick', /ends closer to the closest/, (broken) => {
+  const before = table({ [BOYZ]: [[10, 30], [8.5, 31.5]], [PROSECUTORS]: [[13.26, 30]], [ALLARUS]: [[8.5, 36.05]] });
+  const r = new Referee(before);
+  const after = structuredClone(before);
+  const to = broken ? { x: 8.5 * 40, y: 33 * 40 } : { x: 10.5 * 40, y: 31.2 * 40 };
+  after.units[BOYZ].models[1].position = to;
+  r.saw({ type: 'CONSOLIDATE', unit_id: BOYZ, movements: { '1': to } }, after);
+  return r.breaches;
+});
+
+// GUN-COPIES and LEADER-WEAPON: what the engine may write that the referee has to read
+catches('more guns of one name aimed than the model has', /04.01 a weapon shoots once/, (bad) => {
+  const s = table({ [WAGON]: [[X + 1, Y + 1]], [PROSECUTORS]: row(X + 1, Y + 8, 4), [ALLARUS]: row(X + 7, Y + 8, 2) });
+  s.units[WAGON].meta.wargear = ['4x Big shoota'];
+  const m = s.units[WAGON].models[0].id;
+  const r = new Referee(s);
+  r.saw({ type: 'SHOOT', actor_unit_id: WAGON, payload: { assignments: [
+    { weapon_id: 'big_shoota_ranged', target_unit_id: PROSECUTORS, model_ids: [m, m], counted: true },
+    { weapon_id: 'big_shoota_ranged', target_unit_id: ALLARUS, model_ids: bad ? [m, m, m] : [m, m], counted: true },
+  ] } }, s);
+  return r.breaches;
+});
+catches('an attached character\'s own gun that it does not have', /no such ranged weapon/, (bad) => {
+  const s = table({ [WAGON]: [[X + 1, Y + 1]], [PROSECUTORS]: row(X + 1, Y + 8, 4) });
+  const r = new Referee(s);
+  const m = s.units[WAGON].models[0].id;
+  r.saw({ type: 'SHOOT', actor_unit_id: WAGON, payload: { assignments: [{ weapon_id: `${bad ? 'NOBODY' : WAGON}~big_shoota_ranged`, target_unit_id: PROSECUTORS, model_ids: [m] }] } }, s);
+  return r.breaches;
+});
