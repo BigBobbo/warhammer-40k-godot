@@ -382,6 +382,31 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 - 03:15 UTC: a second round of lessons on 16 helpers (`st-1b` to `st-4b`, `st-11b` to `st-22b`, seeds 10NN0500) when their present jobs are done, so that there is one strong try instead of an early weak one.
   The candidate is trained at about 05:45 UTC on every lesson that is in by then; the exam is every `sx-*`, `sd-*` and `su-exam-*` game that is in at that moment.
 
+- 03:45 UTC, second trial on 8,340 lessons, leaving games out: same choice 15.3 to 15.4%, today 12.5% (+2.9, +1.9 to +3.9); win chance above today's choice +0.56% (+0.23 to +0.89). Trial matches with the first
+  trial model at keep 6, whole games: 450 games, about 48.5% wins, so nothing to see yet. Whole games are too noisy to choose settings with, so the number kept (2, 6, 15 or 40) is chosen with
+  `scripts/match.ts --rounds=1` (the judge says who is ahead after round 1; jobs `kr*`, helpers 1 to 4, same seeds), with nine nets trained on the 8,340 (`general-setup-0.json`). Check 3 stays whole games.
+
+- 04:45 UTC: a sweep of 1,660 crowded armies still found 4 that got stuck (pairs of big models, long ovals counted as circles). Fixed again (1.248.4): when no rough plan has room for all bulky units, the zone is
+  packed with the real placement tool, and plans that fit are remembered for the next unit.
+- Which judge rates the few places does not matter: the player's and the general judge, with four fill-ins of the rest each, have the same correlation with the play-outs (0.135 and 0.138 on 628 deployments; the
+  same fill-ins for every place 0.13 to 0.14). Quick matches so far (win chance after round 1): keep 1 47.8%, 2 50.7%, 6 52.2%, 15 50.4%, 40 48.1%, each about ±2.
+- Training settings (11,650 lessons, nine settings): +2.3 to +3.1 over today in same choice; no clear differences.
+
+- 04:47 UTC, before any exam result was read: helpers 8, 9 and 10 play lessons (`st-8b`, `st-9b`, `st-10b`) instead of their last exam jobs. More quick matches: keep 1 53.0% (±1.8), 2 50.9% (±1.1), 6 51.3% (±1.2),
+  15 49.4% (±1.4), 40 47.8% (±1.3): the more the judge may choose, the worse; the gain comes from the model.
+
+- 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
+
+- 05:00 UTC, final quick matches with the trial model: keep 1 51.2% (50.0 to 52.4), 2 50.7% (49.8 to 51.6), 6 50.9% (49.8 to 51.9), 15 49.4% (48.0 to 50.8), 40 47.6% (46.6 to 48.6).
+- 05:16 UTC, **taken back, never used**: for about 15 minutes the plan and `moves.ts` had lessons that also try three places the model itself likes best (`--favourites`). That may change what the model learns from,
+  which needs the user's approval first. Only a two-game trial was run with it, outside the lessons; no helper played it and no model was trained on it. The third round uses the agreed lessons, unchanged.
+  **Option for the user:** the model picks out of some 600 places while its lessons try about ten, so nothing tells it when a favourite of its own is a mistake; lessons with its own favourites would.
+- Averaging nine differently trained nets, 15,295 left-out lesson decisions: same choice 15.7% (+2.7 over today, 1.9 to 3.5; single nets +2.2 to +2.8); the judge alone on the same places 14.4%. So the candidate is nine nets averaged.
+
+- 05:20 UTC: helper 23 finished keep 1: 51.1% (50.1 to 52.1, 996 games); all: keep 1 51.1%, 2 50.7%, 6 50.9%, 15 49.2%, 40 47.6%. Trial model 3 (nine nets, 20,074 lessons) now plays quick matches with keep 1 and
+  keep 2 on the same fresh seeds (`ks1`, `ks2`, from 12300000). **Rule, fixed before any of them is in:** the candidate uses the keep with the higher win chance after round 1 there.
+  The expected gain is about 1%, so check 3 needs about 4,000 pairs of whole games.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
