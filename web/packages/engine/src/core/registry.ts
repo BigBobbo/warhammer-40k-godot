@@ -186,6 +186,8 @@ export interface SeatConfig {
   isAi(player: number): boolean;
   /** NetworkManager.is_networked(): roll-off seating is skipped online. */
   networked: boolean;
+  /** One device, but each seat decides only for itself (a new-AI seat): what the game asks both players it asks each about its own units (03.03). */
+  apart?: boolean;
 }
 
 export interface EngineOptions {

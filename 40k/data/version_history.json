@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.0",
+      "date": "2026-12-31",
+      "summary": "Web game: the new AI moves better, and no longer stops at the end of some turns",
+      "changes": [
+        "The new AI now moves its units with a small trained network that works for any army and list. In 854 test games with mixed lists it won 58% against the version before. The version that thinks ahead does not use it yet.",
+        "Games with the new AI no longer stand still when units of both players end a turn out of coherency: each player is now asked about their own units."
+      ]
+    },
+    {
       "version": "1.247.3",
       "date": "2026-12-31",
       "summary": "Web game: two rule fixes: healed models and Wind-Swift Evasion",

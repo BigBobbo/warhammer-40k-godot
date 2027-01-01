@@ -642,7 +642,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const sc = scatterRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...(sc ? [sc] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true || ctx.seats?.apart === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...(sc ? [sc] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
   // Godot side-panel sections (DecisionRequest.panel) last: the modal dialogs open over them.
   return all.some((r) => r.panel === true) ? [...all.filter((r) => r.panel !== true), ...all.filter((r) => r.panel === true)] : all;
 }
