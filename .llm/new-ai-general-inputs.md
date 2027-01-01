@@ -364,11 +364,23 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 
 - Lessons: jobs `st-*` (helpers 1 to 6), mixed lists, `--mix=3,2,2,2 --dice=1 --share=0.4`. About 12,000 deployments (first planned: 20,000; made smaller before any was played: a helper does about 6 a minute).
 - 2027-01-01, 01:42 UTC, before any exam game was read: six more helpers (11 to 16) play lessons too (`st-11` to `st-16`), then exam games. The exam may become larger than planned; its final size is written down before the look.
+- 01:50 UTC: everything that does not wait for something else runs at the same time, on 24 helpers: lessons (1 to 6, 11 to 16), exam games (7 to 10, 17 to 22; nobody looks at them) and trial trainings (23, 24; `training/trials.sh`, lessons only).
 - Exam, never trained on: jobs `sx-*` of mixed lists (about 12,000 deployments, same settings), and smaller ones of the default lists (`sd-*`) and the unseen units (`su-exam-*`).
+- First trial on 4,494 lessons (02:00 UTC), ten trainings that each leave a tenth of the games out: same choice as the harder thinking 14.6%, the deployment today's expert really makes 12.2% (+2.5, +1.1 to +3.8),
+  the judge alone on the same places, guides included, 14.0%. So a part of the lead comes from comparing more places, not from the model; the report says how much.
+- How many places go to the judge (2, 6 or 15) is chosen in trial matches with a trial model (`weights/general-setup-0.json`, jobs `kp*`, the same seeds for all three). They do not count for check 3.
 - One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
 - Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
 - Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
   default lists. The number of deployments that go to the judge is set on other games before that.
+
+- 2027-01-01, 03:10 UTC, found in the trial matches: seed 12004003 never got past deployment. Today's version gets stuck there too: its first big models left no room for a 150 mm base, and the rules know no way
+  out for a unit that can't be set up. Fixed in the deployment code for both versions (1.248.3): plans that leave a bulky unit out are dropped, and if all do, the zone is packed from a corner.
+  `scripts/crowded.ts` sets up only crowded armies, to look for more. Trial matches before this have one such seed.
+- 02:10 UTC: the networks now run side by side (1.248.2): movement about 2.7 times as fast, setup 1.7 times, same moves.
+
+- 03:15 UTC: a second round of lessons on 16 helpers (`st-1b` to `st-4b`, `st-11b` to `st-22b`, seeds 10NN0500) when their present jobs are done, so that there is one strong try instead of an early weak one.
+  The candidate is trained at about 05:45 UTC on every lesson that is in by then; the exam is every `sx-*`, `sd-*` and `su-exam-*` game that is in at that moment.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
