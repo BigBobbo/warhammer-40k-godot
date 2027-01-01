@@ -1,3 +1,5 @@
 {"seed":16182000,"board":"A","first":"orks","factions":["marines","orks"],"asCustodes":[87,73],"asOrks":[66,80],"ended":true,"seconds":[977,1329]}
+{"seed":16182001,"board":"B","first":"custodes","factions":["custodes","orks"],"asCustodes":[62,75],"asOrks":[78,60],"ended":true,"seconds":[537,906]}
 {"seed":16184000,"board":"disruption_vs_priority_assets_c","first":"custodes","factions":["marines","custodes"],"asCustodes":[87,45],"asOrks":[40,81],"ended":true,"seconds":[843,894]}
+{"seed":16184001,"board":"A","first":"custodes","factions":["marines","marines"],"asCustodes":[68,41],"asOrks":[60,66],"ended":true,"seconds":[1146,1309]}
 {"seed":16186000,"board":"B","first":"custodes","factions":["orks","custodes"],"asCustodes":[80,27],"asOrks":[57,85],"ended":true,"seconds":[1284,1069]}
