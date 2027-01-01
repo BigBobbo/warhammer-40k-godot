@@ -146,9 +146,10 @@ function deployment(look: Look): Option[] {
   const plans = layouts(look, telling, spots);
   // … unless the zone is getting full: then the biggest go down while there is room
   if (!plans.some((p) => p.left === 0)) plans.push(...layouts(look, [...units].sort((a, b) => b.models[0].base.r - a.models[0].base.r || size(b) - size(a)), spots));
-  plans.sort((a, b) => b.value - a.value);
+  const fit = roomy(plans, () => packed(look, units, zone));
+  fit.sort((a, b) => b.value - a.value);
   const anywhere = squeeze(look, units, zone);
-  return [...plans.slice(0, 6 * look.wide).map((p): Option => ({
+  return [...fit.slice(0, 6 * look.wide).map((p): Option => ({
     by: NAME, label: `deploy ${p.first.name}`, actions: [], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }],
     finish: () => {
       const at = look.place.setup(p.first, p.at, { zone });
@@ -166,7 +167,7 @@ export interface DeployIdea {
   readonly at: Body;
   readonly guide?: string;
   /** What today's hand-written layouts make of it: the rest of the army is filled in round it. */
-  worth(): { value: number; world: World };
+  worth(): { value: number; world: World; /** Bulky units the best of them has no room for. */ stuck: number };
   /** Works out where the models really stand and what is sent; null when it does not fit after all. */
   option(): Option | null;
 }
@@ -195,13 +196,13 @@ export function deployIdeas(look: Look, withGuides: boolean, more: (b: Body, zon
   return telling.flatMap((b) => [...spots.get(b.id)!.map((at): { at: Pt; guide?: string } => ({ at })), ...(help ? help(b, spots.get(b.id)!) : []), ...more(b, zone)].map(({ at, guide }): DeployIdea => {
     const rough = cluster(b, at);
     const rest = telling.filter((x) => x !== b);
-    const worth = (): { value: number; world: World } => {
-      let top = { value: -Infinity, world: withBodies(look.world, [[b.id, rough]]) };
+    const worth = (): { value: number; world: World; stuck: number } => {
+      let top = { value: -Infinity, world: withBodies(look.world, [[b.id, rough]]), stuck: Infinity };
       for (let k = 0; k < FILLS; k++) {
         const plan = layout(look, [b, ...rest], spots, k, at);
         if (!plan) continue;
         const value = look.judge.winChance(plan.world, seat) + plan.sense - plan.left * 0.05;
-        if (value > top.value) top = { value, world: plan.world };
+        if (plan.stuck < top.stuck || (plan.stuck === top.stuck && value > top.value)) top = { value, world: plan.world, stuck: plan.stuck };
       }
       return top;
     };
@@ -227,8 +228,11 @@ function scored(look: Look, model: MoveModel, o: SetupOptions): Option[] {
     if (top.every((x) => x.unit !== i.unit || dist(centre(x.at), centre(i.at)) > 3 * PX)) top.push(i);
   }
   const { units, zone } = waiting(look)!;
-  return [...top.map((i): Option => {
-    const { value, world } = i.worth();
+  const tried = top.map((i) => ({ i, ...i.worth() }));
+  const least = Math.min(...tried.map((x) => x.stuck));
+  // no room left for a bulky unit that way: today's layouts, which pack the zone then
+  if (least > 0) return deployment(look);
+  return [...tried.filter((x) => x.stuck === least).map(({ i, value, world }): Option => {
     const outcomes = [{ p: 1, world, bonus: value - look.judge.winChance(world, look.seat) }];
     return { by: NAME, label: `deploy ${i.unit.name}`, actions: [], outcomes, finish: () => { const x = i.option(); return x && { ...x, outcomes }; } };
   }), ...squeeze(look, units, zone)];
@@ -261,7 +265,28 @@ function squeeze(look: Look, units: readonly Body[], zone: readonly Pt[]): Optio
   });
 }
 
-interface Plan { readonly world: World; readonly first: Body; readonly at: Pt; readonly value: number; /** Units it found no room for. */ readonly left: number }
+interface Plan { readonly world: World; readonly first: Body; readonly at: Pt; readonly value: number; /** Units it found no room for. */ readonly left: number; /** How many of those are bulky: if they don't fit roughly, they don't fit. */ readonly stuck: number }
+
+/** One model, or big ones: they can't be squeezed in between the others. */
+const bulky = (b: Body): boolean => b.models.length === 1 || b.models[0].base.r > 1.4 * PX;
+
+/** Only the plans with room for the most bulky units: the rules know no way out for a unit that can't be set up. */
+function roomy(plans: readonly Plan[], pack: () => Plan[]): Plan[] {
+  let all = [...plans];
+  if (!all.some((p) => p.stuck === 0)) all = [...all, ...pack()];
+  const least = Math.min(...all.map((p) => p.stuck));
+  return all.filter((p) => p.stuck === least);
+}
+
+/** Packs the zone from a corner or an edge, the biggest first: not a good deployment, but one that leaves room for everybody. */
+function packed(look: Look, units: readonly Body[], zone: readonly Pt[]): Plan[] {
+  const order = [...units].sort((a, b) => Number(bulky(b)) - Number(bulky(a)) || b.models[0].base.r - a.models[0].base.r || size(b) - size(a));
+  const spots = new Map(units.map((b) => [b.id, look.place.setupSpots(b, { zone }, 1)]));
+  const [xs, ys] = [zone.map((p) => p.x), zone.map((p) => p.y)];
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const from: ((p: Pt) => number)[] = [...zone.map((c) => (p: Pt) => dist(p, c)), ...[x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [(p: Pt) => Math.abs(p.x - x) + Math.abs(p.y - y) * 0.01, (p: Pt) => Math.abs(p.y - y) + Math.abs(p.x - x) * 0.01]))];
+  return from.flatMap((far) => { const p = layout(look, order, spots, 0, undefined, far); return p ? [{ ...p, value: look.judge.winChance(p.world, look.seat) + p.sense - p.left * 0.05 }] : []; });
+}
 
 function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>): Plan[] {
   const out: Plan[] = [];
@@ -272,7 +297,7 @@ function layouts(look: Look, order: readonly Body[], spots: ReadonlyMap<string, 
   return out;
 }
 
-function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number, given?: Pt): { world: World; first: Body; at: Pt; sense: number; left: number } | null {
+function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, Pt[]>, k: number, given?: Pt, far?: (p: Pt) => number): { world: World; first: Body; at: Pt; sense: number; left: number; stuck: number } | null {
   const { world, seat, random } = look;
   const { table } = world;
   const foeZone = table.zones[other(seat)];
@@ -281,6 +306,7 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
   const placedNow: [string, Body][] = [];
   let first: { b: Body; at: Pt } | null = null;
   let sense = 0;
+  let stuck = 0;
   const homeHeld = [...world.bodies.values()].some((b) => b.owner === seat && onTable(b) && table.objectives.some((o) => o.home === seat && b.models.some((m) => table.toObjective(m.base, o) <= 0)));
   let home = homeHeld;
   const jitter = k === 0 ? 0 : 0.6;
@@ -293,18 +319,18 @@ function layout(look: Look, order: readonly Body[], spots: ReadonlyMap<string, P
     const open: readonly Pt[] = fixed ? [given] : spots.get(b.id) ?? [];
     for (const at of open) {
       if (!fixed && taken.some((t) => dist(t.at, at) < t.r + r)) continue;
-      const s = suits(look, b, at, job, watchers, foeZone) + random() * jitter;
+      const s = far ? -far(at) : suits(look, b, at, job, watchers, foeZone) + random() * jitter;
       if (s > high) { high = s; top = at; }
     }
-    if (!top) continue;
+    if (!top) { if (bulky(b)) stuck++; continue; }
     if (job === 'home') home = true;
-    sense += high;
+    sense += far ? 0 : high;
     taken.push({ at: top, r });
     const c = b.models.map((m) => ({ x: top.x, y: top.y, rot: m.base.rot }));
     placedNow.push([b.id, placed(b, c)]);
     first ??= { b, at: top };
   }
-  return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01, left: order.length - placedNow.length };
+  return first && { world: withBodies(world, placedNow), first: first.b, at: first.at, sense: (sense / order.length) * 0.01, left: order.length - placedNow.length, stuck };
 }
 
 const area = (zone: readonly Pt[]): number => Math.abs(zone.reduce((n, p, i) => { const q = zone[(i + 1) % zone.length]; return n + p.x * q.y - q.x * p.y; }, 0)) / 2;

@@ -5,9 +5,10 @@
 import { PX } from '../facts/geometry.ts';
 import { centre, onTable, withBodies } from '../facts/world.ts';
 import type { Body, World } from '../facts/world.ts';
-import { dealer } from '../cards/build.ts';
-import type { Dealer, SideCards, Ties, UnitCard } from '../cards/build.ts';
+import { dealer, NAMES } from '../cards/build.ts';
+import type { Dealer, Kind, SideCards, Ties, UnitCard } from '../cards/build.ts';
 import { add, createEncoder, readRaw, relu, scaledReader, through } from '../cards/net.ts';
+import { createCrowd } from '../cards/lanes.ts';
 import type { CardNets, CardScales, PackedLayer } from '../cards/net.ts';
 import { other } from '../position.ts';
 import type { Judge } from '../judge/index.ts';
@@ -98,10 +99,11 @@ export interface GeneralMoveWeights extends CardScales {
     /** What the judge's estimate is worth to the answer, past the network. */ readonly trust?: number })[];
 }
 
-/** `judge`: the general judge the weights name, if they name one. */
-export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | null = null): MoveModel {
+/** `judge`: the general judge the weights name, if they name one. `plain`: one network after the other, as where the browser can't work on several numbers at once. */
+export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | null = null, plain = false): MoveModel {
   if (k.judge && judge?.name !== k.judge.name) throw new Error(`the network was trained with another judge: ${k.judge.name}, not ${judge?.name ?? 'none'}`);
-  const nets = k.members.map((m) => {
+  const crowd = plain || k.judge ? null : createCrowd(k, k.members);
+  const nets = crowd ? [] : k.members.map((m) => {
     const cards = createEncoder(k, m);
     // the whole table in one net, once per position; the unit before and after, what changes about it, and the move in another
     const position = scaledReader(m.position, k.scale.battle, 4 * cards.units + cards.places);
@@ -117,6 +119,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | nul
       const sides = new Map<number, readonly SideCards[]>();
       const odds = new Map<number, number>();
       const readers = new Map<string, { reader: GeneralReader; starts: Float32Array[]; before: Float32Array[] }>();
+      for (const kind of Object.keys(k.names) as Kind[]) if (NAMES[kind].length > 0 && NAMES[kind].join() !== k.names[kind].join()) throw new Error(`the network was trained on other ${kind} cards`);
       return (b, at, kind, flying, can) => {
         let r = readers.get(b.id);
         if (!r) {
@@ -124,7 +127,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | nul
           let s = sides.get(b.owner);
           if (!s) sides.set(b.owner, (s = [now.side(b.owner), now.side(other(b.owner))]));
           const before = nets.map((n) => n.cards.unit(reader.before));
-          const starts = nets.map((n, i) => {
+          const starts = crowd ? [crowd.start(s[0], s[1], reader.before)] : nets.map((n, i) => {
             const [l, ...rest] = n.position.layers;
             const first = Float32Array.from(l.b);
             let j = 0;
@@ -141,6 +144,7 @@ export function createGeneralMoveModel(k: GeneralMoveWeights, judge: Judge | nul
         }
         const c = r.reader.read(at, kind, flying, can);
         if (!known) { if (MOVE_NAMES.join() !== k.moveNames.join()) throw new Error('the network was trained on other cards of moves'); known = true; }
+        if (crowd) return crowd.score(r.starts[0], c.unit, c.move);
         let say = 0;
         let x = c.move;
         if (k.judge) {
