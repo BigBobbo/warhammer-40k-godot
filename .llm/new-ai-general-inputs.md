@@ -438,6 +438,19 @@ More than half of the lead on mixed lists is there without the model too, becaus
 weights were added. Crowded armies with the model: 617 set up, none stuck. In the real web game, with the setup model switched on in a local build only: full games on boards A, B and C, two with mixed lists and one
 thinking ahead, and turns against a person from either seat; every action taken, no page errors. **The player's AI does not use the model yet**: that is the user's decision.
 
+**Check 3 (11:18 UTC, one look, after all 23 helpers had handed in both rounds): passed.** The setup expert is the only difference.
+
+| Group | Against | Games | Wins (95% range) | Points a game |
+|---|---|---|---|---|
+| Mixed lists (**decides**) | the version players have now | 13,190 | **53.8% (53.2 to 54.4)** | +3.4 (+3.2 to +3.7) |
+| The two default lists | the version players have now | 6,912 | 52.2% (51.6 to 52.9) | +3.1 (+2.7 to +3.5) |
+| Units it never saw | the same AI without the model | 1,704 | 54.6% (52.9 to 56.4) | +2.3 (+1.6 to +3.1) |
+
+Two games with unseen units stopped early (seed 15460015 in round 5, in the fight phase; seed 15436012 in round 3, in the movement phase) and count as they stood; without those pairs 54.5% (52.8 to 56.3).
+Helpers 5 and 9 had a container restart at the end of their first round: helper 9 lost the last 15 minutes, helper 5 played the next pair of seeds of each process instead. No seed counts twice.
+
+**Result of the setup model: all four checks passed on the first counted try. Status: done.** It covers deployment only: not reserves, transports, leaders, the Warlord, who deploys first or Scout moves.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
