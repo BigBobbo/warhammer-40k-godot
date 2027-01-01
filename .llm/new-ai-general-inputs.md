@@ -460,8 +460,40 @@ web engine, not in the AI.
 thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
 Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
 unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
+The first version of (2), in the commit of 1.249.0, did not work: it read an older question, and its test had put the right one in its place. The next commit fixed it. Both matches (seeds 15436012 and 15460015) were played again with
+`match.ts` and end. Two helpers look for more stops with unseen units (`stop-17`, `stop-18`).
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
 
+
+## The charge model (started 2027-01-01, approved by the user the same day)
+
+Written down before any result.
+
+| | |
+|---|---|
+| What it scores | One unit and one thing it can do: before the roll "declares a charge" or "doesn't"; after the roll every way to end the charge move, or no charge |
+| Input | The same cards as the movement and setup models: the position, the unit before and after, the card of the move. **No new inputs:** on the card of the move a charge is the kind "normal", not charging is "stay"; before the roll the unit stays where it is and "may charge" is on |
+| Output | One score |
+| Use | Code lists the units that may declare and the ways to end the move. The model scores all of them, the best few go to the judge, the judge picks |
+| Learns from | Charge decisions played out to the end of the enemy's next turn, same teacher and same judge at the end as for movement |
+| Weights | Its own file, `general-charge-1.json` |
+
+- **Not covered:** the questions around a charge (Command Re-roll, Heroic Intervention, Tank Shock) stay with the hand-written expert. The report must say this.
+- **The judge's estimate stays out of the input** (the user allowed that for movement only).
+- **"Today's expert"** in check 2 is the charge expert with its nudges, out of its own list.
+- **"What's missing" check first:** random legal ends of the charge move, also round corners (the list only knows straight lines), against the best listed one; 4 throws each, chosen on half, measured on the other half.
+  The list is fixed first if the best random one beats the best listed one (95% range above 0). Same rule as for setup. "Declare or not" has two answers only, so nothing can be missing there.
+- **Check 3** is played against the player version of 1.249.0 (setup and movement models on), with the charge nudges off in the new version.
+- Seeds from 17,000,000.
+
+**Lessons and exam for charge, fixed before they are played (2027-01-01, 13:30 UTC):**
+
+- Lessons: jobs `cl-*`, mixed lists, `--mix=3,0,3,2 --dice=1 --share=0.5`: every charge that is rolled, and half of the "declare or not" questions. Aim: 30,000 decisions or more.
+- They may start before the "what's missing" check is in: each holds random legal ends of its own, so they stay right whatever the list becomes. Nothing is trained before that check is read.
+- Exam, never trained on and not looked at before the candidate is fixed in writing: `cx-*` mixed lists (aim 10,000 decisions), `cd-*` default lists, `cu-*` unseen units. Same settings.
+- Settings (size, learning rate, how many ends go to the judge, whether the model alone says who declares) are chosen on the lessons and in trial matches only (`ck-*`, `--rounds=1` allowed there, never for check 3).
+- Check 3: `cm-*` mixed, `cmd-*` default, `cmu-*` unseen lists, whole games, all finished games counted, read once all are in. Aim 13,000 mixed games, as for setup, because step 1 measured only a small room for charge (+2.4 points, 51.9% wins).
+- Retry rule as for setup: if a check fails, more lessons or other sizes, with exam games and matches nobody has looked at; every try is reported.
