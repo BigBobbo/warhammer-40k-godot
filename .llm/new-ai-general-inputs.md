@@ -612,3 +612,13 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - Exam, not looked at before the candidate is fixed in writing: `cnx-*` mixed (from 34,800,000 + 20,000 a machine, aim 10,000 questions, or what six machines give in 300 minutes each; without `--all`, `--share=0.5`), `cnd-*` default (`--default`, from 35,000,000), `cnu-*` unseen (`--exam`, from 35,050,000).
   All exam games are played, and later dealt, on commit `ccd5441a0` (the mended lists). `cnx-1` started 22:15 UTC. State of the lessons then: 707 games, 6,190 decisions that are no tie, from 19 machines.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
+
+**Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
+
+- All on one commit, named below once the full suite is green on it. Judge `mix:0.5:weights/general-judge-3.json`, mixed lists (the mended ones).
+- **Shooting, "what's missing":** `shw-*`, 40 minutes on 3 machines, seeds 21,000,000 + 20,000 a machine, `--share=0.5 --mix=3,3,6 --dice=8`. Rule as for the other phases: the best random plan is chosen on half of the throws and compared with the best listed
+  one on the other half; if random is better (95% range above 0), the list is mended first. Nothing is trained for shooting before it is read. The fight's check is done (-0.7%, list stays); the command list is complete by its making (no random moves).
+- **Lessons:** fight `fil-*` from 23,200,000, `--share=0.5 --mix=3,3,2 --dice=2`; command `col-*` from 25,200,000, `--share=0.3 --mix=3,3,0 --dice=2`; shooting `shl-*` from 21,200,000, `--share=0.3 --mix=3,3,3 --dice=1`; + 20,000 a machine.
+  Fewer throws on more decisions than the builders proposed (fight 8, command 6): the net averages over decisions itself, as it did for movement, setup and charge. Shooting's lessons hold random plans of their own, so they may start before the check is read.
+  Aim: 30,000 decisions a phase that are no tie, or what the machines give in one night; the number reached is reported.
+- **Exams:** `shx/shd/shu-*` from 21,800,000, `fix/fid/fiu-*` from 23,800,000, `cox/cod/cou-*` from 25,800,000, with more throws for each question; nobody looks before the candidate is fixed in writing. Their settings are written down before they start.

@@ -67,6 +67,21 @@ test('every listed and random plan gives a gun one target, and the rules accept 
   for (const o of plans) { oneTargetEach(look, b, o); const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
+test('a gun with a close-quarters profile and another is not mixed with the model\'s other guns (24.07)', () => {
+  const mek = 'U_BIG_MEK_IN_MEGA_ARMOUR_A'; // Kustom Shoota (aimed, or point blank: close-quarters) and Tellyport blasta
+  const game = newRoom({ board: 'A', first: 'custodes', seed: 31600000, lists: [randomRoster('custodes', 31600000, { points: 2000 }), randomRoster('orks', 32100000, { points: 2000 })] });
+  game.start();
+  const foe = Object.values(game.state.units as Dict).find((u: Dict) => u.owner === 1)!.id as string;
+  const look = stand({ [mek]: row(10, 10, 1), [foe]: row(10, 16, 3) }, [], undefined, game, 2, mek);
+  const b = look.world.bodies.get(mek)!;
+  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
+  assert.ok(plans.some((o) => shootingPlan(o)!.shots!.some((x) => x.weapon.includes('point_blank'))));
+  for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
+  // the same with an attached MONSTER's keyword on the unit as the AI sees it: the rules go by the unit itself
+  const led = { ...b, stats: { ...b.stats, keywords: new Set([...b.stats.keywords, 'MONSTER']) } };
+  for (const o of [...shotIdeas(look, led), ...anyShots(look, led, 60, random)]) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
+});
+
 // 03.03 / 19.03: a model has only its own keywords (Mozrog with Squighog Boyz); the engine refuses a mix unless the unit's own models may
 test('an attached MONSTER does not let the others mix pistols with their guns', () => {
   const look = stand({ [SQUAD]: row(10, 10, 5), [MONSTER]: [[10, 12]], [GROTS]: row(10, 18, 11), [WAGON]: row(30, 20, 1) }, [], (s) => {
@@ -81,21 +96,6 @@ test('an attached MONSTER does not let the others mix pistols with their guns', 
   for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
-test('a gun with a close-quarters profile and another is not mixed with the model\'s other guns (24.07)', () => {
-  const mek = 'U_BIG_MEK_IN_MEGA_ARMOUR_A'; // Kustom Shoota (aimed, or point blank: close-quarters) and Tellyport blasta
-  const game = newRoom({ board: 'A', first: 'custodes', seed: 31600000, lists: [randomRoster('custodes', 31600000, { points: 2000 }), randomRoster('orks', 32100000, { points: 2000 })] });
-  game.start();
-  const foe = Object.values(game.state.units as Dict).find((u: Dict) => u.owner === 1)!.id as string;
-  const look = stand({ [mek]: row(10, 10, 1), [foe]: row(10, 16, 3) }, [], () => {}, game, 2, mek);
-  const b = look.world.bodies.get(mek)!;
-  const plans = [...shotIdeas(look, b), ...anyShots(look, b, 60, random)];
-  assert.ok(plans.some((o) => shootingPlan(o)!.shots!.some((x) => x.weapon.includes('point_blank'))));
-  for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
-  // the same with an attached MONSTER's keyword on the unit as the AI sees it: the rules go by the unit itself
-  const led = { ...b, stats: { ...b.stats, keywords: new Set([...b.stats.keywords, 'MONSTER']) } };
-  for (const o of [...shotIdeas(look, led), ...anyShots(look, led, 60, random)]) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${JSON.stringify(shootingPlan(o)!.shots)}: ${run.error}`); }
-});
-
 test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {
   const look = open();
   const b = look.world.bodies.get(SQUAD)!;
@@ -104,6 +104,16 @@ test('copies of a gun can be split between targets, and what a plan is expected 
   assert.ok(split, 'one weapon at two units');
   assert.equal(new Set(plans.map((p) => JSON.stringify(p.shots))).size, plans.length, 'no plan twice');
   for (const o of shotIdeas(look, b).slice(0, 3)) assert.ok(o.outcomes.length > 0 && o.outcomes.every((x) => x.world !== look.world));
+});
+
+test('the judge sees what a plan does to every target, the third one too', () => {
+  const look = stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1), U_MEGANOBZ_A: row(2, 18, 3) });
+  const b = look.world.bodies.get(SQUAD)!;
+  const three = anyShots(look, b, 200, random).find((o) => new Set(shootingPlan(o)!.shots!.map((x) => x.target)).size === 3)!;
+  assert.ok(three, 'a plan at three units');
+  for (const id of new Set(shootingPlan(three)!.shots!.map((x) => x.target))) {
+    assert.ok(three.outcomes.some((o) => { const t = o.world.bodies.get(id); return !t || t.wounds < look.world.bodies.get(id)!.wounds; }), `${id} is unharmed in every outcome`);
+  }
 });
 
 test('every copy of a gun counts: in the share of the guns and the expected damage (GUN-COPIES)', () => {
@@ -136,16 +146,6 @@ test('every copy of a gun counts: in the share of the guns and the expected dama
   const act = ACTS.shooting.card.actOf(two.look, split);
   assert.ok(Math.abs(act.targets.reduce((a, t) => a + t.sent!, 0) - 1) < 1e-9);
   assert.equal(act.targets.find((t) => t.unit === WAGON)!.damage!.mean, one.of(WAGON).damage!.mean, 'one lascannon at the wagon');
-});
-
-test('the judge sees what a plan does to every target, the third one too', () => {
-  const look = stand({ [SQUAD]: row(10, 10, 5), [GROTS]: row(10, 20, 11), [WAGON]: row(30, 20, 1), U_MEGANOBZ_A: row(2, 18, 3) });
-  const b = look.world.bodies.get(SQUAD)!;
-  const three = anyShots(look, b, 200, random).find((o) => new Set(shootingPlan(o)!.shots!.map((x) => x.target)).size === 3)!;
-  assert.ok(three, 'a plan at three units');
-  for (const id of new Set(shootingPlan(three)!.shots!.map((x) => x.target))) {
-    assert.ok(three.outcomes.some((o) => { const t = o.world.bodies.get(id); return !t || t.wounds < look.world.bodies.get(id)!.wounds; }), `${id} is unharmed in every outcome`);
-  }
 });
 
 test('holding fire is on the list and keeps a hidden unit hidden', () => {

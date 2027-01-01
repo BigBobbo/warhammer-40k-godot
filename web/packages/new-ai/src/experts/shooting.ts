@@ -4,7 +4,7 @@ import { expandGunCopies, gunList, gunsLeft } from '@w40k/engine/rules';
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
 import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { hasFiredOneShot, isMonsterOrVehicle } from '@w40k/engine/weapons';
+import { hasFiredOneShot } from '@w40k/engine/weapons';
 import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
@@ -256,9 +256,6 @@ function gunsOf(all: readonly Aim[]): Gun[] {
 /** Hand-outs: for each gun the aim it takes, or null for silent. */
 type Hand = readonly (readonly [Gun, Aim | null])[];
 
-/** 24.07 as the rules check it: by the unit itself. An attached MONSTER does not exempt its bodyguard, as isBig() would. */
-const exempt = (look: Look, b: Body): boolean => isMonsterOrVehicle((look.rules.state as Dict).units[b.id] as Dict);
-
 /** The models that must choose (24.07): they have both [CLOSE-QUARTERS] profiles and others, and are no MONSTER or VEHICLE. */
 function choosers(big: boolean, guns: readonly Gun[]): Set<string> {
   if (big) return new Set();
@@ -376,7 +373,7 @@ function firing(look: Look, b: Body, plans: readonly Aim[][]): Option[] {
 /** The ways the model may share a unit's guns. */
 export function shotIdeas(look: Look, b: Body): Option[] {
   const plans = new Map<string, Aim[]>();
-  const choices = sides(exempt(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
+  const choices = sides(mixes(look, b), gunsOf(aims(look, b))).filter((g) => g.length > 0);
   for (const guns of choices) {
     const groups = alike(guns);
     const ways = groups.reduce((n, g) => n * choose2(g.length + g[0]!.at.length, g[0]!.at.length), 1);
@@ -398,7 +395,7 @@ export function anyShots(look: Look, b: Body, count: number, random: () => numbe
   const guns = gunsOf(aims(look, b));
   if (guns.length === 0) return [];
   const plans: Aim[][] = [];
-  const both = choosers(exempt(look, b), guns);
+  const both = choosers(mixes(look, b), guns);
   for (let i = 0; i < count; i++) {
     const close = new Map<string, boolean>();
     for (const m of both) close.set(m, random() < 0.3);
