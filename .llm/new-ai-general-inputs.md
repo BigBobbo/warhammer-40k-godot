@@ -458,10 +458,12 @@ web engine, not in the AI.
 
 **Switched on in the game (2027-01-01, approved by the user: "Yes, switch it on, fix both faults, then start charge"), 1.249.0.** Both versions of the new AI deploy with the model, keep 2, setup nudges off. The version that
 thinks ahead gets a match of its own (`gs1a-*`: with thinking ahead on both sides, with and without the setup model, mixed lists); if it turns out clearly worse, the model goes out of that version again.
+**Result of that match (2027-01-01, 15:02 UTC):** 300 games of mixed lists, 55.7% wins (51.8 to 59.5), +4.5 points a game (+2.4 to +6.6). Passed by rule D36, so the model stays in the thinking version too. Games that were not finished about 10 minutes
+after each helper's time limit are not counted (the cut was not the same to the minute on every helper, 10 to 26 minutes); nobody had read the results before the last file was in.
 Both stuck games fixed: (1) the AI tried only its three best places for a unit that must arrive, none had room; now it goes down the whole list (`must-arrive.test.ts`). (2) The room kept a fight selection open whose only
 unit had died in the same step; now it closes (`net/src/decisions.ts`, `fight-selection-dead-pick.test.ts`).
 The first version of (2), in the commit of 1.249.0, did not work: it read an older question, and its test had put the right one in its place. The next commit fixed it. Both matches (seeds 15436012 and 15460015) were played again with
-`match.ts` and end. Two helpers look for more stops with unseen units (`stop-17`, `stop-18`).
+`match.ts` and end. Two helpers looked for more stops with unseen units (`stop-17`, `stop-18`): 488 games, none.
 
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
