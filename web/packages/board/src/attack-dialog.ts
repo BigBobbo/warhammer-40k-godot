@@ -1199,7 +1199,7 @@ export class AttackAssignmentModel {
    * leader's weapon can share its name with the bodyguard's and differ (LEADER-WEAPON: the dice use the striker's own).
    */
   weaponOf(weaponId: string, ownerId = ''): Dict {
-    if (ownerId !== '' && !godotDefect(this.ctx, 'LEADER-WEAPON')) {
+    if (ownerId !== '' && !godotDefect(this.ctx, 'LEADER-WEAPON')) { // GODOT DEFECT LEADER-WEAPON
       for (const w of (gget(gget(this.unit(ownerId), 'meta', {}), 'weapons', []) ?? []) as Dict[]) if (generateWeaponId(gstr(gget(w, 'name', '')), gstr(gget(w, 'type', ''))) === weaponId) return w;
     }
     return this.weaponById[weaponId] ?? {};

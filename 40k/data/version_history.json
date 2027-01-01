@@ -6,6 +6,7 @@
       "date": "2027-01-01",
       "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",
       "changes": [
+        "Fire Overwatch (new games): the 6s that hit are no longer critical hits, so Lethal Hits and Sustained Hits no longer trigger on them.",
         "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
         "Split fire now counts guns, not bearers, when a model carries several copies of a gun.",
         "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's.",
