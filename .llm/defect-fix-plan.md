@@ -1884,6 +1884,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-CARRIER')` nobody swings it, if some model of the unit (alive or dead) is listed with it; a weapon no model lists is rolled as before (`engine/attack/melee.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
 
+#### FIGHT-CLOSEST — a fight move may fall back from the closest enemy
+- **Rule**: 11e 12.03 "Each model that is moved must end its move closer to the closest pile-in target, and engaged with it if possible."; 12.08 "closer to the closest selected enemy unit"; 01.04.02 "If two or more are equally close, the controlling player ... selects which is the closest".
+- **Class**: `rules bug`. Godot (`PileInMove`, `ConsolidationMove`) compares the distance to the nearest of all targets before and after.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-CLOSEST')` the unit closest before the move is the one the model must close on (`engine/rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`. The test referee now measures against the targets that may be selected, not against every enemy.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts`, `new-ai/test/referee.test.ts`. **Risk**: M.
+
 #### FIGHT-SECOND-RANK — a model in base contact with a friend at the enemy fights too
 - **Rule**: 11e 03.04: "While a friendly model is within engagement range of one or more enemy models, those models – and the units they belong to – are engaged with each other"; 04.02 as above. The published core rules have no rule for a friend behind it (searched 2026-12-31).
 - **Class**: `rules bug`. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.

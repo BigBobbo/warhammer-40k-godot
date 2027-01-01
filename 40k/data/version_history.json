@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.3",
+      "date": "2027-01-01",
+      "summary": "Web game: pile-in and consolidation must close on the nearest target",
+      "changes": [
+        "Fights (new games): each model you move must end closer to the target it was closest to; moving toward a different one while falling back from it is refused."
+      ]
+    },
+    {
       "version": "1.250.2",
       "date": "2027-01-01",
       "summary": "Web game: a melee weapon is only swung by a model that has it",

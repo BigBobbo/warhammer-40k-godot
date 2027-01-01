@@ -13,7 +13,7 @@ import { onPhaseEnd } from '../src/stratagems/effects.ts';
 import { fightGame } from './support/fight-harness.ts';
 import type { FightGame, Obj } from './support/fight-harness.ts';
 
-const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
+const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
 const CHOPPA = { name: 'Test Choppa', type: 'Melee', range: 'Melee', attacks: '2', weapon_skill: '2', strength: '4', ap: '0', damage: '1', special_rules: '' };
 const CLAW = { ...CHOPPA, name: 'Test Claw', attacks: '5', strength: '8', damage: '3' };
 const CHOPPA_ID = 'test_choppa_melee';
@@ -116,6 +116,16 @@ for (const fixed of [false, true]) {
       assert.equal((first?.rolls_raw as unknown[] | undefined)?.length, fixed ? 2 : 5, JSON.stringify(r.dice ?? []).slice(0, 400));
     });
   }
+
+  // 12.03 "Each model that is moved must end its move closer to the closest pile-in target"
+  test(`${as}: a pile-in model that ends farther from the target closest to it is ${fixed ? 'refused' : 'accepted'}`, () => {
+    // X is 1.24" to the side, Y 1.99" below: toward Y the nearest distance shrinks, X falls behind
+    const g = game(units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[500, 400]]), unit('Y', 2, [[400, 530]])), fixed);
+    g.setFp((L) => { L.pile_in_step_11e = 1; L.piling_in_player_11e = 1; });
+    const v = g.validate({ type: 'PILE_IN', unit_id: 'SQUAD', movements: { '0': { x: 400, y: 440 } }, player: 1 } as unknown as Action);
+    assert.equal(v.valid, !fixed, why(v));
+    if (fixed) assert.match(why(v), /closer to the closest pile-in target \(12\.03\)/);
+  });
 
   // 12.01 "you have to fight with all units that can"
   test(`${as}: a unit that can strike ${fixed ? 'may not' : 'may'} be skipped`, () => {
