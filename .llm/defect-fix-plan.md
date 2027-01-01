@@ -1846,6 +1846,19 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-LIGHT')` light pieces count too (`engine/rules/visibility.ts` isModelHidden). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/hidden-light.test.ts` (both profiles). Found while writing `.llm/40k-turn-guide.md`. **Risk**: L.
 
+#### GUN-TWICE — one gun named twice in one SHOOT rolls its dice twice
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with"; 04.02, for each weapon selected, while shooting: "Select one enemy unit to be the target of that weapon" (read 2027-01-01). 04.01.03: a weapon with more than one profile uses one of them.
+- **Class**: `rules bug`. Godot `RulesEngine.validate_shoot` checks every assignment on its own, so the same gun of the same model at two targets (or twice at one) is accepted. A person's own clicks (`ASSIGN_TARGET`) already leave out models that are aimed elsewhere with that weapon.
+- **Fix (web)**: `gunsUsedTwice` (`engine/validate/shoot.ts`) behind `!godotDefectOn(board,'GUN-TWICE')`: a gun of a model once, at one target. A unit of one model may use a gun as often as its wargear lists it ("4x Big shoota"). In `FIXED_DEFECT_IDS`.
+- **Not fixed**: two profiles of one gun at the same target (04.01.03) are still accepted, because the board's "Shoot All Remaining" and "All → target" send both.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
+
+#### HIDDEN-SHOOTER — every model of a unit shoots a hidden unit as soon as one of them is within 15"
+- **Rule**: 11e 13.09: "While a model is hidden, it can only be visible to enemy models that are within its detection range. Unless otherwise stated, a model's detection range is 15""; 04.02: the target must be "Visible to the model that has that weapon" (read 2027-01-01).
+- **Class**: `rules bug`. Godot `get_eligible_targets` asks for the detection range per pair of models, `get_eligible_shooter_models` only for range and line of sight.
+- **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-SHOOTER')` `getEligibleShooterModels` (`engine/rules/targeting.ts`) asks for both of the same pair; so do the dice, the validator and the board, which all read it. [INDIRECT FIRE] weapons need no sight (10.07), as before. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.

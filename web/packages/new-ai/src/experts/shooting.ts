@@ -2,11 +2,13 @@
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
+import { hasFiredOneShot } from '@w40k/engine/weapons';
 import { getEligibleShooterModels, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
-import { addDamage, damageOf, NO_DAMAGE } from '../facts/attack.ts';
+import { addDamage, NO_DAMAGE } from '../facts/attack.ts';
 import type { Damage, Weapon } from '../facts/attack.ts';
+import { aimer } from '../facts/aimed.ts';
 import { PX } from '../facts/geometry.ts';
-import { bestVolley, bodyGap, ENGAGED, hidden } from '../facts/threat.ts';
+import { bestVolley, bodyGap, ENGAGED } from '../facts/threat.ts';
 import { asTarget, isBig, onTable } from '../facts/world.ts';
 import type { Body } from '../facts/world.ts';
 import type { Dict } from '../position.ts';
@@ -52,12 +54,15 @@ function clean(a: Dict, player: number): Dict {
 
 // ── one unit's shooting ─────────────────────────────────────────────────
 
-interface Aim { readonly weapon: Weapon; readonly models: readonly string[]; readonly damage: Damage; readonly target: Body }
+export interface Aim { readonly weapon: Weapon; readonly models: readonly string[]; readonly damage: Damage; readonly target: Body }
 
 /** Every gun the unit may fire, at every unit it may fire it at, as the engine allows. */
-function aims(look: Look, b: Body): Aim[] {
+export function aims(look: Look, b: Body): Aim[] {
   const { rules } = look;
-  const deps = previewEnv(rules.ctx, rules.state as Dict).targeting;
+  const env = previewEnv(rules.ctx, rules.state as Dict);
+  const deps = env.targeting;
+  const volley = aimer(env, b.id);
+  const me = (rules.state as Dict).units[b.id] as Dict;
   const targets = getEligibleTargets(b.id, rules.state as Dict, deps) as Dict;
   const byId = new Map<string, Weapon>();
   for (const c of b.stats.ranged) byId.set(c.weapon.id, c.weapon);
@@ -66,16 +71,15 @@ function aims(look: Look, b: Body): Aim[] {
   for (const [tid, t] of Object.entries(targets)) {
     const d = look.world.bodies.get(tid);
     if (!d || !onTable(d)) continue;
-    const cover = hidden(d, look.world.table);
     for (const wid of (t.weapons_in_range ?? []) as string[]) {
       const weapon = byId.get(wid);
       if (!weapon || (running && !weapon.assault) || !validateBlastTargeting(b.id, tid, wid, rules.state as Dict, deps).valid) continue;
       // 10.06, 24.05: no [BLAST] at a unit any of ours is locked with, this one included
       if (weapon.blast > 0 && [...look.world.bodies.values()].some((f) => f.owner === b.owner && onTable(f) && bodyGap(f, d) <= ENGAGED + (f.models[0].base.round && d.models[0].base.round ? 0 : 0.15 * PX))) continue; // ovals read up to 0.14" too far apart
-      const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String);
+      // 24.26: a [ONE SHOT] weapon "can only be selected to make attacks with once per battle"
+      const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String).filter((m) => !weapon.oneShot || !hasFiredOneShot(me, m, wid));
       if (models.length === 0) continue;
-      const damage = damageOf(weapon, models.length, asTarget(d), { cover, half: bodyGap(b, d) / PX <= weapon.range / 2, stationary: !b.flags.moved });
-      out.push({ weapon, models, damage, target: d });
+      out.push({ weapon, models, damage: volley(tid, weapon, models, asTarget(d), bodyGap(b, d) / PX <= weapon.range / 2), target: d });
     }
   }
   return out;

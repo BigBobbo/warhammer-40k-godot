@@ -235,7 +235,7 @@ test('an expert may claim a question whatever the phase', () => {
 });
 
 test('the play-outs of these lessons: the same dice whomever a unit attacks, and mission cards by chance', () => {
-  const roll = (byUnit: boolean, target: string): number[] => { const d = new SameDice(9, byUnit); d.about('1-1', { type: 'SHOOT', actor_unit_id: 'a', payload: { assignments: [{ target_unit_id: target }] } }); return d.newRng().rollD6(12); };
+  const roll = (byUnit: boolean, target: string): number[] => { const d = new SameDice(9, byUnit); d.about('1-1', { type: 'SHOOT', actor_unit_id: 'a', payload: { assignments: [{ target_unit_id: target }] } }); return d.forGun(null, 'attacks', 'a', 'gun', target).rollD6(12); };
   assert.deepEqual(roll(true, 'x'), roll(true, 'y'));
   assert.notDeepEqual(roll(false, 'x'), roll(false, 'y'), 'without it a target has dice of its own, as before');
   const from = redact(room.state, 1) as Dict;
