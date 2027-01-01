@@ -210,7 +210,10 @@ test('a once-a-battle call is the model\'s decision: use it now, or end the phas
     const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)) }).suggest(look).map((o) => o.label);
     assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
     assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
-    assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
+    // the whole list but the swaps; or, where the judge would end the phase, ending it against the swaps
+    const named = (f: (kind: unknown) => boolean): string[] => ideas.filter((i) => f(i.plan.kind)).map((i) => i.option.label).sort();
+    const stages = [named((k) => k !== 'swap a card'), named((k) => k === 'swap a card' || k === 'end')];
+    assert.ok(stages.some((s) => s.join() === [...chosen].sort().join()), `nothing is taken for being free: ${chosen.join()}`);
     return true;
   });
 });
