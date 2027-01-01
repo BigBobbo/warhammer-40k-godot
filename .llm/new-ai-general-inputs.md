@@ -506,4 +506,38 @@ Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today
 **Fixed at 15:08 UTC, before any exam game was read:** in the first 685 "declare or not" lessons 75% came out exactly the same either way: the roll failed, or the unit stayed put after it. Declaring costs nothing (11.02).
 - Questions whose answers all came to the same are left out of training and of the exam, for the model and for today's expert alike. The exam is also reported apart for "declare or not" and for the end of the move.
 - From the second round of lessons on (`cl-*b`, `cl-*c`), every unit that can declares in the lesson games (`--all`) and only one in ten "declare or not" questions is asked: more lessons about where to end. The exam games stay as they were planned.
-- Second round: `cl-<n>b` on helpers 1 to 24 (helper 23: `cl-23c`; its `cl-23b` was still without `--all`), 100 minutes each, seeds 17,760,000 + 20,000 per helper. Matches for the charge model use seeds from 18,500,000.
+- Second round (29 helpers, the most that can run at once; 30 to 40 were refused, so `cl-30b` to `cl-40b` do not exist): `cl-<n>b` on helpers 1 to 24 (helper 23: `cl-23c`; its `cl-23b` was still without `--all`), 100 minutes each, seeds 17,760,000 + 20,000 per helper. Sixteen more helpers (25 to 40) join this round at 15:40 UTC, `cl-25b` to `cl-40b`, seeds 18,240,000 + 20,000 x (helper - 25). Matches for the charge model use seeds from 19,000,000.
+- **Exam, 16:55 UTC, nobody has looked:** 371 mixed games so far (`cx-17, 18, 21, 22, 24`), 142 default (`cd-19`), 54 unseen (`cu-20`). That is short of the 10,000 mixed questions aimed for, so `cx-22b`, `cx-23b`, `cx-24b` are added
+  (seeds 18,600,000 + 20,000 each, same settings, 100 minutes). That is the final size; the look comes after the candidate is fixed in writing.
+- **Trial matches `ck-*`, fixed 16:50 UTC, before there is a trial model:** the trial model `charge-trial-1` (first round of lessons only) against the player version, whole games, mixed lists, the same seeds from 19,000,000 for
+  four settings: 1, 3 or 6 ends to the judge with the model alone saying who declares, and 3 ends with both answers of "declare or not" to the judge. About 1,500 games each. **Rule:** the candidate uses the setting with the most
+  points a game; if that leads 3 ends / model alone by less than 0.3 points, it stays at 3 ends / model alone. Training settings: the one with the highest win chance above the average move in `trial-c1-*`, `trial-c2-*`; the nine nets mix the best ones.
+- State at 16:47 UTC: 1,121 games of the first round with 10,122 questions that are no tie, 378 games of the second with 4,317.
+- Game 17120004 (stopped after 79 minutes in `cw-20`) is replayed with a probe: not stuck, but one charge of a very large army with 20 listed ends and four throws each; its imagined turns finish one after the other.
+
+## Command, shooting and fight models (started 2027-01-01, approved by the user the same day, side by side with charge)
+
+Written down before anything is built.
+
+- **The position:** the same cards as for movement, setup and charge. Nothing is added to it. A new number about the position needs the user's approval first.
+- **The move:** these phases have moves of another kind ("this unit does this to that unit"), which the card of a movement can't say. The move is told with numbers of the approved kinds only: the cards of the unit that
+  acts and of the unit it acts on, before and after (after = as expected), the pair card between them, what kind of action it is, and what it costs or pays (Command Points, points). Every report lists this under "Different".
+- **The judge's estimate stays out of the input** (the user allowed that for movement only), and so does any hand-written value of a move (the "bonus" or the nudges of today's expert).
+- "What's missing" check before training, same rule as for setup and charge. Lessons, exam and matches are written down here before they are played.
+- Expectation, from step 1: no proven room in these three (51.0%, 46.8%, 48.0% wins with much harder thinking). They may well fail check 3; then that is the report.
+- Seeds and job names: shooting `sh?-*` from 21,000,000, fight `fi?-*` from 23,000,000, command `co?-*` from 25,000,000 (? = w what's missing, l lessons, x exam mixed, d exam default, u exam unseen, k trial matches, m check 3).
+- **If a check fails** (the user, 2027-01-01, 16:10 UTC: "keep going until all four phase models are done"; written down before any result of charge, command, shooting or fight): the same rule as for setup. Another try with
+  more lessons, another size or other settings of the same model, with exam games and matches nobody has looked at; every try is counted and reported, so that passing is not a matter of guessing often. Inputs, what it learns
+  from and the four checks stay as agreed. "Done" = all four checks passed. If a phase shows no room for a model of this kind, that is reported with the numbers as "failed"; nothing else takes its place.
+
+## The melee fault (found 2027-01-01, 17:10 UTC, by the plan for the fight model)
+
+- **Fault:** the fight expert named models by id ("m1"), the dice step only knows their place in the unit ("0"). The order was accepted and nobody swung. Player version 1.249.0, two whole games (seeds 17041001, 17041002): 107 of 143
+  melee weapons rolled nothing, 20 wounds lost in all fights together. After the fix, same seeds: 0 of 31 without dice, 111 wounds. There since the first draft of the experts. Test: `test/melee-dice.test.ts` (fails on the old code).
+- Also mended at the same time: cards with points waiting were thrown away (the points were lost); imagined turns always drew the cards in the order of the alphabet, now each has an order of its own.
+- **What it touches:** every practice game, play-out and match so far. So also the judge, the movement model and the setup model, and step 1's "no room" numbers for charge and fight. The charge lessons, exams and trial trainings
+  (`cl-*`, `cx-*`, `cd-*`, `cu-*`, `charge-trial-1`) are **thrown away**; nobody looked at the exams.
+- **Checked again on the repaired code, whole games, mixed lists, 60 minutes each, fixed before any game:** (A) movement model, `rm-*`, helpers 1 to 10, seeds 27,000,000 + 20,000 a helper: today's movement model against the same version
+  without it. (B) setup model, `rs-*`, helpers 11 to 20, from 27,200,000, the same way. (C) trained judge, `rj-*`, helpers 21 to 28, from 27,400,000: the player version against the same with the hand-written judge. (D) `rc-29`, 27,560,000: 1.249.1 against
+  1.249.0. Rule: D36 as before. What fails is reported as failed.
+- **Then, in this order:** the rule repairs the three plans ask for (below), new practice games, the same judge trained again on them, and only then new lessons, so that nothing is taught twice. Model shapes, inputs, teacher and checks stay as agreed.
