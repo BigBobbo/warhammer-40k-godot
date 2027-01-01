@@ -3,9 +3,11 @@
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
 // would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
-//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup|--charge] [--stop=<file>]
 // `--setup`: the setup model's teacher instead: at some deployments, several units at several places (today's own choice first, guides, others
 // from the grid, any legal place), each played out to the end of both players' first turns. The game itself stops when the battle begins.
+// `--charge`: the charge model's teacher instead: at some of the charge decisions, one unit: declare or not; after the roll several ways to end the
+// move (today's best, others of the list, any legal one) and not charging, each played out to the end of the enemy's next turn.
 // `--judge`: as in scripts/match.ts; it plays the game and says what the end of a play-out is worth. `--exam`: units and an army nobody
 // practises with; `--default`: the two default lists. `--mix`: how many of each: best at first sight, guides, grid, random. Staying put always comes along.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -17,10 +19,11 @@ import type { Doing } from '../src/experts/shared.ts';
 import { arriveIdeas, begin, disembarkIdeas, movementExpert, moveIdeas, quickMovement, worth } from '../src/experts/movement.ts';
 import type { Idea } from '../src/experts/movement.ts';
 import { enemies, flag, Prices, step } from '../src/experts/shared.ts';
+import { chargeExpert, CHARGING, DECLARING, landIdeas, NOT_CHARGING, reached } from '../src/experts/charge.ts';
 import { deployIdeas, setupExpert, STANDS } from '../src/experts/setup.ts';
 import type { DeployIdea } from '../src/experts/setup.ts';
 import { tableOf } from '../src/facts/table.ts';
-import { centre, readWorld } from '../src/facts/world.ts';
+import { centre, isAircraft, readWorld } from '../src/facts/world.ts';
 import type { Body } from '../src/facts/world.ts';
 import { inPolygon, PX } from '../src/facts/geometry.ts';
 import { Phase } from '@w40k/engine/state';
@@ -39,6 +42,7 @@ const [out = '', from = '1', games = '1'] = process.argv.slice(2).filter((a) => 
 const opt = (name: string, or = ''): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? or;
 const danger = process.argv.includes('--danger');
 const before = process.argv.includes('--setup');
+const charging = process.argv.includes('--charge');
 const share = Number(opt('share', '0.2'));
 const [nFirst = 3, nGuide = 2, nGrid = 2, nRandom = 2] = opt('mix', '3,2,2,2').split(',').map(Number);
 const nDice = Number(opt('dice', '2'));
@@ -161,6 +165,56 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     decisions.push({ step: actions.length, seat, round: 0, unit: chosen[0]!.unit.id, type: 'DEPLOY_UNIT', listed: ideas.length, tried });
   };
 
+  /** The same lesson for the Charge phase. Before the roll a unit has two answers; after it every way to end the move, and staying where it is. */
+  const considerCharge = (look: Look, seat: Seat, done: Set<string>): void => {
+    const landing = look.offers.find((a) => a.type === 'APPLY_CHARGE_MOVE');
+    const open = [...new Set(look.offers.filter((a) => a.type === 'DECLARE_CHARGE').map((a) => String(a.actor_unit_id)))].filter((id) => !done.has(id));
+    const id = landing ? String(landing.actor_unit_id) : some(open, 1)[0];
+    const b = id === undefined ? undefined : look.world.bodies.get(id);
+    if (!b || isAircraft(b) || (!landing && look.offers.some((a) => a.type === 'CHARGE_ROLL' || a.type === 'COMPLETE_UNIT_CHARGE'))) return;
+    if (!landing) { done.add(b.id); if (random() >= share) return; }
+    const odds = look.judge.winChance(look.world, seat);
+    if (odds < 0.04 || odds > 0.96) return;
+    const chance = nudged(look, seat);
+    const own = chargeExpert.suggest(look);
+    const chosen: { from: string; at: Body; can: typeof DECLARING | typeof CHARGING | typeof NOT_CHARGING; now: number; option: Option }[] = [];
+    const seen = new Set<string>();
+    const take = (from: string, at: Body, can: (typeof chosen)[number]['can'], option: Option | null, now: number): boolean => {
+      const key = at.models.map((m) => `${Math.round(m.base.x / 20)},${Math.round(m.base.y / 20)}`).sort().join(' ') + can.kind;
+      const o = seen.has(key) ? null : sent(look, option);
+      if (!o) return false;
+      seen.add(key);
+      chosen.push({ from, at, can, now, option: o });
+      return true;
+    };
+    const skip = step(look, 'charge', `${b.name} does not charge`, [{ type: 'SKIP_CHARGE', actor_unit_id: b.id, player: seat }]);
+    let listed = 2;
+    if (landing) {
+      const no = own.find((x) => x.actions[0]?.type === 'SKIP_CHARGE');
+      take('stay', b, NOT_CHARGING, skip, no ? chance(no) : odds);
+      const [ids, inches] = [reached(landing), Number(landing.rolled_distance)];
+      const list = landIdeas(look, b, ids, inches).map((i) => ({ ...i, v: chance(i.option) })).sort((x, y) => y.v - x.v);
+      listed = list.length + 1;
+      // what today's expert would do: out of its own list, which is a part of this one
+      const today = own.filter((x) => x.actions[0]?.type === 'APPLY_CHARGE_MOVE').map((x) => ({ o: x, v: chance(x) })).sort((x, y) => y.v - x.v);
+      let got = 0;
+      for (const { o, v } of today) { if (got >= nFirst) break; if (take('first', (o as unknown as { at: Body }).at, CHARGING, o, v)) got++; }
+      const add = (l: readonly (typeof list)[number][], n: number, from: string): void => { let k = 0; for (const i of l) { if (k >= n) break; if (take(from, i.at, CHARGING, i.option, -1)) k++; } };
+      add(some(list, list.length), nGrid, 'grid');
+      if (nRandom > 0) add(some(landIdeas(look, b, ids, inches, { count: nRandom * 2, random }).map((i) => ({ ...i, v: -1 })), 999), nRandom, 'random');
+    } else {
+      const ask = own.find((x) => x.actions[0]?.type === 'DECLARE_CHARGE' && x.actions[0].actor_unit_id === b.id);
+      const end = own.find((x) => x.actions[0]?.type === 'END_CHARGE');
+      take('stay', b, NOT_CHARGING, skip, end ? chance(end) : odds);
+      const targets = look.offers.filter((a) => a.type === 'DECLARE_CHARGE' && a.actor_unit_id === b.id).flatMap((a) => (a.payload?.target_unit_ids ?? []) as string[]);
+      take('first', b, DECLARING, step(look, 'charge', `${b.name} declares a charge`, [{ type: 'DECLARE_CHARGE', actor_unit_id: b.id, payload: { target_unit_ids: targets }, player: seat }]), ask ? chance(ask) : -1);
+    }
+    if (chosen.length < 2) return;
+    const play = playOut(look, seat, Math.floor(random() * 1e9), () => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement() } }));
+    const tried = chosen.map((c): Tried => ({ from: c.from, kind: c.can.kind, flying: false, can: c.can.can, rough: spots(c.at), exact: spots(c.at), flags: changed(b, c.at), first: -1, now: Math.round(c.now * 1e5) / 1e5, v: play(c.option) }));
+    decisions.push({ step: actions.length, seat, round: look.world.round, unit: b.id, type: landing ? 'APPLY_CHARGE_MOVE' : 'DECLARE_CHARGE', listed, tried });
+  };
+
   const consider = (look: Look, seat: Seat): void => {
     // a battle that is as good as over teaches nothing
     const odds = look.judge.winChance(look.world, seat);
@@ -253,9 +307,12 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     // the game between the lessons: one unit's moves at a time instead of everyone's before every move, several times faster
     const plain = process.argv.includes('--quick') ? quickMovement() : movementExpert;
     const h = roomHost(room, seat);
+    // the units that had their lesson this turn
+    const done = new Set<string>();
+    let lastTurn = '';
     const main = before ? setupExpert : plain;
     const teacher: ExpertTeam['movement'] = { ...main, suggest: (look) => { if (random() < share) (before ? considerSetup : consider)(look, seat); return main.suggest(look); } };
-    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: before ? { setup: teacher, movement: plain } : { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
+    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: before ? { setup: teacher, movement: plain } : charging ? { movement: plain, charge: { ...chargeExpert, suggest: (look) => { const t = `${look.world.round} ${look.world.turn}`; if (t !== lastTurn) { lastTurn = t; done.clear(); } considerCharge(look, seat, done); return chargeExpert.suggest(look); } } } : { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
   });
   const fighting = (): boolean => { const p = Number(room.state.meta.phase); return p >= Phase.COMMAND && p !== Phase.FIRST_TURN_ROLLOFF; };
   try { for (let n = 0; !room.state.meta.game_ended && !(before && fighting()) && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
