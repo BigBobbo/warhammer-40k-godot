@@ -48,3 +48,14 @@ test('fixed: two sections, each at the enemy it stands at, and the engine takes 
   }
   assert.match(attackDialogHtml(m, { mine: true, breakdownOpen: false }), /Models at Y ×2/);
 });
+
+// LEADER-WEAPON: a leader's weapon with the name of one of the unit's is listed with the leader's own characteristics.
+test("fixed LEADER-WEAPON: the leader's section shows its own Test Choppa", () => {
+  const boss = { ...unit('BOSS', 1, [[400, 680]], [{ ...CHOPPA, attacks: '6', strength: '9' }]), attached_to: 'SQUAD' };
+  const squad = { ...unit('SQUAD', 1, [[400, 610]], [CHOPPA]), attachment_data: { attached_characters: ['BOSS'] } };
+  const state: Dict = { meta: { phase: Phase.FIGHT, active_player: 1, battle_round: 2, turn_number: 2, rules_profile: { fixed: ['LEADER-WEAPON'] } }, board: { size: { width: 44, height: 60 }, objectives: [], terrain: [], terrain_features: [], deployment_zones: [] }, players: { 1: { cp: 0 }, 2: { cp: 0 } }, factions: {}, phase_log: [], history: [],
+    units: { SQUAD: squad, BOSS: boss, X: unit('X', 2, [[462, 645]], [CHOPPA]) }, phase_state: {} };
+  const ctx = createEngineContext(engineTables(), { initialState: state as never });
+  const m = new AttackAssignmentModel(ctx, state, 'SQUAD', { X: { name: 'X' } });
+  assert.deepEqual(m.groups.map((g) => m.weaponRowText(g.weapons[0], g.owner)), ['Test Choppa (A:2 S:4 AP:0 D:1)', 'Test Choppa (A:6 S:9 AP:0 D:1)']);
+});
