@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.1",
+      "date": "2027-01-01",
+      "summary": "Web game: a weapon with two profiles fires only one of them",
+      "changes": [
+        "Shooting: \"Shoot All Remaining\" and \"All → target\" used to fire both profiles of a weapon such as a Kombi-rokkit. Each model now fires one, the one expected to do most."
+      ]
+    },
+    {
       "version": "1.250.0",
       "date": "2027-01-01",
       "summary": "Web game: fights, shooting and mission cards follow the published 11th edition rules more closely",
@@ -9,9 +17,12 @@
         "Fights: each model strikes only an enemy it is engaged with itself, a model standing behind a friend no longer fights through it, and a unit that can strike must do so.",
         "Pile-in and consolidation are checked for every model you move: closer to the nearest target, engaged with it if possible, and never away from an enemy it was fighting. You may now choose which enemies to consolidate into.",
         "Epic Challenge gives Precision to one Character, not to the whole unit.",
+        "Extra Attacks is read from the fighting unit's own weapon. Before, a Hunta Rig near a Rukkatrukk could not use its Saw Blades as an extra weapon.",
         "Shooting: a gun fires at one target, and a hidden unit can only be shot by the models that are within 15 inches of it.",
         "A secondary mission card can be swapped for 1 Command Point once per battle, at the end of your Command phase. A card about to score can't be thrown away, and a battle-shock test can't be re-rolled with Command Re-roll.",
         "The new AI no longer plans shots with a one-shot weapon it has already fired, and weighs cover, heavy weapons and indirect fire as the game does.",
+        "The new AI no longer stops in deployment when its last unit has big bases and only a few places are left for it.",
+        "Reserves are chosen in Declare Battle Formations only: during deployment a unit can no longer be put in reserves, unless there is no room to set it up.",
         "These rules apply to new games. Games you have already started go on as they were."
       ]
     },

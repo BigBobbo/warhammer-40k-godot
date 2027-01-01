@@ -5,7 +5,7 @@
 // anything that will not validate falls back to the formula for that unit.
 
 import { add, dist, divS, gdFormat, str, vec, type V } from '@w40k/engine/compat';
-import { godotDefect } from '@w40k/engine/engine';
+import { godotDefect, godotDefectOn } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getParam, loadPlayerProfile, plansEnabled } from '../params.ts';
@@ -392,6 +392,8 @@ export function planPostFormationsReserves(c: AiContext, plan: Dict, snapshot: D
 
 /** _plan_deployment_reserve_action: PLACE_IN_RESERVES for a plan reserve still undeployed (DeploymentPhase's safety net). */
 export function planDeploymentReserveAction(c: AiContext, plan: Dict, deployActions: readonly Dict[], player: number, snapshot: Dict): Dict {
+  // GODOT DEFECT RES-UNDECLARED (switch): 11e 20.01, reserves are declared in Formations only: no retrofit at deployment.
+  if (!godotDefectOn(snapshot, 'RES-UNDECLARED')) return {};
   const pending = planPostFormationsReserves(c, plan, snapshot, player);
   if (pending.length === 0) return {};
   const deployable = new Set(deployActions.map((a) => str(get(a, 'unit_id', ''))));
