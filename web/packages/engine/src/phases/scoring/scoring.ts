@@ -514,6 +514,7 @@ function leavingWith(ctx: EngineContext, state: State, unitId: string): string[]
 /** ScoringPhase._is_unit_within_distance_of_enemies (edge-to-edge, alive models). */
 function unitWithinDistanceOfEnemies(ctx: EngineContext, state: State, unitId: string, inches: number): boolean {
   const all = (state.units ?? {}) as Dict;
+  // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
   const fixed = !godotDefect(ctx, 'REPOSITION-ATTACHED');
   const owner = Math.trunc(Number(all[unitId].owner ?? 0));
   const group = leavingWith(ctx, state, unitId);
@@ -610,6 +611,7 @@ function handleAcrobaticEscapeVanish(ctx: EngineContext, state: State, action: A
     ? [
         { op: 'set', path: `units.${unitId}.status`, value: UnitStatus.IN_RESERVES },
         { op: 'set', path: `units.${unitId}.flags.acrobatic_escape_reserves`, value: true },
+        // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
         ...(godotDefect(ctx, 'REPOSITION-ATTACHED') ? [] : alsoLeaving(state, leavingWith(ctx, state, unitId), unitId, 'acrobatic_escape_reserves')),
       ]
     : [];
@@ -641,6 +643,7 @@ function handleEndTurnRedeploy(ctx: EngineContext, state: State, action: Action,
       { op: 'set', path: `units.${unitId}.status`, value: UnitStatus.IN_RESERVES },
       { op: 'set', path: `units.${unitId}.reserve_type`, value: 'strategic_reserves' },
       { op: 'set', path: `units.${unitId}.flags.strategic_reserves_redeploy`, value: true },
+      // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
       ...(godotDefect(ctx, 'REPOSITION-ATTACHED') ? [] : alsoLeaving(state, leavingWith(ctx, state, unitId), unitId, 'strategic_reserves_redeploy')),
     ];
     markOncePerBattleUsed(state, tx, unitId, abilityName);
