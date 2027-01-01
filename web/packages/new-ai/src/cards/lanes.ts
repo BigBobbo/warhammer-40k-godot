@@ -1,9 +1,9 @@
 // Several networks of the same shape read one position and its moves side by side: every number is kept once for each network, next to
-// each other, and worked out four at a time (lanes.wat). The answers are those of net.ts up to rounding, several times faster.
-// Where the browser can't do this, net.ts does the work.
+// each other, and worked out four at a time (lanes.wat). A crowd (movement, set-up) gives the answers of net.ts up to rounding, several
+// times faster; a panel (the general judge) gives them to the last digit. Where the browser can't do this, net.ts does the work.
 import { LANES } from './lanes-bytes.ts';
 import { unpack } from './net.ts';
-import type { CardNets, CardScales, PackedLayer } from './net.ts';
+import type { CardNets, CardScales, CardWeights, PackedLayer } from './net.ts';
 import type { Kind, SideCards, UnitCard } from './build.ts';
 
 interface Sums {
@@ -13,12 +13,20 @@ interface Sums {
   pile(v: number, sum: number, top: number, len: number): void;
   share(p: number, len: number, by: number): void;
   less(a: number, b: number, out: number, len: number): void;
+  readExact(x: number, n: number, lo: number, hi: number, w: number, row: number, out: number): void;
+  passExact(h: number, was: number, n: number, w: number, row: number, lanes: number, out: number): void;
+  dot(w: number, v: number, n: number): number;
+  rows(w: number, b: number, v: number, n: number, out: number, rows: number): void;
+  strongest(v: number, top: number, len: number): void;
+  addShare(v: number, out: number, len: number, by: number): void;
+  deal(x: number, n: number, lo: number, hi: number, lanes: number, out: number): void;
+  differ(a: number, b: number, len: number, lanes: number, out: number): void;
 }
-interface Floor { readonly sums: Sums; f: Float32Array; take(numbers: number): number }
+export interface Floor { readonly sums: Sums; f: Float32Array; take(numbers: number): number }
 
 let floor: Floor | null | undefined;
 /** The memory the sums work in. Weights are put there once and stay; everything else only passes through. */
-function theFloor(): Floor | null {
+export function theFloor(): Floor | null {
   if (floor !== undefined) return floor;
   try {
     const raw = atob(LANES);
@@ -39,6 +47,26 @@ function theFloor(): Floor | null {
   return floor;
 }
 
+/** Where the answers about cards that will be read again are left. When it is full the oldest make room: then the card is read once more. */
+interface Shelf { /** The ticket of the next free place. */ next(bytes: number): number; /** Where what belongs to the ticket is, 0: gone. */ find(ticket: number | undefined): number }
+const SHELF = 8 << 20;
+let shelf: Shelf | null = null;
+function theShelf(g: Floor): Shelf {
+  if (shelf) return shelf;
+  const at = g.take(SHELF / 4);
+  let used = 0;
+  shelf = {
+    next(bytes) {
+      if ((used % SHELF) + bytes > SHELF) used += SHELF - (used % SHELF);
+      const ticket = used;
+      used += bytes;
+      return ticket;
+    },
+    find: (ticket) => (ticket === undefined || used > ticket + SHELF ? 0 : at + (ticket % SHELF)),
+  };
+  return shelf;
+}
+
 /** A layer of all networks: by input, then by output, then by network. */
 interface Laid { readonly ins: number; readonly n: number; readonly w: number; readonly b: number; readonly row: number }
 interface Scaled { readonly at: number; readonly mean: Float32Array; readonly spread: Float32Array; readonly keep: Float32Array; readonly lo: number; readonly hi: number }
@@ -50,12 +78,12 @@ export interface Crowd {
   score(start: Float32Array, unit: UnitCard, move: Float32Array): number;
 }
 
-export function createCrowd(k: CardScales & { readonly moveScale: readonly [string, string, string] }, members: readonly (CardNets & { readonly position: readonly PackedLayer[]; readonly head: readonly PackedLayer[] })[]): Crowd | null {
-  const g = theFloor();
-  if (!g) return null;
+/** A net that reads a small card, and says where it left its answer: `len` bytes, `width` numbers for every network. */
+interface Net { readonly width: number; readonly len: number; readonly read: (x: Float32Array) => number }
+/** Lays the networks that read cards out on the floor: what a crowd and a panel have in common. `exact`: to the last digit. */
+function layOut(g: Floor, k: CardScales, members: readonly CardNets[], exact: boolean) {
   const { sums } = g;
-  const M = members.length;
-  const L = (M + 3) & ~3;
+  const L = (members.length + 3) & ~3;
   const lane = L * 4;
   const put = (v: Float32Array): number => { const at = g.take(v.length); g.f.set(v, at / 4); return at; };
   const scaled = (s: readonly [string, string, string], at: number): Scaled => {
@@ -85,47 +113,73 @@ export function createCrowd(k: CardScales & { readonly moveScale: readonly [stri
   const clear = (at: number, len: number): void => { g.f.fill(0, at / 4, (at + len) / 4); };
 
   const X = g.take(1024); // the numbers of one card
-  /** A net that reads a small card: its answer is left at `out`. */
-  const small = (kind: Exclude<Kind, 'battle' | 'unit'>, lasts: boolean): { width: number; len: number; out: number; read: (x: Float32Array) => void } => {
+  const shelf = theShelf(g);
+  /** `lasts`: the same card will be read again. */
+  const small = (kind: Exclude<Kind, 'battle' | 'unit'>, lasts: boolean): Net => {
     const s = scaled(k.scale[kind], 0);
     const [one, two] = [lay(members.map((m) => m[kind][0]), s), lay(members.map((m) => m[kind][1]), null)];
     if (members.some((m) => m[kind].length !== 2)) throw new Error('only nets of two layers');
     const [h, out] = [g.take(one.n * L), g.take(two.n * L)];
+    const none = g.take(one.n * L); // stays zero
     const tag = Symbol(kind);
     const len = two.row;
     return {
-      width: two.n, len, out,
+      width: two.n, len,
       read(x) {
-        const card = x as Float32Array & Record<symbol, Float32Array | undefined>;
-        const had = lasts ? card[tag] : undefined;
-        if (had) { g.f.set(had, out / 4); return; }
+        const card = x as Float32Array & Record<symbol, number | undefined>;
+        const had = lasts ? shelf.find(card[tag]) : 0;
+        if (had > 0) return had;
+        let to = out;
+        if (lasts) { card[tag] = shelf.next(len); to = shelf.find(card[tag]); }
         g.f.set(x, X / 4);
-        copy(h, one.b, one.row); sums.read(X, x.length, s.lo, s.hi, one.w, one.row, h); sums.relu(h, one.row);
-        copy(out, two.b, len); sums.pass(h, one.n, two.w, len, lane, out); sums.relu(out, len);
-        if (lasts) card[tag] = g.f.slice(out / 4, (out + len) / 4);
+        copy(h, one.b, one.row); copy(to, two.b, len);
+        if (exact) {
+          sums.readExact(X, x.length, s.lo, s.hi, one.w, one.row, h); sums.relu(h, one.row);
+          sums.passExact(h, none, one.n, two.w, len, lane, to); sums.relu(to, len);
+        } else {
+          sums.read(X, x.length, s.lo, s.hi, one.w, one.row, h); sums.relu(h, one.row);
+          sums.pass(h, one.n, two.w, len, lane, to); sums.relu(to, len);
+        }
+        return to;
       },
     };
   };
-  const nets = { weapon: small('weapon', true), friend: small('friend', false), foe: small('foe', false), claim: small('claim', false), goal: small('goal', false), area: small('area', false) };
-  type Net = (typeof nets)['weapon'];
-
+  const nets = { weapon: small('weapon', true), friend: small('friend', exact), foe: small('foe', exact), claim: small('claim', false), goal: small('goal', false), area: small('area', false) };
   /** Reads cards onto a pile at `to`: their sum divided by the usual number, and if asked the strongest of each. Where the next may go. */
   const pile = (net: Net, cards: readonly Float32Array[], to: number, usual: number, strongest: boolean): number => {
     clear(to, net.len * (strongest ? 2 : 1));
-    for (const c of cards) { net.read(c); sums.pile(net.out, to, strongest ? to + net.len : 0, net.len); }
+    for (const c of cards) sums.pile(net.read(c), to, strongest ? to + net.len : 0, net.len);
     sums.share(to, net.len, usual);
     return to + net.len * (strongest ? 2 : 1);
   };
+  return { L, lane, scaled, lay, copy, clear, X, nets, pile };
+}
+
+export function createCrowd(k: CardScales & { readonly moveScale: readonly [string, string, string] }, members: readonly (CardNets & { readonly position: readonly PackedLayer[]; readonly head: readonly PackedLayer[] })[]): Crowd | null {
+  const g = theFloor();
+  if (!g) return null;
+  const { sums } = g;
+  const M = members.length;
+  const { L, lane, scaled, lay, copy, clear, X, nets, pile } = layOut(g, k, members, false);
 
   const own = k.names.unit.length;
   const us = scaled(k.scale.unit, 0);
   const [u1, u2] = [lay(members.map((m) => m.unit[0]), us), lay(members.map((m) => m.unit[1]), null)];
   const [piles, uh, unitOut] = [g.take((u1.ins - own) * L), g.take(u1.n * L), g.take(u2.n * L)];
+  const piled = new WeakMap<readonly Float32Array[], Float32Array>();
+  /** A pile that is kept with the list of cards: a unit is imagined at the same places again before every step of a turn. */
+  const again = (net: Net, cards: readonly Float32Array[], to: number, usual: number, strongest: boolean): number => {
+    const had = piled.get(cards);
+    if (had) { g.f.set(had, to / 4); return to + had.length * 4; }
+    const end = pile(net, cards, to, usual, strongest);
+    piled.set(cards, g.f.slice(to / 4, end / 4));
+    return end;
+  };
   /** Leaves the unit at `unitOut`. */
   const readUnit = (u: UnitCard): void => {
     let at = pile(nets.weapon, u.weapons, piles, 2, false);
-    at = pile(nets.friend, u.friends, at, 6, false);
-    at = pile(nets.foe, u.foes, at, 6, true);
+    at = again(nets.friend, u.friends, at, 6, false);
+    at = again(nets.foe, u.foes, at, 6, true);
     pile(nets.claim, u.claims, at, 4, true);
     g.f.set(u.card, X / 4);
     copy(uh, u1.b, u1.row);
@@ -190,5 +244,92 @@ export function createCrowd(k: CardScales & { readonly moveScale: readonly [stri
       for (let m = 0; m < M; m++) total += g.f[answer / 4 + m];
       return total / M;
     },
+  };
+}
+
+/** The general judge's networks, to the last digit what readCards (net.ts) gives: for every one of them the number for one side. */
+export type Panel = (mine: SideCards, theirs: SideCards) => readonly number[];
+export function createPanel(k: CardWeights): Panel | null {
+  const g = theFloor();
+  if (!g || k.members.some((m) => m.unit.length !== 2 || m.head.length !== 2)) return null;
+  const { sums } = g;
+  const { members } = k;
+  const { L, lane, scaled, lay, copy, clear, X, nets, pile } = layOut(g, k, members, true);
+  const own = k.names.unit.length;
+  const us = scaled(k.scale.unit, 0);
+  const [u1, u2] = [lay(members.map((m) => m.unit[0]), us), lay(members.map((m) => m.unit[1]), null)];
+  const all = u1.ins * lane;
+  /** Nothing but zeros, for what is not a difference. */
+  const zero = g.take(Math.max(u1.ins, u1.n, 4 * u2.n + 2 * nets.goal.width + nets.area.width, members[0].head[0].n) * L);
+  const [x, ref, first, unitOut, counts] = [g.take(u1.ins * L), g.take(u1.ins * L), g.take(u1.n * L), g.take(u2.n * L), g.take(L)];
+  /** A unit as it was read before, by its name: see net.ts. Each network has its own lane in it, and keeps its own time. */
+  interface Known { readonly x: number; readonly first: number; readonly out: number }
+  const known = new Map<string, Known>();
+  const finish = (): number => {
+    sums.relu(first, u1.row);
+    copy(unitOut, u2.b, u2.row); sums.passExact(first, zero, u1.n, u2.w, u2.row, lane, unitOut); sums.relu(unitOut, u2.row);
+    return unitOut;
+  };
+  /** Where the unit's numbers are. */
+  const readUnit = (u: UnitCard): number => {
+    g.f.set(u.card, X / 4);
+    sums.deal(X, own, us.lo, us.hi, lane, x);
+    let at = pile(nets.weapon, u.weapons, x + own * lane, 2, false);
+    at = pile(nets.friend, u.friends, at, 6, false);
+    at = pile(nets.foe, u.foes, at, 6, true);
+    pile(nets.claim, u.claims, at, 4, true);
+    const old = known.get(u.body.id);
+    /** The networks for which too much has changed. */
+    let afresh = members.map((_m, m) => m);
+    if (old) {
+      sums.differ(x, old.x, all, lane, counts);
+      const n = new Int32Array(g.f.buffer, counts, members.length);
+      if (n.every((c) => c === 0)) return old.out;
+      afresh = afresh.filter((m) => n[m] >= 40);
+      if (afresh.length === 0) {
+        copy(first, old.first, u1.row);
+        sums.passExact(x, old.x, u1.ins, u1.w, u1.row, lane, first);
+        return finish();
+      }
+    }
+    const now = old ?? { x: g.take(u1.ins * L), first: g.take(u1.n * L), out: g.take(u2.n * L) };
+    copy(ref, now.x, all); copy(first, now.first, u1.row);
+    const { f } = g;
+    for (const m of afresh) { for (let j = m; j < u1.ins * L; j += L) f[ref / 4 + j] = 0; for (let i = m; i < u1.n * L; i += L) f[first / 4 + i] = f[u1.b / 4 + i]; }
+    sums.passExact(x, ref, u1.ins, u1.w, u1.row, lane, first);
+    const keep = (to: number, from: number, len: number): void => { for (const m of afresh) for (let i = m; i < len / 4; i += L) f[to / 4 + i] = f[from / 4 + i]; };
+    keep(now.x, x, all); keep(now.first, first, u1.row);
+    finish();
+    keep(now.out, unitOut, u2.row);
+    known.set(u.body.id, now);
+    return unitOut;
+  };
+
+  const places = 2 * nets.goal.width + nets.area.width;
+  const bs = scaled(k.scale.battle, 4 * u2.n + places);
+  const [h1, h2] = [lay(members.map((m) => m.head[0]), bs), lay(members.map((m) => m.head[1]), null)];
+  const [table, head, answer] = [g.take((4 * u2.n + places) * L), g.take(h1.n * L), g.take(h2.n * L)];
+  const sides = new WeakMap<SideCards, Float32Array>();
+  /** All units of a side: added up, and the strongest of each, at `to`. */
+  const army = (s: SideCards, to: number): void => {
+    const len = 2 * u2.row;
+    const had = sides.get(s);
+    if (had) { g.f.set(had, to / 4); return; }
+    clear(to, len);
+    for (const u of s.units) { const v = readUnit(u); sums.addShare(v, to, u2.row, 6); sums.strongest(v, to + u2.row, u2.row); }
+    sides.set(s, g.f.slice(to / 4, (to + len) / 4));
+  };
+  const [round, lead] = ['battle.round', 'battle.lead'].map((n) => k.names.battle.indexOf(n));
+  return (mine, theirs) => {
+    army(mine, table); army(theirs, table + 2 * u2.row);
+    const at = pile(nets.goal, mine.goals, table + 4 * u2.row, 4, true);
+    pile(nets.area, mine.areas, at, 6, false);
+    copy(head, h1.b, h1.row);
+    sums.passExact(table, zero, 4 * u2.n + places, h1.w, h1.row, lane, head);
+    g.f.set(mine.battle, X / 4);
+    sums.readExact(X, mine.battle.length, bs.lo, bs.hi, h1.w + bs.at * h1.row, h1.row, head);
+    sums.relu(head, h1.row);
+    copy(answer, h2.b, h2.row); sums.passExact(head, zero, h1.n, h2.w, h2.row, lane, answer);
+    return members.map((m, i) => g.f[answer / 4 + i] + m.points[Math.max(1, Math.min(5, Math.round(mine.battle[round] * 5))) - 1] * mine.battle[lead]);
   };
 }

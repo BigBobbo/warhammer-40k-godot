@@ -10,6 +10,7 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { Phase } from '../../state/schema.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import { peekSelection } from '../../rules/fight-sequencer.ts';
@@ -18,7 +19,7 @@ import { coercePos } from '../setup/placement.ts';
 import { FightRt, STEP_ACTIVE, get, isEmpty, modelsOf } from './runtime.ts';
 import type { Dict } from './runtime.ts';
 import { foldedBoard, modelIndexForKey, splitMoveKey, eligibleMeleeTargets, meleeTargetsForComponent, reachableMeleeTargetFor } from './helpers.ts';
-import { EPIC_PENDING, buildConsolidationStepData, buildPileInStepData, consolidationEligibleUnits, pileInEligibleUnits, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
+import { EPIC_PENDING, buildConsolidationStepData, buildPileInStepData, consolidationEligibleUnits, pileInEligibleUnits, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, legalStrikes, unfoughtEligibleUnits } from './flow.ts';
 import { fightAvailableActions } from './actions.ts';
 import { SPEC } from './index.ts';
 import { effectiveMoveCap } from './validate.ts';
@@ -85,7 +86,11 @@ export function checkConsolidationModelMove(ctx: EngineContext, state: State, un
   const models = modelsOf(rt.unit(route.unit_id));
   const i = modelIndexForKey(models, route.model_key);
   if (i < 0) return { allowed: true, reason: '' };
-  return tmpl.modelMoveAllowed(rt.moveEnv, unitId, models[i], { x: newPos.x, y: newPos.y }, state, ctx11);
+  const allowed = (c: Dict): { allowed: boolean; reason: string } => tmpl.modelMoveAllowed(rt.moveEnv, unitId, models[i], { x: newPos.x, y: newPos.y }, state, c);
+  const all = allowed(ctx11);
+  // GODOT DEFECT CONSOLIDATE-CHOICE fixed: "select one or more of those enemy units" (12.08): closer to any one of them will do
+  if (all.allowed || get(ctx11, 'mode', '') !== 'engaging' || godotDefect(ctx, 'CONSOLIDATE-CHOICE')) return all; // GODOT DEFECT CONSOLIDATE-CHOICE fixed
+  return ((get(ctx11, 'targets', []) ?? []) as unknown[]).map((t) => allowed({ ...ctx11, targets: [t] })).find((r) => r.allowed) ?? all;
 }
 
 /** _build_consolidation_step_data_11e(eligible) */
@@ -96,6 +101,11 @@ export function consolidationStepData(ctx: EngineContext, state: State, eligible
 /** _get_eligible_melee_targets(unit_id): what the activation (the whole Attached unit) may attack. */
 export function fightEligibleMeleeTargets(ctx: EngineContext, state: State, unitId: string): Dict {
   return eligibleMeleeTargets(view(ctx, state), unitId);
+}
+
+/** The strikes a unit selected to fight can still make (flow.ts legalStrikes), as ASSIGN_ATTACKS fields; empty: it may be skipped (12.01). */
+export function fightLegalStrikes(ctx: EngineContext, state: State, unitId: string): Dict[] {
+  return legalStrikes(view(ctx, state), unitId);
 }
 
 /** melee_targets_for_component */
