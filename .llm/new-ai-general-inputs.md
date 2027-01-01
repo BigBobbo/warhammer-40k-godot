@@ -392,6 +392,9 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
   same fill-ins for every place 0.13 to 0.14). Quick matches so far (win chance after round 1): keep 1 47.8%, 2 50.7%, 6 52.2%, 15 50.4%, 40 48.1%, each about ±2.
 - Training settings (11,650 lessons, nine settings): +2.3 to +3.1 over today in same choice; no clear differences.
 
+- 04:47 UTC, before any exam result was read: helpers 8, 9 and 10 play lessons (`st-8b`, `st-9b`, `st-10b`) instead of their last exam jobs. More quick matches: keep 1 53.0% (±1.8), 2 50.9% (±1.1), 6 51.3% (±1.2),
+  15 49.4% (±1.4), 40 47.8% (±1.3): the more the judge may choose, the worse; the gain comes from the model.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
