@@ -15,6 +15,7 @@
 {"seed":27260014,"board":"B","first":"custodes","factions":["orks","orks"],"asCustodes":[51,51],"asOrks":[70,36],"ended":true,"seconds":[89,50]}
 {"seed":27260015,"board":"C","first":"custodes","factions":["orks","marines"],"asCustodes":[73,73],"asOrks":[83,68],"ended":true,"seconds":[152,126]}
 {"seed":27260016,"board":"A","first":"orks","factions":["marines","custodes"],"asCustodes":[57,77],"asOrks":[77,55],"ended":true,"seconds":[68,64]}
+{"seed":27260017,"board":"B","first":"custodes","factions":["custodes","orks"],"asCustodes":[62,88],"asOrks":[76,57],"ended":true,"seconds":[134,148]}
 {"seed":27262000,"board":"priority_assets_vs_reconnaissance_b","first":"orks","factions":["custodes","orks"],"asCustodes":[40,79],"asOrks":[70,26],"ended":true,"seconds":[28,30]}
 {"seed":27262001,"board":"C","first":"orks","factions":["custodes","marines"],"asCustodes":[69,74],"asOrks":[77,63],"ended":true,"seconds":[52,68]}
 {"seed":27262002,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[72,61],"asOrks":[44,78],"ended":true,"seconds":[44,43]}
@@ -48,6 +49,7 @@
 {"seed":27262030,"board":"B","first":"orks","factions":["custodes","orks"],"asCustodes":[36,86],"asOrks":[78,49],"ended":true,"seconds":[39,40]}
 {"seed":27262031,"board":"C","first":"orks","factions":["marines","orks"],"asCustodes":[62,74],"asOrks":[59,47],"ended":true,"seconds":[97,97]}
 {"seed":27262032,"board":"A","first":"custodes","factions":["orks","marines"],"asCustodes":[30,90],"asOrks":[82,54],"ended":true,"seconds":[78,60]}
+{"seed":27262033,"board":"purge_the_foe_vs_reconnaissance_b","first":"orks","factions":["orks","orks"],"asCustodes":[72,45],"asOrks":[43,75],"ended":true,"seconds":[173,143]}
 {"seed":27264000,"board":"A","first":"orks","factions":["custodes","orks"],"asCustodes":[62,77],"asOrks":[54,69],"ended":true,"seconds":[29,26]}
 {"seed":27264001,"board":"purge_the_foe_vs_priority_assets_b","first":"custodes","factions":["orks","marines"],"asCustodes":[61,2],"asOrks":[5,83],"ended":true,"seconds":[10,14]}
 {"seed":27264002,"board":"C","first":"custodes","factions":["orks","orks"],"asCustodes":[60,80],"asOrks":[74,65],"ended":true,"seconds":[71,62]}
@@ -76,6 +78,8 @@
 {"seed":27264025,"board":"B","first":"custodes","factions":["orks","marines"],"asCustodes":[55,73],"asOrks":[48,87],"ended":true,"seconds":[35,36]}
 {"seed":27264026,"board":"purge_the_foe_vs_disruption_c","first":"orks","factions":["marines","marines"],"asCustodes":[39,64],"asOrks":[64,48],"ended":true,"seconds":[42,40]}
 {"seed":27264027,"board":"A","first":"orks","factions":["custodes","custodes"],"asCustodes":[80,87],"asOrks":[73,75],"ended":true,"seconds":[69,62]}
+{"seed":27264028,"board":"B","first":"orks","factions":["orks","marines"],"asCustodes":[57,47],"asOrks":[17,77],"ended":true,"seconds":[33,23]}
+{"seed":27264029,"board":"C","first":"orks","factions":["marines","custodes"],"asCustodes":[65,82],"asOrks":[77,56],"ended":true,"seconds":[52,47]}
 {"seed":27266000,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[81,68],"asOrks":[75,42],"ended":true,"seconds":[55,55]}
 {"seed":27266001,"board":"take_and_hold_vs_priority_assets_a","first":"custodes","factions":["custodes","custodes"],"asCustodes":[32,67],"asOrks":[58,51],"ended":true,"seconds":[14,11]}
 {"seed":27266002,"board":"B","first":"custodes","factions":["custodes","orks"],"asCustodes":[75,63],"asOrks":[76,53],"ended":true,"seconds":[61,68]}
@@ -113,3 +117,4 @@
 {"seed":27266034,"board":"A","first":"custodes","factions":["marines","custodes"],"asCustodes":[76,60],"asOrks":[66,80],"ended":true,"seconds":[39,39]}
 {"seed":27266035,"board":"take_and_hold_vs_take_and_hold_b","first":"orks","factions":["custodes","orks"],"asCustodes":[24,70],"asOrks":[86,23],"ended":true,"seconds":[108,124]}
 {"seed":27266036,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[53,75],"asOrks":[62,51],"ended":true,"seconds":[29,35]}
+{"seed":27266037,"board":"A","first":"orks","factions":["orks","custodes"],"asCustodes":[39,78],"asOrks":[79,62],"ended":true,"seconds":[69,66]}
