@@ -1860,6 +1860,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Two profiles (04.01.03)**: refused too, at any target. "Shoot All Remaining" and "All → target" keep one profile of each gun per model, the one expected to do most (`oneProfilePerGun`, `engine/preview/shooting.ts`); a single click on the other profile is refused until the first is cleared.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
 
+#### LEADER-WEAPON — an attached character's weapon is rolled with the unit's profile
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with." 02.04 gives each weapon its own characteristics on its datasheet; 19.03: an attached unit does not make one model's profile another's (read 2027-01-01).
+- **Class**: `rules bug`. The D-CAT-2 fix looks a weapon id up on the attacking unit first, then its characters. A character's weapon with the same name as one of the unit's (Warboss and Nobz "Kustom Choppa": A6 WS2+ S7 against A4 WS3+ S5) took the unit's, in shooting, in the hit roll of a fight, in the previews and in Overwatch.
+- **How often**: 98 of 383 leader-and-unit pairs in random lists (26%): 46 with a ranged weapon, 55 with a melee weapon. Typical difference: one better BS or WS, and in melee 1 to 3 more attacks.
+- **Fix (web)**: behind `!godotDefectOn(board,'LEADER-WEAPON')`. Shooting: `getUnitWeapons` (`engine/data/loadout/stamping.ts`) gives such a weapon the id "<character>~<id>", which `getWeaponProfile` reads from that character, so range, targeting, dice, previews and Overwatch follow. A fight: the strikes are looked up as the part of the unit that strikes (`engine/attack/melee.ts`). The new AI counts it as another gun (`new-ai/facts/attack.ts`); the ported AI sends it at the same target (`ai/eval/shooting.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/leader-weapon.test.ts` (both profiles). **Risk**: M (weapon ids of some attached characters differ in new games).
+
 #### HIDDEN-SHOOTER — every model of a unit shoots a hidden unit as soon as one of them is within 15"
 - **Rule**: 11e 13.09: "While a model is hidden, it can only be visible to enemy models that are within its detection range. Unless otherwise stated, a model's detection range is 15""; 04.02: the target must be "Visible to the model that has that weapon" (read 2027-01-01).
 - **Class**: `rules bug`. Godot `get_eligible_targets` asks for the detection range per pair of models, `get_eligible_shooter_models` only for range and line of sight.
@@ -1919,6 +1926,14 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
 - **Fix (web)**: behind `!godotDefect(ctx,'EPIC-ONE-MODEL')` one CHARACTER gets it: `character_id` of USE_EPIC_CHALLENGE (one offer per CHARACTER when there is a choice), else the strongest one at the enemy. The flag is per unit, so a unit with several CHARACTER models of its own still has it on all of them. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### GUN-COPIES — a model with several copies of one gun fires one of them
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with" — "You can select one or more ranged weapons that model has"; 04.02, for each weapon selected: "Select one enemy unit to be the target of that weapon"; 24.26.01: "If a model is equipped with more than one of the same weapon with the [ONE SHOT] ability (e.g. 2 hunter-killer missiles), that model can shoot with each of those weapons once per battle" (read 2027-01-01). The count is the datasheet wargear ("This model can be equipped with up to 4 Big Shoota.", Battlewagon), which the army list holds as "4x Big shoota".
+- **Class**: `rules bug`. Godot lists each weapon name once per model, so a "4x Big shoota" rolls one Big shoota.
+- **Fix (web)**: `engine/rules/gun-copies.ts`, behind `!godotDefectOn(board,'GUN-COPIES')`. A model named once for a gun fires every copy; named more often (split fire) each naming is one; `counted` payloads (the board's split picker, pending assignments) list one id per gun. A squad's count is per model: total / models, only when every model carries the gun and it divides, otherwise one. In `FIXED_DEFECT_IDS`.
+- **Melee**: a model selects one melee weapon (04.01), so copies add nothing there; [EXTRA ATTACKS] copies are not counted.
+- **Not covered**: squads where only some models carry two (a Vanguard Veteran with two pistols): the list does not say which, so one. The trained nets' cards and `facts/threat.ts` still count one gun per model (their inputs must not change).
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-copies.test.ts` (dice). **Risk**: M.
 
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
@@ -2786,3 +2801,11 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | Z5-B2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts`; `engine/phases/shooting/phase.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
 | Z5-C1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/attack/spend-queue.ts`; `engine/codex/custodes/stratagems/shooting.ts ×2` (+2) | `engine/test/custodes-prime-target-spend-fixed.test.ts`; `engine/test/sm11e-abilities-c.test.ts` (+1) |
 | Z5-C2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-c.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
+
+#### IMMOBILE-MOVE — a unit with Move "-" advances and declares charges
+- **Rule**: 02.02 Profiles, Move: "If a model has an M characteristic of '-', it can be set up on the battlefield but otherwise cannot be moved." (The same text gives OC '-' "unable to control objectives at all"; those datasheets have OC 0 already. 20.01 keeps FORTIFICATIONS out of strategic reserves, refused already. A Drop Pod arriving from reserves is a set-up.)
+- **Found**: a Hammerfall Bunker declaring a charge in the charge lessons. In a game "-" is Move 0.
+- **Datasheets with Move 0**: Aegis Defence Line, Drop Pod, Hammerfall Bunker, Feculent Gnarlmaw, Skull Altar, Noctilith Crown, Miasmic Malignifier, Convergence of Dominion, Big'ed Bossbunka, Sporocyst. Drop Pod, Bunker and Bossbunka are in the armies the web game plays. The Tidewalls are FORTIFICATIONS with Move 4 and move as before.
+- **Godot**: offers Advance (D6"), a charge (2D6"), pile-in and consolidation (3"). Unchanged.
+- **Fix (web)**: `engine/src/rules/immobile.ts cannotBeMoved`, behind `!godotDefect(ctx,'IMMOBILE-MOVE')`: the movement types (normal, advance, fall back, charge, surge, pile in, consolidation), `canUnitCharge` / `eligibleToCharge`, Heroic Intervention, consolidation and overrun pile-in, reactive moves, Scout moves (also with Scouts on board). Only Remain Stationary is offered. `new-ai/src/facts` reads its Move as 0 and no longer counts it as a charge threat. Test `engine/test/immobile-units.test.ts`. In FIXED_DEFECT_IDS.
+- **Not changed**: the declaration is not offered at all, though 11.02 lists no such bar; its charge move could never be made.
