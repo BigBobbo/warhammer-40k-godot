@@ -1,2 +1,3 @@
 {"seed":16160000,"board":"C","first":"custodes","factions":["custodes","orks"],"asCustodes":[74,78],"asOrks":[79,36],"ended":true,"seconds":[464,434]}
 {"seed":16162000,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[80,44],"asOrks":[57,74],"ended":true,"seconds":[566,465]}
+{"seed":16164000,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[74,81],"asOrks":[67,83],"ended":true,"seconds":[997,987]}
