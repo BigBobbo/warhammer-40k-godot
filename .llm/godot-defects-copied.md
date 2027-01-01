@@ -545,6 +545,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot hides models in terrain areas with dense terrain only; 11e 13.09 says light or dense. Faithful profile = Godot's; fixed profile (new games) counts both.
 - **GUN-TWICE** (switch: `godotDefectOn(board,'GUN-TWICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot accepts the same gun of the same model at two targets in one SHOOT; 11e 04.02: each weapon selected has one target. Faithful profile = Godot's; fixed profile (new games) refuses it.
+- **LEADER-WEAPON** (switch: `godotDefectOn(board,'LEADER-WEAPON')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  An attached character's weapon with the name of one of the unit's is rolled with the unit's profile (04.01: each model's own weapon). Faithful profile = as before; fixed profile (new games) reads the character's.
 - **HIDDEN-SHOOTER** (switch: `godotDefectOn(board,'HIDDEN-SHOOTER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot lets every model with a line of sight shoot a hidden unit once one model is within 15"; 11e 13.09: each model has to be. Faithful profile = Godot's; fixed profile (new games) asks each model.
 - **FIGHT-CARRIER** (switch: `godotDefect(ctx,'FIGHT-CARRIER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -704,6 +706,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
 | GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
+| LEADER-WEAPON | fixed (FIXED_DEFECT_IDS) | `engine/data/loadout/stamping.ts`; `engine/attack/melee.ts`; `engine/weapons/catalog.ts` | `engine/test/leader-weapon.test.ts` |
 | HIDDEN-SHOOTER | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | FIGHT-CARRIER | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts` | `engine/test/fight-published-rules.test.ts` |
 | FIGHT-CLOSEST | fixed (FIXED_DEFECT_IDS) | `engine/rules/movetypes/fight-moves.ts` | `engine/test/fight-published-rules.test.ts` |
