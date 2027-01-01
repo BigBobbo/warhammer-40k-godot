@@ -22,7 +22,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM', 'ADVANCE', 'DECLINE_COMMAND_REROLL', 'HI_OFFER', 'USE_HEROIC_INTERVENTION', 'APPLY_HEROIC_INTERVENTION_MOVE', 'AI_PILE_IN', 'END_CONSOLIDATION']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM', 'ADVANCE', 'DECLINE_COMMAND_REROLL', 'HI_OFFER', 'USE_HEROIC_INTERVENTION', 'APPLY_HEROIC_INTERVENTION_MOVE', 'AI_PILE_IN', 'END_CONSOLIDATION']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -64,6 +64,9 @@ const toy: PhaseHandler = {
       case 'AI_SHOOT': // P1's shot offers the defender P2 a reactive stratagem (shooting announces it as a phase signal)
         tx.emit({ type: 'phase_signal', name: 'reactive_stratagem_opportunity', data: { defending_player: 2, available_stratagems: [{ stratagem: { id: 'smokescreen_11e' }, eligible_units: ['U2'] }], target_unit_ids: ['U2'] } });
         return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting', value: { awaiting_reactive_stratagem: true } }] };
+      case 'USE_REACTIVE_STRATAGEM': // one used, another still on offer: shooting opens the window again with what is left
+        tx.emit({ type: 'phase_signal', name: 'reactive_stratagem_opportunity', data: { defending_player: 2, available_stratagems: [{ stratagem: { id: 'armour_of_contempt' }, eligible_units: ['U2'] }], target_unit_ids: ['U2'] } });
+        return { success: true, changes: [{ op: 'set', path: 'meta.used', value: `${String(state.meta.used ?? '')}${String(a.stratagem_id)};` }] };
       case 'DECLINE_REACTIVE_STRATAGEM':
         return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting.awaiting_reactive_stratagem', value: false }, { op: 'set', path: 'meta.declined', value: p }] };
       case 'FIGHTER_UP': // P2's unit is the active fighter: assign its attacks (fight prompt, no fixed response type)
@@ -384,6 +387,34 @@ test('reactive stratagem: shooting\'s reactive_stratagem_opportunity signal open
   assert.equal(room.state.meta.declined, 2);
   assert.deepEqual(room.openDecisions(), []);
   assert.equal(room.waitingOn(), 1);
+});
+
+test('reactive stratagem: after one is used the question is asked anew, with what is left; a late answer to the old one is refused', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  const offered = (d: Dict): string[] => (d.data.available_stratagems as Dict[]).map((o) => String(o.stratagem.id));
+  a.client.submit({ type: 'AI_SHOOT' });
+  const [first] = room.openDecisions();
+  // a person and the new AI answer the question by its id
+  b.client.decide(first.id, { type: 'USE_REACTIVE_STRATAGEM', stratagem_id: 'smokescreen_11e' });
+  const [second, ...more] = room.openDecisions();
+  assert.equal(more.length, 0);
+  assert.notEqual(second.id, first.id);
+  assert.deepEqual(offered(second), ['armour_of_contempt']);
+  assert.deepEqual([...b.client.decisions.values()].map((d) => [d.id, offered(d)]), [[second.id, ['armour_of_contempt']]], 'the defender\'s client has the new list');
+  assert.equal(room.waitingOn(), 2);
+  // still on its way when the first answer was taken: not applied to the new question
+  b.client.decide(first.id, { type: 'DECLINE_REACTIVE_STRATAGEM' });
+  assert.match(String(b.client.rejections.at(-1)?.reason), /no open decision/);
+  assert.equal(room.decideSystem(first.id, { type: 'DECLINE_REACTIVE_STRATAGEM' }).ok, false, 'nor a turn timer\'s');
+  assert.equal(room.state.meta.declined, undefined);
+  assert.equal(room.openDecisions()[0].id, second.id);
+  // the older AI sends the action itself, without the question's id
+  b.client.submit({ type: 'DECLINE_REACTIVE_STRATAGEM' });
+  assert.equal(room.state.meta.declined, 2);
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(b.client.decisions.size, 0);
+  assert.equal(room.state.meta.used, 'smokescreen_11e;');
 });
 
 test('a fight prompt closes on its seat\'s answer although the fight locals still describe it; that answer may come out of turn', () => {

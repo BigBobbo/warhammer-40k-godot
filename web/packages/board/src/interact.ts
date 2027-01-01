@@ -8888,7 +8888,7 @@ export class BoardUI {
           const lefts = mp.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null);
           const left = lefts.length ? (Math.min(...lefts) === Math.max(...lefts) ? `${f1(lefts[0])}"` : `${f1(Math.min(...lefts))}–${f1(Math.max(...lefts))}"`) : '';
           const parts = mp.mode === null
-            ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
+            ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.move ?? 0) > 0 && Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
             : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
           const amd = F.activeMove(st, mu);
           const shwOn = !!amd && !amd.completed && !!amd.shw_mobile;
