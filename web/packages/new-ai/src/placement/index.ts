@@ -43,6 +43,8 @@ export interface PlacementTool {
   /** Middles for setting a unit up from scratch, `spacing` inches apart. */
   setupSpots(body: Body, rules: SetupRules, spacing: number): Pt[];
   setup(body: Body, at: Pt, rules: SetupRules): Layout | null;
+  /** The same tool in an imagined position. */
+  inWorld(world: World): PlacementTool;
   /** Ways to end a charge move engaged with exactly `targets` (11.04). */
   /** `sides`: also tries ending on this many different sides of the enemy. */
   charge(body: Body, targets: readonly Body[], inches: number, sides?: number): Layout[];
@@ -75,6 +77,8 @@ class Placement implements PlacementTool {
   private readonly world: World;
 
   constructor(rules: Rules, world: World) { this.rules = rules; this.world = world; }
+
+  inWorld(world: World): PlacementTool { return new Placement(this.rules, world); }
 
   private ground(b: Body): Ground {
     let g = this.grounds.get(b);
