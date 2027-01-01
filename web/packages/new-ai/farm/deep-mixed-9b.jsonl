@@ -1,3 +1,6 @@
 {"seed":9641000,"board":"C","first":"orks","factions":["custodes","custodes"],"asCustodes":[73,83],"asOrks":[83,61],"ended":true,"seconds":[877,1043]}
+{"seed":9641001,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[81,83],"asOrks":[71,73],"ended":true,"seconds":[698,607]}
 {"seed":9643000,"board":"take_and_hold_vs_priority_assets_b","first":"custodes","factions":["custodes","custodes"],"asCustodes":[86,69],"asOrks":[73,82],"ended":true,"seconds":[811,979]}
+{"seed":9643001,"board":"C","first":"custodes","factions":["custodes","marines"],"asCustodes":[59,79],"asOrks":[76,76],"ended":true,"seconds":[474,441]}
 {"seed":9645000,"board":"A","first":"orks","factions":["marines","custodes"],"asCustodes":[61,73],"asOrks":[79,54],"ended":true,"seconds":[1276,1331]}
+{"seed":9647000,"board":"priority_assets_vs_priority_assets_c","first":"custodes","factions":["orks","marines"],"asCustodes":[73,70],"asOrks":[67,75],"ended":true,"seconds":[1537,1628]}
