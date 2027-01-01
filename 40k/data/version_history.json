@@ -4,8 +4,11 @@
     {
       "version": "1.250.1",
       "date": "2027-01-01",
-      "summary": "Web game: a weapon with two profiles fires only one of them, and a melee weapon is only used by a model that has it",
+      "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
+        "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
+        "Shooting: a model with several copies of a gun now fires all of them (a Battlewagon's four Big shootas, a tank's two lascannons), at one target or split between targets.",
+        "A Leader with a weapon of the same name as its unit's (a Warboss's Kustom Choppa with Nobz, a Captain's Bolt Pistol) now rolls its own attacks, skill and Strength, not the unit's. New games only.",
         "Shooting: \"Shoot All Remaining\" and \"All → target\" used to fire both profiles of a weapon such as a Kombi-rokkit. Each model now fires one, the one expected to do most.",
         "Fights (new games): when the only model carrying a weapon is dead or out of reach, the rest of the unit no longer makes that weapon's attacks.",
         "Fights (new games): each model you pile in or consolidate must end closer to the target it was closest to; moving towards another one while falling back from it is refused."

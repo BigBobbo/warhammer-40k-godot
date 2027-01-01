@@ -23,6 +23,7 @@
 // engagement / advance row disabling, the 10e unit-wide pistol exclusivity
 // pre-check in quick-assign) are dropped.
 
+import { gunsLeft } from '../rules/gun-copies.ts';
 import { modelsOnAnotherProfile } from '../validate/shoot.ts';
 import { godotDefectOn } from '../engine/defects.ts';
 import { shootingFor } from '../phases/shooting/phase.ts';
@@ -153,6 +154,11 @@ function bearerIdsOf(env: AttackEnv, state: Dict, shooterId: string, weaponId: s
   return out;
 }
 
+/** One token per copy of the gun the model can fire: "m1", "m1*2", … (a split-fire picker sends guns, not models). */
+function gunTokens(state: Dict, shooterId: string, weaponId: string, modelId: string): string[] {
+  return Array.from({ length: Math.max(1, gunsLeft(state, shooterId, modelId, weaponId)) }, (_, i) => (i === 0 ? modelId : `${modelId}*${i + 1}`));
+}
+
 /** The LIVING bearers of `weaponId` (resolve_bearer_model: attached characters' composite ids resolve through the board). */
 function livingBearersOf(env: AttackEnv, state: Dict, shooterId: string, weaponId: string): string[] {
   const out: string[] = [];
@@ -162,7 +168,7 @@ function livingBearersOf(env: AttackEnv, state: Dict, shooterId: string, weaponI
     if (!uw[modelId].includes(weaponId)) continue;
     const m = resolveBearerModel(shooterUnit, modelId, state);
     if (isEmptyDict(m) || !truthy(get(m, 'alive', true))) continue;
-    out.push(modelId);
+    out.push(...gunTokens(state, shooterId, weaponId, modelId));
   }
   return out;
 }
@@ -380,7 +386,7 @@ export function weaponRows(ctx: EngineContext, state: Dict, shooterId: string, o
 
   const weaponCounts = new Map<string, number>();
   for (const modelId of Object.keys(unitWeapons)) {
-    for (const weaponId of unitWeapons[modelId]) weaponCounts.set(weaponId, (weaponCounts.get(weaponId) ?? 0) + 1);
+    for (const weaponId of unitWeapons[modelId]) weaponCounts.set(weaponId, (weaponCounts.get(weaponId) ?? 0) + Math.max(1, gunsLeft(state, shooterId, modelId, weaponId)));
   }
 
   // ISS-048 step 2 (11e): the selected shooting type's weapon_allowed is authoritative.
@@ -684,18 +690,23 @@ export function splitFireOptions(ctx: EngineContext, state: Dict, shooterId: str
   const committedTarget: { [modelId: string]: string } = {};
   for (const a of opts.pending ?? pendingAssignmentsOf(state)) {
     if (get(a, 'weapon_id', '') !== weaponId) continue;
+    // a pending id per gun takes the model's next free token
     for (const mid of arrOf(get(a, 'model_ids', [])).map((m) => str(m))) {
-      if (!already.includes(mid)) already.push(mid);
-      committedTarget[mid] = str(get(a, 'target_unit_id', ''));
+      let token = mid;
+      for (let i = 2; already.includes(token); i++) token = `${mid}*${i}`;
+      already.push(token);
+      committedTarget[token] = str(get(a, 'target_unit_id', ''));
     }
   }
   result.already_allocated = already;
   result.committed_target_by_model = committedTarget;
 
   const eligibility = getEligibleShooterModels(shooterId, weaponId, targetId, state, env.targeting);
-  result.distances_inches = eligibility.distances;
+  const ofModel = (token: string): string => token.split('*')[0]!;
+  result.distances_inches = { ...eligibility.distances };
+  for (const t of bearers) if (Object.hasOwn(eligibility.distances, ofModel(t))) result.distances_inches[t] = eligibility.distances[ofModel(t)]!;
   result.reasons = eligibility.reasons;
-  const eligibleSet = new Set(eligibility.eligible);
+  const eligibleSet = new Set(bearers.filter((t) => eligibility.eligible.includes(ofModel(t))));
 
   for (const mid of bearers) {
     if (already.includes(mid)) {
@@ -753,14 +764,18 @@ export function blockedBearers(ctx: EngineContext, state: Dict, shooterId: strin
   if (bearers.length === 0) return summary;
 
   const committed = new Set<string>();
+  let aimed = 0; // guns, not models
   const targetIds: string[] = [];
   for (const a of opts.pending ?? pendingAssignmentsOf(state)) {
     if (get(a, 'weapon_id', '') !== weaponId) continue;
     const tid = str(get(a, 'target_unit_id', ''));
     if (tid !== '' && !targetIds.includes(tid)) targetIds.push(tid);
-    for (const mid of arrOf(get(a, 'model_ids', []))) committed.add(str(mid));
+    for (const mid of arrOf(get(a, 'model_ids', []))) {
+      committed.add(str(mid));
+      aimed++;
+    }
   }
-  summary.firing = committed.size;
+  summary.firing = aimed;
   summary.declared = targetIds.length > 0;
   let eligible: EligibleTargetsLike | null = null;
   const eligibleTargets = (): EligibleTargetsLike => (eligible ??= eligibleOf(env, state, shooterId, opts.eligibleTargets));
@@ -785,7 +800,8 @@ export function blockedBearers(ctx: EngineContext, state: Dict, shooterId: strin
     }
   }
 
-  for (const mid of bearers) {
+  for (const token of bearers) {
+    const mid = token.split('*')[0]!;
     if (committed.has(mid)) continue;
     if (eligibleAnywhere.has(mid)) continue;
     const reason = reasonFor[mid] ?? '';
@@ -848,11 +864,11 @@ export function unassignedWeapons(ctx: EngineContext, state: Dict, shooterId: st
   if (shooterId === '') return 0;
   const env = previewEnv(ctx, state, opts);
   const pending = opts.pending ?? pendingAssignmentsOf(state);
-  const allocatedPerWeapon = new Map<string, Set<string>>();
+  const allocatedPerWeapon = new Map<string, string[]>();
   for (const a of pending) {
     const wid = str(get(a, 'weapon_id', ''));
-    if (!allocatedPerWeapon.has(wid)) allocatedPerWeapon.set(wid, new Set());
-    for (const mid of arrOf(get(a, 'model_ids', []))) allocatedPerWeapon.get(wid)!.add(str(mid));
+    if (!allocatedPerWeapon.has(wid)) allocatedPerWeapon.set(wid, []);
+    for (const mid of arrOf(get(a, 'model_ids', []))) allocatedPerWeapon.get(wid)!.push(str(mid));
   }
   let eligible: EligibleTargetsLike | undefined = opts.eligibleTargets;
   let unassigned = 0;
@@ -860,7 +876,7 @@ export function unassignedWeapons(ctx: EngineContext, state: Dict, shooterId: st
     const weaponId = row.weapon_id;
     if (weaponId === '') continue;
     const living = livingBearersOf(env, state, shooterId, weaponId).length;
-    const allocated = allocatedPerWeapon.get(weaponId)?.size ?? 0;
+    const allocated = allocatedPerWeapon.get(weaponId)?.length ?? 0;
     // Bearers that cannot reach any target are not a to-do item (LOS-VISIBILITY 2026-08).
     eligible ??= eligibleOf(env, state, shooterId, undefined);
     const blockedHere = blockedBearers(ctx, state, shooterId, weaponId, { env, pending, eligibleTargets: eligible }).blocked;
@@ -905,7 +921,7 @@ export function oneProfilePerGun<T extends { weapon_id: string; target_unit_id: 
   const worth = payloads.map((p) => ({ p, v: Number(previewAttack(env, shooterId, p.target_unit_id, p.weapon_id, state, { model_count_override: -1, cover_cache: coverCache }).expected_damage ?? 0) || 0 }));
   const kept: T[] = [];
   for (const { p } of [...worth].sort((a, b) => b.v - a.v)) {
-    const spent = modelsOnAnotherProfile(kept, p.weapon_id, p.model_ids, shooterId, state, env.targeting);
+    const spent = modelsOnAnotherProfile(kept, p.weapon_id, p.model_ids, shooterId, state);
     const models = p.model_ids.filter((m) => !spent.includes(m));
     if (models.length > 0) kept.push({ ...p, model_ids: models });
   }
