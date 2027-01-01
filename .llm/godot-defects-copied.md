@@ -545,6 +545,8 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot hides models in terrain areas with dense terrain only; 11e 13.09 says light or dense. Faithful profile = Godot's; fixed profile (new games) counts both.
 - **GUN-COPIES** (switch: `godotDefectOn(board,'GUN-COPIES')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot fires one of each gun per model however many it carries; 11e 04.01 / 04.02: each is selected and aimed. Faithful profile = Godot's; fixed profile (new games) fires every copy.
+- **CLEAVE-PER-MODEL** (switch: `godotDefectOn(board,'CLEAVE-PER-MODEL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot adds [CLEAVE X] dice once per group of models; 11e 24.06: once per weapon. Faithful profile = Godot's; fixed profile (new games) adds them for every striking model.
 - **GUN-TWICE** (switch: `godotDefectOn(board,'GUN-TWICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot accepts the same gun of the same model at two targets in one SHOOT; 11e 04.02: each weapon selected has one target. Faithful profile = Godot's; fixed profile (new games) refuses it.
 - **LEADER-WEAPON** (switch: `godotDefectOn(board,'LEADER-WEAPON')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
@@ -707,6 +709,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | ATTACHED-RIDE | fixed (FIXED_DEFECT_IDS) | `engine/rules/ride-along.ts`; `engine/phases/charge/phase.ts`; `engine/phases/movement/moves.ts` | `engine/test/attached-ride.test.ts` |
 | MISSION-CARDS | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/published.ts`; `actions.ts`, `helpers.ts`, `lifecycle.ts`, `prompts.ts` beside it; `engine/missions/secondary/deck.ts`; `engine/phases/shooting/{actions-11e,queries}.ts`; `engine/engine/{context,windows/events}.ts` | `engine/test/mission-cards-published.test.ts` |
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
+| CLEAVE-PER-MODEL | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `board/attack-dialog.ts` | `engine/test/cleave-per-model.test.ts` |
 | GUN-COPIES | fixed (FIXED_DEFECT_IDS) | `engine/rules/gun-copies.ts`; `engine/phases/shooting/interactive.ts`; `engine/attack/ranged.ts`; `ai/eval/damage.ts` | `engine/test/gun-copies.test.ts` |
 | GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | LEADER-WEAPON | fixed (FIXED_DEFECT_IDS) | `engine/data/loadout/stamping.ts`; `engine/attack/melee.ts`; `engine/weapons/catalog.ts` | `engine/test/leader-weapon.test.ts` |
