@@ -397,6 +397,11 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 
 - 04:50 UTC: a third round of lessons (`st-*c`, `st-5d`, `st-6d`); the candidate is trained at about 07:00 UTC instead of 05:45, on every lesson in by then.
 
+- 05:00 UTC, final quick matches with the trial model: keep 1 51.2% (50.0 to 52.4), 2 50.7% (49.8 to 51.6), 6 50.9% (49.8 to 51.9), 15 49.4% (48.0 to 50.8), 40 47.6% (46.6 to 48.6).
+- 05:05 UTC: the third round of lessons also tries three places the trial model likes best out of its whole list (`moves.ts --favourites`, one random place fewer). Until now nothing told the model when a favourite of
+  its own is a mistake: it picks out of some 600 places, its lessons tried nine. Input, output and what it learns from (play-outs to the end of both first turns) stay the same; only which places are tried changes.
+  The exam keeps the old places. This goes in the report's last column.
+
 **If a check fails** (the user, 2027-01-01: "keep going until the setup model passes all four checks"; written down before any result): another try with more lessons, another size or other settings, as the
 agreement allows. Every try gets exam games and matches nobody has looked at, the old ones may then be learned from, and **every** try is reported, so that passing is not a matter of guessing often.
 What the model sees and learns from stays as agreed; if that turns out to be the limit, it is reported with the numbers and waits for the user.
