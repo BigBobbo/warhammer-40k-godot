@@ -1,5 +1,6 @@
 {"seed":16220000,"board":"purge_the_foe_vs_reconnaissance_c","first":"orks","factions":["custodes","marines"],"asCustodes":[67,70],"asOrks":[82,50],"ended":true,"seconds":[1527,1811]}
 {"seed":16220001,"board":"A","first":"custodes","factions":["orks","marines"],"asCustodes":[67,66],"asOrks":[75,60],"ended":true,"seconds":[410,509]}
+{"seed":16220002,"board":"priority_assets_vs_priority_assets_b","first":"custodes","factions":["custodes","custodes"],"asCustodes":[84,69],"asOrks":[74,74],"ended":true,"seconds":[562,626]}
 {"seed":16222000,"board":"B","first":"custodes","factions":["custodes","custodes"],"asCustodes":[71,84],"asOrks":[83,74],"ended":true,"seconds":[766,778]}
 {"seed":16222001,"board":"purge_the_foe_vs_priority_assets_c","first":"orks","factions":["custodes","custodes"],"asCustodes":[66,79],"asOrks":[73,73],"ended":true,"seconds":[718,894]}
 {"seed":16224000,"board":"take_and_hold_vs_purge_the_foe_a","first":"orks","factions":["marines","custodes"],"asCustodes":[50,80],"asOrks":[77,53],"ended":true,"seconds":[622,702]}
