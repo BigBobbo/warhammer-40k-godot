@@ -31,6 +31,11 @@ One small neural network per phase: deployment, command, movement, shooting, cha
 | 2. Train that phase's model | The four checks below have a result | **Stop.** Report, pass or fail |
 | 3. The other phases, one at a time | The same four checks for each | Report after each. Go on only if it passed |
 
+**Changed by the user on 2027-01-01:** command, shooting and fight are built **side by side** with charge, without stopping in between. The question was: "Do you want me to start command, shooting and fight now, alongside
+charge, with the same four checks for each and one report per phase as it finishes, but without stopping in between?" The answer: "Yes, start command, shooting and fight now alongside charge".
+- Everything else stays: one model per phase, position and one move in, one score out, learned from the harder thinking, the four checks, a report for each phase as it finishes (with the table Agreed | Done | Different), failed is reported as failed.
+- Each is checked on its own against the version players have now (1.249.0). Models that pass are also played **together** in one match before any of them goes into the game, because gains may not add up. Putting them in the game is the user's decision.
+
 ## Checks for each phase
 
 1. **It is a real model:** the same move in two different positions gets different scores. An automated test checks this. A nudge table cannot pass it.
