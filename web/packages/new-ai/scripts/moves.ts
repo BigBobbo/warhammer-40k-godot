@@ -3,7 +3,7 @@
 // ones that are not on the list) and plays each of them out to the end of the enemy's next turn, with the same dice.
 // Written down: the game, so that every position can be built again (scripts/deal-moves.ts), each move with where its models
 // would stand, and what every play-out came to. Like practice games it only fits the engine it was played with.
-//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup|--charge] [--stop=<file>]
+//   node scripts/moves.ts <out folder> <first seed> <games> --judge=<judge> [--exam|--default] [--share=0.2] [--mix=3,2,2,2] [--dice=2] [--turns=2] [--danger] [--quick] [--setup|--charge [--all]] [--stop=<file>]
 // `--setup`: the setup model's teacher instead: at some deployments, several units at several places (today's own choice first, guides, others
 // from the grid, any legal place), each played out to the end of both players' first turns. The game itself stops when the battle begins.
 // `--charge`: the charge model's teacher instead: at some of the charge decisions, one unit: declare or not; after the roll several ways to end the
@@ -19,7 +19,7 @@ import type { Doing } from '../src/experts/shared.ts';
 import { arriveIdeas, begin, disembarkIdeas, movementExpert, moveIdeas, quickMovement, worth } from '../src/experts/movement.ts';
 import type { Idea } from '../src/experts/movement.ts';
 import { enemies, flag, Prices, step } from '../src/experts/shared.ts';
-import { chargeExpert, CHARGING, DECLARING, landIdeas, NOT_CHARGING, reached } from '../src/experts/charge.ts';
+import { chargeExpert, CHARGING, createChargeExpert, DECLARING, landIdeas, NOT_CHARGING, reached } from '../src/experts/charge.ts';
 import { deployIdeas, setupExpert, STANDS } from '../src/experts/setup.ts';
 import type { DeployIdea } from '../src/experts/setup.ts';
 import { tableOf } from '../src/facts/table.ts';
@@ -43,6 +43,8 @@ const opt = (name: string, or = ''): string => process.argv.find((a) => a.starts
 const danger = process.argv.includes('--danger');
 const before = process.argv.includes('--setup');
 const charging = process.argv.includes('--charge');
+/** In the game itself every unit that can declares a charge, so that more of them have to choose where to end. */
+const everyone = createChargeExpert({ everyone: process.argv.includes('--all') });
 const share = Number(opt('share', '0.2'));
 const [nFirst = 3, nGuide = 2, nGrid = 2, nRandom = 2] = opt('mix', '3,2,2,2').split(',').map(Number);
 const nDice = Number(opt('dice', '2'));
@@ -312,7 +314,7 @@ for (let seed = Number(from); seed < Number(from) + Number(games); seed++) {
     let lastTurn = '';
     const main = before ? setupExpert : plain;
     const teacher: ExpertTeam['movement'] = { ...main, suggest: (look) => { if (random() < share) (before ? considerSetup : consider)(look, seat); return main.suggest(look); } };
-    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: before ? { setup: teacher, movement: plain } : charging ? { movement: plain, charge: { ...chargeExpert, suggest: (look) => { const t = `${look.world.round} ${look.world.turn}`; if (t !== lastTurn) { lastTurn = t; done.clear(); } considerCharge(look, seat, done); return chargeExpert.suggest(look); } } } : { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
+    return { ai: new NewAiSeat(createBrain({ data, seat, seed: seed * 10 + seat, judge, lean, danger, noise: noise[seat - 1], experts: before ? { setup: teacher, movement: plain } : charging ? { movement: plain, charge: { ...chargeExpert, suggest: (look) => { const t = `${look.world.round} ${look.world.turn}`; if (t !== lastTurn) { lastTurn = t; done.clear(); } considerCharge(look, seat, done); return everyone.suggest(look); } } } : { movement: teacher } })), host: { ...h, send: (x: Dict) => { actions.push([seat, null, x]); return h.send(x); }, answer: (q: { id: unknown }, x: Dict) => { actions.push([seat, { id: q.id }, x]); return h.answer(q as never, x); } } as Host };
   });
   const fighting = (): boolean => { const p = Number(room.state.meta.phase); return p >= Phase.COMMAND && p !== Phase.FIRST_TURN_ROLLOFF; };
   try { for (let n = 0; !room.state.meta.game_ended && !(before && fighting()) && n < 6000 && seats.some((x) => x.ai.act(x.host)); n++); } catch (e) { console.log(`${seed} THREW ${String((e as Error).stack).slice(0, 600)}`); continue; }
