@@ -1846,6 +1846,61 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-LIGHT')` light pieces count too (`engine/rules/visibility.ts` isModelHidden). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/hidden-light.test.ts` (both profiles). Found while writing `.llm/40k-turn-guide.md`. **Risk**: L.
 
+#### GUN-TWICE — one gun named twice in one SHOOT rolls its dice twice
+- **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with"; 04.02, for each weapon selected, while shooting: "Select one enemy unit to be the target of that weapon" (read 2027-01-01). 04.01.03: a weapon with more than one profile uses one of them.
+- **Class**: `rules bug`. Godot `RulesEngine.validate_shoot` checks every assignment on its own, so the same gun of the same model at two targets (or twice at one) is accepted. A person's own clicks (`ASSIGN_TARGET`) already leave out models that are aimed elsewhere with that weapon.
+- **Fix (web)**: `gunsUsedTwice` (`engine/validate/shoot.ts`) behind `!godotDefectOn(board,'GUN-TWICE')`: a gun of a model once, at one target. A unit of one model may use a gun as often as its wargear lists it ("4x Big shoota"). In `FIXED_DEFECT_IDS`.
+- **Not fixed**: two profiles of one gun at the same target (04.01.03) are still accepted, because the board's "Shoot All Remaining" and "All → target" send both.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
+
+#### HIDDEN-SHOOTER — every model of a unit shoots a hidden unit as soon as one of them is within 15"
+- **Rule**: 11e 13.09: "While a model is hidden, it can only be visible to enemy models that are within its detection range. Unless otherwise stated, a model's detection range is 15""; 04.02: the target must be "Visible to the model that has that weapon" (read 2027-01-01).
+- **Class**: `rules bug`. Godot `get_eligible_targets` asks for the detection range per pair of models, `get_eligible_shooter_models` only for range and line of sight.
+- **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-SHOOTER')` `getEligibleShooterModels` (`engine/rules/targeting.ts`) asks for both of the same pair; so do the dice, the validator and the board, which all read it. [INDIRECT FIRE] weapons need no sight (10.07), as before. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
+
+#### FIGHT-MODEL-IDS — strikes ordered with model ids roll no dice
+- **Rule**: 11e 04.02: a model with a melee weapon whose target it is engaged with makes its attacks.
+- **Class**: `rules bug`. Godot `FightPhase._validate_assign_attacks` accepts model ids as well as places in the unit, `RulesEngine._melee_weapon_swingers` knows places only: the strike is accepted and nobody swings.
+- **Fix (web)**: `attackingModelRefs` (`engine/phases/fight/helpers.ts`) turns ids into places for the checks and for what is kept, behind `!godotDefect(ctx,'FIGHT-MODEL-IDS')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### FIGHT-MODEL-TARGET — a model engaged with X strikes Y because a mate stands next to Y
+- **Rule**: 11e 04.02, WHILE FIGHTING: "Each target must be engaged with the model that has that weapon."
+- **Class**: `rules bug`. Godot checks the target against the whole unit, and the models against any enemy.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-MODEL-TARGET')` a named model that is not engaged with the target is refused (`engine/phases/fight/validate.ts`). An assignment without a model list (the whole unit, as the phone's form and the older AI send it) stays legal: `byReach` (`flow.ts`) sends who cannot reach the target to an enemy it is engaged with, the added [EXTRA ATTACKS] and left-out models too. The attack dialog makes a section per set of reachable enemies (`board/attack-dialog.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### FIGHT-SECOND-RANK — a model in base contact with a friend at the enemy fights too
+- **Rule**: 11e 03.04: "While a friendly model is within engagement range of one or more enemy models, those models – and the units they belong to – are engaged with each other"; 04.02 as above. The published core rules have no rule for a friend behind it (searched 2026-12-31).
+- **Class**: `rules bug`. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.
+- **Fix (web)**: no chain pass behind `!godotDefectOn(board,'FIGHT-SECOND-RANK')` (`engine/rules/fight.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### FIGHT-SKIP — a unit that can strike may be skipped
+- **Rule**: 11e 12.01: "you have to fight with all units that can, but you don't have to pile in or consolidate with a unit if you don't want to."
+- **Class**: `rules bug`. Godot `FightPhase._validate_skip_unit` accepts it for whichever unit was selected.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-SKIP')` SKIP_UNIT is refused while `legalStrikes` (`engine/phases/fight/flow.ts`) finds one. A unit that has nothing to strike with ends its activation by itself. The older AI sends such a strike where it skipped (`ai/phases/fight.ts` skipOrStrike), the phone's form has no Skip then. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### FIGHT-MOVE-MODELS — pile-in and consolidation are checked for the unit, not for each model
+- **Rule**: 11e 12.03, 12.08: "Each model that is moved must end its move closer to the closest pile-in target, and engaged with it if possible"; "Each model that started this move engaged with an enemy unit must still be engaged with that enemy unit" (12.08: an Ongoing Consolidation).
+- **Class**: `rules bug`. Godot asks that the unit as a whole stays engaged, and never looks at "if possible".
+- **Fix (web)**: `engine/phases/fight/move-rules.ts`, behind `!godotDefect(ctx,'FIGHT-MOVE-MODELS')`. "If possible" is refused only with proof: the same move with this one model at a spot found on a straight, free way is legal. Not refused: models the player did not move, ways round a corner, equally close targets, a model that ends engaged with another target. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### CONSOLIDATE-CHOICE — an Engaging Consolidation must reach every enemy within 3", an Objective one may end engaged
+- **Rule**: 11e 12.08: Engaging: "you must select this mode and select one or more of those enemy units"; Objective: "Your unit must be unengaged and within range of the selected objective"; 12.03 for an unengaged unit: "select one or more enemy units within 5" of your unit".
+- **Class**: `rules bug`. Godot takes all of them as selected and refuses a legal move at one of two; it does not check the Objective mode's "unengaged".
+- **Fix (web)**: behind `!godotDefect(ctx,'CONSOLIDATE-CHOICE')` a move is legal if it is legal for one choice of targets (`selections` in `move-rules.ts`; an action may name its own in `chosen_targets`), the drag preview follows (`preview.ts`), and the Objective mode ends unengaged (`rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### EPIC-ONE-MODEL — Epic Challenge gives [PRECISION] to the whole attached unit
+- **Rule**: 11e 15.03: "Select one CHARACTER model in your unit. Until the end of the phase, that model's melee weapons have the [PRECISION] ability."
+- **Class**: `rules bug`. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
+- **Fix (web)**: behind `!godotDefect(ctx,'EPIC-ONE-MODEL')` one CHARACTER gets it: `character_id` of USE_EPIC_CHALLENGE (one offer per CHARACTER when there is a choice), else the strongest one at the enemy. The flag is per unit, so a unit with several CHARACTER models of its own still has it on all of them. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
@@ -1887,6 +1942,24 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. `ReactiveMove.validate` asks about walls with the unit's keywords, which lets INFANTRY through; the fall-back of Tactical Fluidity asks whether a distance is below zero, which it never is; a model that heals back is set up with the unit's keywords too (Healing Balms put an Assault Intercessor in a wall).
 - **Fix (web)**: `engine/rules/reactive-move.ts`, `engine/codex/space_marines/abilities-b-effects.ts`, `engine/codex/orks/stratagems/movement.ts` (`revivePosition`), behind `!godotDefect(ctx,'RULE-MOVE-END')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/revive-spot.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
+#### SHOCK-REROLL — a failed battle-shock test may be re-rolled with Command Re-roll
+- **Rule**: 11e 15.02 COMMAND RE-ROLL: "WHEN: Any phase, just after you make one of the following rolls for a friendly unit or model: Advance roll, Charge roll, Damage roll, Hazard roll, Hit roll, Save roll, Wound roll, A roll to determine the number of attacks generated with a weapon." No battle-shock or Leadership roll (read 2026-12-31).
+- **Class**: `rules bug`. `CommandPhase._handle_battle_shock_test` pauses a failed test for the stratagem.
+- **Fix (web)**: `engine/phases/command/battle-shock.ts`: the pause is behind `godotDefect(ctx,'SHOCK-REROLL')`. The re-roll's handlers stay for games saved with the question open. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles). **Risk**: L.
+
+#### SECONDARY-SWAP — a secondary card can be swapped in every Command phase, at any time, and goes back into the deck
+- **Rule**: Warhammer Event Companion, Select Secondary Missions: "(Once per battle) At the end of your Command phase, you can spend 1CP to discard one of your active Secondary Mission cards and draw one new Secondary Mission card." (read 2026-12-31).
+- **Class**: `rules bug`. `SecondaryMissionManager.replace_drawn_mission` / `CommandPhase._handle_replace_secondary_mission`: only cards drawn this turn, once per Command phase, as they are drawn, and the card returns to the deck.
+- **Fix (web)**: `engine/phases/command/swap.ts` (when it may be done), `phase.ts`, `actions.ts`, `engine/missions/secondary/deck.ts` (`replaceDrawnMission` discards the card and notes `swapped_in_round`), behind `!godotDefect(ctx,'SECONDARY-SWAP')`. Any active card, once per battle, after the battle-shock tests; after it only the card's own questions and END_COMMAND are left. The screen asks with "End Command Phase?" (`ui-kit/src/endphase.ts`); the review of the drawn cards says so (`ui-kit/src/missions.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles), `ui-kit/test/secondary-swap.test.ts`. **Risk**: M.
+
+#### DISCARD-BEFORE-SCORE — a card that is about to score can be discarded and its points are lost
+- **Rule**: Warhammer Event Companion, Achieving Secondary Missions: "First, if you met the conditions on one or more Secondary Missions, you can gain the VP specified on that card. If you do [...] discard that Secondary Mission – it is achieved. Then, if it is your turn and you are using Tactical Secondary Missions, you can discard one or more of your active Secondary Missions. If you do, you gain 1CP." (read 2026-12-31).
+- **Class**: `rules bug`. Godot books a met card's points (`pending_score_vp`) until the turn ends and lets DISCARD_SECONDARY take the card before that.
+- **Fix (web)**: `canVoluntarilyDiscard` (`engine/missions/secondary/deck.ts`) and DISCARD_SECONDARY's check (`engine/phases/scoring/scoring.ts`) refuse it, with the reason, behind `!godotDefectOn(state,'DISCARD-BEFORE-SCORE')`. "You can gain the VP": a player who chooses Hold may still discard the card. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/command-turn-end-published.test.ts` (both profiles). **Risk**: L.
 
 #### Fight phase: WIND-SWIFT EVASION in the other player's turn stopped the game (port gap, not a Godot defect)
 - **Class**: `port gap`. `FightPhase.get_pending_stratagem_window_decider` (FightPhase.gd:69) names the player who makes the move; the web handler lacked it, so the room waited on the other player, whose every action was refused.

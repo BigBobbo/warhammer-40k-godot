@@ -12,6 +12,7 @@ import type { World } from '../src/facts/world.ts';
 import { lookAt, playAndRecord, replay, settingOf } from '../scripts/selfplay.ts';
 import { newRoom } from './support/game.ts';
 import { roomHost } from './support/play.ts';
+import { dice } from './support/roster.ts';
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
@@ -63,6 +64,17 @@ test('the net is read as it was trained: scaled, clipped, ReLU between the layer
   assert.ok(Math.abs(net(Float32Array.from([-4, 3])) - (1.5 + 0) / 2) < 1e-6);
   assert.ok(Math.abs(net(Float32Array.from([100, 3])) - (51.5 + 4.5) / 2) < 1e-5, 'clipped at 5');
   assert.throws(() => net(new Float32Array(3)), /trained on 2/);
+});
+
+test('the quick way through the networks gives the plain one to the last digit', () => {
+  const r = dice(7);
+  const some = (n: number): number[] => Array.from({ length: n }, () => (r() - 0.5) * 2);
+  for (const [ins, mid] of [[302, 64], [7, 5], [3, 2], [1, 1]] as const) {
+    const member = (straight: boolean): JudgeWeights['members'][number] => ({ ...(straight ? { straight: some(ins) } : {}), layers: [{ n: mid, w: some(ins * mid), b: some(mid) }, { n: 1, w: some(mid), b: some(1) }] });
+    const k: JudgeWeights = { games: 1, numbers: ins + 2, use: Array.from({ length: ins }, (_, i) => i + 1), mean: some(ins), scale: some(ins).map((x) => 0.5 + Math.abs(x)), members: [member(true), member(false), member(true)] };
+    const [quick, plain] = [readNet(k), readNet(k, true)];
+    for (let i = 0; i < 200; i++) { const x = Float32Array.from(some(ins + 2), (v) => (r() < 0.3 ? 0 : v * 4)); assert.equal(quick(x), plain(x), `${ins} numbers`); }
+  }
 });
 
 test('a longer look plays the turn out after each step and picks the one that ends best', () => {
