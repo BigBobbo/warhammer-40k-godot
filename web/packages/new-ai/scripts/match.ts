@@ -1,6 +1,8 @@
 // One version of the new AI against another. Every pairing is played twice on the same board with the same dice seed,
 // each version once with each army, so that neither the board nor the stronger army decides it.
-//   node scripts/match.ts <version> <version> <first seed> <pairs> [--lists=mixed|exam]
+//   node scripts/match.ts <version> <version> <first seed> <pairs> [--lists=mixed|exam] [--rounds=2]
+// --rounds: stops after so many rounds and has the general judge say how likely the first version is to win from there (`chance`): many more
+// games an hour and less luck in each, to choose settings with. Not a proof of playing better: that takes whole games.
 // --lists: random lists of the armies the general nets practise with (mixed), or Space Wolves and units they never saw (exam);
 // "as Custodes" then means with the first list. Without it: the two default lists.
 // A version: hand | learned:<weights.json> | blend:<share of the learned one>:<weights.json>, or the general judge:
@@ -31,7 +33,10 @@ import type { ArmyId } from '../test/support/game.ts';
 import type { GameSetup } from '../test/support/game.ts';
 import { newRoom } from '../test/support/game.ts';
 import { roomHost } from '../test/support/play.ts';
-import { createBrain, NewAiSeat } from '../src/index.ts';
+import { createBrain, NewAiSeat, redact } from '../src/index.ts';
+import { tableOf } from '../src/facts/table.ts';
+import { readWorld } from '../src/facts/world.ts';
+import { Rules } from '../src/rules.ts';
 import { settingFor } from './practice.ts';
 
 const judges = new Map<string, Judge>();
@@ -90,7 +95,18 @@ async function load(text: string): Promise<void> {
   if (!codes.has(dir)) codes.set(dir, { ...(await import(`${dir}/src/index.ts`)) as Code, version: ((await import(`${dir}/scripts/match.ts`)) as Code).version });
 }
 
-export function playMatch(custodes: string, orks: string, setup: GameSetup): { vp: [number, number]; ended: boolean; seconds: number } {
+/** How likely the seat is to win, as the general judge sees it: the average of what each side can see. */
+function chanceOf(room: ReturnType<typeof newRoom>, seat: Seat): number {
+  const judge = judgeOf('mix:0.5:weights/general-judge-2.json');
+  const from = (s: Seat): number => {
+    const seen = redact(room.state as never, s);
+    return judge.winChance(readWorld(new Rules(room.ctx.data as never, seen).ctx, seen, tableOf((seen as Record<string, unknown>).board as never), undefined, false), s);
+  };
+  return (from(seat) + 1 - from(seat === 1 ? 2 : 1)) / 2;
+}
+
+/** `rounds`: how many are played, if not all. `chance`: of the first army to win, as the judge sees it where the game stops. */
+export function playMatch(custodes: string, orks: string, setup: GameSetup, rounds = 0): { vp: [number, number]; ended: boolean; seconds: number; chance?: number } {
   const t0 = performance.now();
   const { seed } = setup;
   const room = newRoom(setup, true);
@@ -102,26 +118,28 @@ export function playMatch(custodes: string, orks: string, setup: GameSetup): { v
     return { ai: new code.NewAiSeat(code.createBrain({ data: room.ctx.data as never, seat, seed: seed * 10 + seat, ...code.version(text, room.ctx.data, seed * 10 + seat) })), host: roomHost(room, seat) };
   });
   let n = 0;
-  while (!room.state.meta.game_ended && n < 6000 && seats.some((s) => s.ai.act(s.host))) n++;
+  const over = (): boolean => Boolean(room.state.meta.game_ended) || (rounds > 0 && Number(room.state.meta.battle_round) > rounds);
+  while (!over() && n < 6000 && seats.some((s) => s.ai.act(s.host))) n++;
   const p = room.state.players as Record<string, { vp?: number }>;
-  return { vp: [Number(p[String(custodesSeat)]!.vp ?? 0), Number(p[String(3 - custodesSeat)]!.vp ?? 0)], ended: Boolean(room.state.meta.game_ended), seconds: (performance.now() - t0) / 1000 };
+  return { vp: [Number(p[String(custodesSeat)]!.vp ?? 0), Number(p[String(3 - custodesSeat)]!.vp ?? 0)], ended: over(), seconds: (performance.now() - t0) / 1000, ...(rounds > 0 ? { chance: chanceOf(room, custodesSeat) } : {}) };
 }
 
 if (import.meta.main) {
   const [a = 'hand', b = 'hand', from = '1', pairs = '1'] = process.argv.slice(2).filter((x) => !x.startsWith('--'));
   const lists = process.argv.find((x) => x.startsWith('--lists='))?.slice(8);
   if (lists && lists !== 'mixed' && lists !== 'exam') throw new Error('--lists=mixed or --lists=exam');
+  const rounds = Number(process.argv.find((x) => x.startsWith('--rounds='))?.slice(9) ?? 0);
   await load(a);
   await load(b);
   for (let seed = Number(from); seed < Number(from) + Number(pairs); seed++) {
     const board = (['A', 'B', 'C'] as const)[seed % 3]!;
     const first: ArmyId = Math.floor(seed / 3) % 2 === 0 ? 'custodes' : 'orks';
     const { setup, factions } = lists ? settingFor(seed, lists === 'exam') : { setup: { board, first, seed } as GameSetup, factions: undefined };
-    const one = playMatch(a, b, setup);
-    const two = playMatch(b, a, setup);
+    const one = playMatch(a, b, setup, rounds);
+    const two = playMatch(b, a, setup, rounds);
     const long = looks.taken > 0 ? { looks: { ...looks } } : {};
     Object.assign(looks, { taken: 0, changed: 0, steps: 0 });
     // from the first version's side: its points and the other's, with each army
-    console.log(JSON.stringify({ seed, board: setup.board, first: setup.first, ...(factions ? { factions } : {}), asCustodes: one.vp, asOrks: [two.vp[1], two.vp[0]], ended: one.ended && two.ended, seconds: [Math.round(one.seconds), Math.round(two.seconds)], ...long }));
+    console.log(JSON.stringify({ seed, board: setup.board, first: setup.first, ...(factions ? { factions } : {}), asCustodes: one.vp, asOrks: [two.vp[1], two.vp[0]], ended: one.ended && two.ended, ...(one.chance !== undefined && two.chance !== undefined ? { chance: [one.chance, 1 - two.chance].map((x) => Math.round(x * 1e4) / 1e4) } : {}), seconds: [Math.round(one.seconds), Math.round(two.seconds)], ...long }));
   }
 }
