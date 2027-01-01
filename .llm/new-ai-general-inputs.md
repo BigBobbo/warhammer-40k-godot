@@ -364,6 +364,7 @@ list is not fixed. Random was better by more than 2% in 35% and worse by more th
 
 - Lessons: jobs `st-*` (helpers 1 to 6), mixed lists, `--mix=3,2,2,2 --dice=1 --share=0.4`. About 12,000 deployments (first planned: 20,000; made smaller before any was played: a helper does about 6 a minute).
 - 2027-01-01, 01:42 UTC, before any exam game was read: six more helpers (11 to 16) play lessons too (`st-11` to `st-16`), then exam games. The exam may become larger than planned; its final size is written down before the look.
+- 01:50 UTC: everything that does not wait for something else runs at the same time, on 24 helpers: lessons (1 to 6, 11 to 16), exam games (7 to 10, 17 to 22; nobody looks at them) and trial trainings (23, 24; `training/trials.sh`, lessons only).
 - Exam, never trained on: jobs `sx-*` of mixed lists (about 12,000 deployments, same settings), and smaller ones of the default lists (`sd-*`) and the unseen units (`su-exam-*`).
 - One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
 - Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
