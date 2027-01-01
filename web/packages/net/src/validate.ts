@@ -140,7 +140,7 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   // ScoringController filters _coherency_removal_pending by entry.player; the action is turn-exempt).
   // A human owner's units are refused to the other seat; AI-owned units stay open, as for the fight.
   // Not networked (hot-seat): Godot's one dialog on the shared screen lists both players' units — no owner check.
-  if (type === 'REMOVE_MODEL_FOR_COHERENCY' && ctx.seats.networked !== false) {
+  if (type === 'REMOVE_MODEL_FOR_COHERENCY' && (ctx.seats.networked !== false || ctx.seats.apart === true)) {
     const uid = String(a.unit_id ?? '');
     const owner = uid === '' ? -1 : unitOwner(state, uid);
     if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s unit`, action: a };
