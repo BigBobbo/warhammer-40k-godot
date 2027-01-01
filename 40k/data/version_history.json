@@ -6,6 +6,7 @@
       "date": "2027-01-01",
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
+        "Web AI: a unit that advanced and may still fire all its guns (Kult of Speed, Shoota Boyz and the like) now uses them.",
         "Fire Overwatch (new games): the 6s that hit are no longer critical hits, so Lethal Hits and Sustained Hits no longer trigger on them.",
         "Army Builder: wargear options that exclude each other no longer stack. Picking another choice of the same swap (or taking the default weapon back) now hands the first one back, so a Telemon cannot carry both a desolator and a storm cannon; a loadout that already does is reported.",
         "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
