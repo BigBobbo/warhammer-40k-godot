@@ -25,6 +25,7 @@
 //   * The save broadcast id (static counter + wall clock) is a per-phase
 //     counter in phase_state (transport concern, §5.1).
 
+import { expandGunCopies } from '../../rules/gun-copies.ts';
 import { emitVerboseCombatLog } from './combat-log.ts';
 import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
@@ -1312,12 +1313,12 @@ export class ShootingPhase {
       return createResult(true, changes, 'Throat Slittas resolved', { throat_slittas: true, mortal_wounds: result.total_mortal_wounds, casualties: result.total_casualties });
     }
     const merged = new Map<string, Dict>();
-    for (const assignment of arrOf(payloadOf(action).assignments)) {
+    for (const assignment of expandGunCopies(arrOf(payloadOf(action).assignments) as Dict[], unitId, this.state)) {
       const key = gdStr(assignment.weapon_id ?? '') + '_' + gdStr(assignment.target_unit_id ?? '');
       if (merged.has(key)) {
         const existing = merged.get(key)!;
         const ids = arrOf(existing.model_ids);
-        for (const mid of arrOf(assignment.model_ids)) if (!ids.includes(mid)) ids.push(mid);
+        for (const mid of arrOf(assignment.model_ids)) if (assignment.counted || !ids.includes(mid)) ids.push(mid);
         existing.model_ids = ids;
       } else merged.set(key, dup(assignment));
     }

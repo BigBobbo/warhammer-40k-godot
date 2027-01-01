@@ -1,5 +1,6 @@
 // The shooting expert: weighs up the whole army's shooting, then commits one unit: shoot (guns may
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
+import { gunList } from '@w40k/engine/rules';
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
 import { getPendingStratagemWindow } from '@w40k/engine/engine/windows';
@@ -83,7 +84,7 @@ export function aims(look: Look, b: Body): Aim[] {
       // 24.26: a [ONE SHOT] weapon "can only be selected to make attacks with once per battle"
       const models = getEligibleShooterModels(b.id, wid, tid, rules.state as Dict, deps).eligible.map(String).filter((m) => !weapon.oneShot || !hasFiredOneShot(me, m, wid));
       if (models.length === 0) continue;
-      out.push({ weapon, models, damage: volley(tid, weapon, models, asTarget(d), bodyGap(b, d) / PX <= weapon.range / 2), target: d });
+      out.push({ weapon, models, damage: volley(tid, weapon, gunList(rules.state as Dict, b.id, weapon.id, models), asTarget(d), bodyGap(b, d) / PX <= weapon.range / 2), target: d });
     }
   }
   return out;
