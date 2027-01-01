@@ -7,7 +7,8 @@
       "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",
       "changes": [
         "Split fire now counts guns, not bearers, when a model carries several copies of a gun.",
-        "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's."
+        "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's.",
+        "A unit that cannot move (Move 0) is no longer shown an advance distance."
       ]
     },
     {
