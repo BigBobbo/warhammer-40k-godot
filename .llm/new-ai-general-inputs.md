@@ -502,3 +502,7 @@ Written down before any result.
 
 **"What's missing" result for charge (2027-01-01, 15:05 UTC):** 359 charge moves from 52 games. The best random end is worth 0.5% win chance *less* than the best listed one (−1.2 to +0.2). By the rule above the list is not changed.
 Random was better by more than 2% in 20% and worse by more than 2% in 20%. Today's first picks are worth +0.55% over the average way to end (+0.15 to +0.96), not charging −1.3% (−2.1 to −0.5).
+
+**Fixed at 15:20 UTC, before any exam game was read:** in the first 685 "declare or not" lessons 75% came out exactly the same either way: the roll failed, or the unit stayed put after it. Declaring costs nothing (11.02).
+- Questions whose answers all came to the same are left out of training and of the exam, for the model and for today's expert alike. The exam is also reported apart for "declare or not" and for the end of the move.
+- From the second round of lessons on (`cl-*b`, `cl-*c`), every unit that can declares in the lesson games (`--all`) and only one in ten "declare or not" questions is asked: more lessons about where to end. The exam games stay as they were planned.
