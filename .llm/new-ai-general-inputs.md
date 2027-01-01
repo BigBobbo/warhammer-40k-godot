@@ -325,6 +325,8 @@ of new seeds were clean.
 - **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
 - **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
   (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
+  **Result (2027-01-01):** mixed lists, 80 games: 56.9% wins (48.1 to 65.6), +6.0 points a game (+2.5 to +9.2): passed. Default lists, 50 games: 48.0% (40.0 to 56.0), 0.0 points (−4.9 to +5.2): not clearly
+  worse. So it is on there too (1.248.1). Few games, because one takes 20 minutes on mixed lists; the slowest that were still running at the end are not in the count.
 
 **In the browser (2026-12-31, Chromium, same game settings, both versions at the same time):** a movement step takes 0.48 s with the model and 0.49 s without (the usual one); the slowest tenth 1.6 s
 against 1.2 s; the longest 2.2 s against 1.9 s. The AI's file grows from 6.4 to 8.4 MB. Fast enough, so it is on in the quick version.

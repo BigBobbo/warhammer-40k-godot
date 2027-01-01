@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.248.1",
+      "date": "2027-01-01",
+      "summary": "Web game: the new AI that thinks ahead also moves better",
+      "changes": [
+        "The new AI that thinks ahead now uses the trained movement network too. In 80 test games with mixed lists it scored 6 points a game more than the same AI without it; with the two default armies it plays as well as before."
+      ]
+    },
+    {
       "version": "1.248.0",
       "date": "2026-12-31",
       "summary": "Web game: the new AI moves better, and no longer stops at the end of some turns",
