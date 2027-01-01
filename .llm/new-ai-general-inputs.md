@@ -325,3 +325,45 @@ of new seeds were clean.
 - **The quick version** gets it: that is the version check 3 was played with (`test/player-version.test.ts`: step for step the same play).
 - **The version that thinks ahead** was not part of check 3. It gets the model only if it also wins there. Match fixed before it is played: the player's thinking version
   (`think:4x6`) with the model against the same without it, all finished games of the jobs `deep-*`, rule D36 on mixed lists, and not clearly worse on the default lists.
+
+**In the browser (2026-12-31, Chromium, same game settings, both versions at the same time):** a movement step takes 0.48 s with the model and 0.49 s without (the usual one); the slowest tenth 1.6 s
+against 1.2 s; the longest 2.2 s against 1.9 s. The AI's file grows from 6.4 to 8.4 MB. Fast enough, so it is on in the quick version.
+
+**A freeze found on the way, fixed:** when units of both players ended a turn out of coherency (03.03), the room asked only the active player, and a game with a new-AI seat stood still. It has nothing to do
+with the model. The test games had a workaround of their own (`one-device.ts`) that hid it; that is gone, and the room now asks each player about their own units (`seats.apart`).
+
+## The setup model (deployment) (started 2026-12-31, approved by the user the same day)
+
+Written down before any result.
+
+| | |
+|---|---|
+| What it scores | One unit at one place in the deployment zone, for every unit still to go down |
+| Input | The same cards as the movement model: the position, the unit before and after, the card of the move (kind: "arrive"). **No new inputs.** |
+| Output | One score |
+| Use | Code lists every unit at every place of a 2" grid, plus guides. The model scores all of them. For the best few, the rest of the army is filled in by the hand-written layouts, and the judge picks |
+| Learns from | Deployments played out to the end of both players' first turns, so an enemy that moves and then shoots is part of the lesson |
+| Weights | Its own file, `general-setup-1.json` |
+
+- **Not covered:** the secret choices before deployment (reserves, transports, who leads what, the Warlord), choosing who deploys first, and Scout moves stay with the hand-written expert.
+  The agreement names "deployment"; the report must say this.
+- **Left out on purpose:** the cards show the danger from enemy units that are already on the table. Where a unit that is still to be deployed could go is not on them. That would be a new
+  input, so it needs the user's approval first. Only a guide looks at it (guides may only suggest).
+- **"Today's expert"** in check 2 is the deployment it really picks, with its nudges, out of its own list.
+- **Teacher:** `scripts/moves.ts --setup`. The practice game stops when the battle begins. Judge at the end of a play-out: the same as for movement (`mix:0.5:weights/general-judge-2.json`).
+- **"What's missing" check first:** 4 of today's best, 4 guides, 8 random legal places, 4 throws each; compared as for movement (chosen on half of the throws, measured on the other half).
+  The list is fixed first if the best random place beats the best listed one (95% range above 0).
+
+**"What's missing" result (2027-01-01, 00:00 UTC):** 376 deployments from 191 games. The best random place is worth 0.9% win chance *less* than the best listed one (−2.0 to +0.3). By the rule above the
+list is not fixed. Random was better by more than 2% in 35% and worse by more than 2% in 43%; most of both is dice. Guides are no better than the average listed place (+0.2%, −0.2 to +0.5).
+**How noisy the teacher is:** one play-out is off by 11%; the places of one decision really differ by about 4% (a rough number). Movement: 9.4% and 3.8%. Today's pick is worth +1.0% (±0.6) over the average place.
+
+**Lessons and exam, fixed before they are played:**
+
+- Lessons: jobs `st-*` (helpers 1 to 6), mixed lists, `--mix=3,2,2,2 --dice=1 --share=0.4`. About 12,000 deployments (first planned: 20,000; made smaller before any was played: a helper does about 6 a minute).
+- Exam, never trained on: jobs `sx-*` of mixed lists (about 12,000 deployments, same settings), and smaller ones of the default lists (`sd-*`) and the unseen units (`su-exam-*`).
+- One candidate, chosen on the lessons only by leaving games out. One look at the exam, once all its games are in.
+- Check 2 is passed if the 95% range of "same choice as the harder thinking" against the deployment today's expert really makes is above 0 on mixed lists.
+- Check 3: the version players have now (since 1.248.0 that includes the movement model) with the setup model against the same without it, setup nudges off; rule D36 on mixed lists, not clearly worse on the
+  default lists. The number of deployments that go to the judge is set on other games before that.
+
