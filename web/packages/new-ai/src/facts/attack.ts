@@ -103,6 +103,8 @@ export interface Conditions {
   half?: boolean;
   /** Only unmodified 6s hit (indirect fire without a spotter, overwatch: 10.07, 15.08). */
   sixes?: boolean;
+  /** Unmodified hit rolls up to this fail (10.07: 5, or 3 with a spotter). */
+  failTo?: number;
   /** Extra modifier to the hit roll. */
   hit?: number;
   charged?: boolean;
@@ -139,6 +141,7 @@ export function damageOf(w: Weapon, count: number, t: Target, c: Conditions = {}
     if (c.cover && !w.melee && !w.ignoresCover) skill += 1;
     const mod = Math.max(-1, Math.min(1, (c.hit ?? 0) + (w.heavy && c.stationary ? 1 : 0)));
     hit = c.sixes ? 1 / 6 : Math.max(1 / 6, pass(skill - mod));
+    if (c.failTo !== undefined) hit = Math.min(hit, (6 - c.failTo) / 6);
   }
   const autoWounds = w.lethal ? crit : 0;
   const rolled = hit - autoWounds + crit * w.sustained;

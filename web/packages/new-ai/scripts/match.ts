@@ -18,14 +18,16 @@
 //   +set:<weights>[:<keep>]  the trained setup model scores the deployments, the best <keep> (6) go to the judge; setup nudges off
 //   +move:<weights>[:<keep>] the trained movement model scores the moves, the best <keep> (3) go to the judge; movement nudges off
 //   +charge:<weights>[:<keep>[:<declare>]]   the trained charge model; <declare> 1: it alone says who declares a charge, 2: the judge does
+//   +shoot:<weights>[:<keep>]  +fight:<weights>[:<keep>]  +command:<weights>[:<keep>]   the trained model of that phase (src/acts) scores its moves, the
+//                           best <keep> (3) go to the judge; that phase's nudges off
 //   +danger                 reads the danger after the enemy's move from the danger map (facts/danger.ts) instead of guessing it
 //   +boost:<expert>:<times>:<steps>x<dice>[:<turns>]   only this expert gets many times its ideas and a long look at the best
 //                           (design section 8, finding the weak section; the others play as without it)
 //   +code:<folder>          as another checkout of web/packages/new-ai plays it (its engine must be this one: link its node_modules here)
 //   +sure:<n>  +phases:7,9  +end:<judge>  (what scores the end of the imagined turn; default the version's own judge)
 import { readFileSync } from 'node:fs';
-import { createChargeExpert, createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createSetupExpert, createThinker, withoutNudges, worthALook } from '../src/index.ts';
-import type { BrainOptions, Judge, Leanings, MoveModel, Seat } from '../src/index.ts';
+import { createActExpert, createActModel, createChargeExpert, createGeneralMoveModel, createJudge, createLeaning, createMovementExpert, createMoveModel, createSetupExpert, createThinker, withoutNudges, worthALook } from '../src/index.ts';
+import type { ActModel, ActPhase, BrainOptions, ExpertTeam, Judge, Leanings, MoveModel, Seat } from '../src/index.ts';
 import { createBlend } from '../src/judge/blend.ts';
 import { createGeneralJudge } from '../src/judge/general.ts';
 import { createLearnedJudge } from '../src/judge/learned.ts';
@@ -58,6 +60,15 @@ export function moveModel(file: string): MoveModel {
   return m;
 }
 
+/** The settings of the phases that have a model of the shape of src/models/general-action.ts. */
+const ACT_OPTIONS: Readonly<Record<string, ActPhase>> = { shoot: 'shooting', fight: 'fight', command: 'command' };
+const acts = new Map<string, ActModel>();
+export function actModel(phase: ActPhase, file: string): ActModel {
+  let m = acts.get(`${phase} ${file}`);
+  if (!m) acts.set(`${phase} ${file}`, (m = createActModel(phase, JSON.parse(readFileSync(file, 'utf8')) as never)));
+  return m;
+}
+
 /** The long looks of the game being played: how many, how many steps they compared, how often another step than the first impression won. */
 export const looks = { taken: 0, changed: 0, steps: 0 };
 
@@ -72,10 +83,13 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
   const setup = sets ? { setup: createSetupExpert({ model: moveModel(sets), guides: opt.get('guides') !== '0', keep: Number(keepSets) }) } : {};
   const [runs = '', keepRuns = '3', declare = '1'] = opt.get('charge')?.split(':') ?? [];
   const charge = runs ? { charge: createChargeExpert({ model: moveModel(runs), keep: Number(keepRuns), declare: declare === '2' ? 2 : 1 }) } : {};
+  const actPhases = Object.entries(ACT_OPTIONS).filter(([name]) => opt.has(name)).map(([, phase]) => phase);
+  const trained: Partial<ExpertTeam> = { ...setup, ...charge, ...Object.fromEntries(Object.entries(ACT_OPTIONS).filter(([name]) => opt.has(name)).map(([name, phase]) => { const [file = '', n = '3'] = opt.get(name)!.split(':'); return [phase, createActExpert(phase, actModel(phase, file), Number(n))]; })) };
+  const some = Object.keys(trained).length > 0;
   const read = opt.has('lean') ? JSON.parse(readFileSync(opt.get('lean')!, 'utf8')) as Leanings : null;
   const unset = read && sets ? withoutNudges(read, 'setup') : read;
   const table = unset && runs ? withoutNudges(unset, 'charge') : unset;
-  const lean = { ...(table ? { lean: createLeaning(moves ? withoutNudges(table, 'movement') : table) } : {}), ...(opt.has('danger') ? { danger: true } : {}) };
+  const lean = { ...(table ? { lean: createLeaning([...(moves ? ['movement'] : []), ...actPhases].reduce(withoutNudges, table)) } : {}), ...(opt.has('danger') ? { danger: true } : {}) };
   if (opt.has('boost')) {
     const [expert = '', times = '3', size = '8x6', turns = '1'] = opt.get('boost')!.split(':');
     const [steps = 8, dice = 6] = size.split('x').map(Number);
@@ -83,11 +97,11 @@ export function version(text: string, data: unknown, seed: number): Partial<Brai
     return { judge, ...lean, wide: { expert: expert as 'movement', times: Number(times) }, think: { steps, within: Number(opt.get('within') ?? 0.15), // when moving, re-rolls and stratagem questions are many and come to the same (worthALook)
     choose: (c) => (c.steps[0]!.by !== expert || (expert === 'movement' && c.question !== null && c.question.kind !== 'rapid_ingress') ? 0 : look(c)) } };
   }
-  if (!think && moves) return { judge, ...lean, experts: { ...setup, ...charge, movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
-  if (!think) return { judge, ...lean, ...(opt.has('quick') || sets || runs ? { experts: { ...setup, ...charge, ...(opt.has('quick') ? { movement: quickMovement() } : {}) } } : {}) };
+  if (!think && moves) return { judge, ...lean, experts: { ...trained, movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } };
+  if (!think) return { judge, ...lean, ...(opt.has('quick') || some ? { experts: { ...trained, ...(opt.has('quick') ? { movement: quickMovement() } : {}) } } : {}) };
   const phases = opt.get('phases')?.split(',').map(Number);
   const look = createThinker({ data: data as never, judge: judgeOf(opt.get('end') ?? name), dice: think[1]!, halve: opt.get('halve') !== '0', turns: opt.has('reply') ? 2 : 1, sure: Number(opt.get('sure') ?? 1), seed, inside: { judge: judgeOf(opt.get('inside') ?? 'hand'), ...(table ? { lean: createLeaning(table) } : lean) } }); // inside the head the hand-written expert moves, nudges and all
-  return { judge, ...lean, ...(moves || sets || runs ? { experts: { ...setup, ...charge, ...(moves ? { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } : {}) } } : {}), think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
+  return { judge, ...lean, ...(moves || some ? { experts: { ...trained, ...(moves ? { movement: createMovementExpert({ model: moveModel(moves), guides: opt.get('guides') !== '0', keep: Number(keep) }) } : {}) } } : {}), think: { steps: think[0]!, within: Number(opt.get('within') ?? 0.05), choose: (c) => (!worthALook(c, phases) ? 0 : look(c)) } };
 }
 
 /** The code a version runs on: this one's, or another checkout's. */

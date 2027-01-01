@@ -1961,8 +1961,11 @@ export function resultFollowUps(result: Dict | undefined, actor: string, state?:
   if (result?.trigger_epic_challenge) {
     const unit = String(result.epic_challenge_unit_id ?? actor);
     const player = Number(result.epic_challenge_player ?? 0);
+    const characters = (Array.isArray(result.epic_challenge_characters) ? result.epic_challenge_characters : []) as Dict[]; // 15.03: one CHARACTER model
     return [
-      { type: 'USE_EPIC_CHALLENGE', unit_id: unit, player, description: 'Epic Challenge (1 CP)' },
+      ...(characters.length > 0
+        ? characters.map((c) => ({ type: 'USE_EPIC_CHALLENGE', unit_id: unit, character_id: c.unit_id, player, description: `Epic Challenge (1 CP): ${String(c.name)}` }))
+        : [{ type: 'USE_EPIC_CHALLENGE', unit_id: unit, player, description: 'Epic Challenge (1 CP)' }]),
       { type: 'DECLINE_EPIC_CHALLENGE', unit_id: unit, player, description: 'No Epic Challenge' },
     ];
   }
