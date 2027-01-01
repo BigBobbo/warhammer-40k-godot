@@ -547,6 +547,20 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   Godot accepts the same gun of the same model at two targets in one SHOOT; 11e 04.02: each weapon selected has one target. Faithful profile = Godot's; fixed profile (new games) refuses it.
 - **HIDDEN-SHOOTER** (switch: `godotDefectOn(board,'HIDDEN-SHOOTER')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot lets every model with a line of sight shoot a hidden unit once one model is within 15"; 11e 13.09: each model has to be. Faithful profile = Godot's; fixed profile (new games) asks each model.
+- **FIGHT-MODEL-IDS** (switch: `godotDefect(ctx,'FIGHT-MODEL-IDS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - strikes ordered with model ids roll no dice. Godot `FightPhase._validate_assign_attacks` accepts model ids as well as places in the unit, `RulesEngine._melee_weapon_swingers` knows places only: the strike is accepted and nobody swings.
+- **FIGHT-MODEL-TARGET** (switch: `godotDefect(ctx,'FIGHT-MODEL-TARGET')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a model engaged with X strikes Y because a mate stands next to Y. Godot checks the target against the whole unit, and the models against any enemy.
+- **FIGHT-SECOND-RANK** (switch: `godotDefectOn(board,'FIGHT-SECOND-RANK')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a model in base contact with a friend at the enemy fights too. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.
+- **FIGHT-SKIP** (switch: `godotDefect(ctx,'FIGHT-SKIP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - a unit that can strike may be skipped. Godot `FightPhase._validate_skip_unit` accepts it for whichever unit was selected.
+- **FIGHT-MOVE-MODELS** (switch: `godotDefect(ctx,'FIGHT-MOVE-MODELS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - pile-in and consolidation are checked for the unit, not for each model. Godot asks that the unit as a whole stays engaged, and never looks at "if possible".
+- **CONSOLIDATE-CHOICE** (switch: `godotDefect(ctx,'CONSOLIDATE-CHOICE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - an Engaging Consolidation must reach every enemy within 3", an Objective one may end engaged. Godot takes all of them as selected and refuses a legal move at one of two; it does not check the Objective mode's "unengaged".
+- **EPIC-ONE-MODEL** (switch: `godotDefect(ctx,'EPIC-ONE-MODEL')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  - Epic Challenge gives [PRECISION] to the whole attached unit. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
 - **LEADER-LEFT-BEHIND** (switch: `godotDefect(ctx,'LEADER-LEFT-BEHIND')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot leaves a leader attached to its dead unit when the last bodyguard is removed for coherency (03.03), so it can do nothing
   more. Faithful profile = Godot's; fixed profile (new games) makes it a unit of its own.
@@ -681,6 +695,13 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | HIDDEN-LIGHT | fixed (FIXED_DEFECT_IDS) | `engine/rules/visibility.ts` | `engine/test/hidden-light.test.ts` |
 | GUN-TWICE | fixed (FIXED_DEFECT_IDS) | `engine/validate/shoot.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
 | HIDDEN-SHOOTER | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts` | `engine/test/gun-twice-hidden-shooter.test.ts` |
+| FIGHT-MODEL-IDS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/helpers.ts` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-MODEL-TARGET | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts`; `board/attack-dialog.ts ×2` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-SECOND-RANK | fixed (FIXED_DEFECT_IDS) | `engine/rules/fight.ts`; `engine/phases/fight/validate.ts` (the message) | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-SKIP | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts`; `engine/phases/fight/validate.ts`; `ai/phases/fight.ts`; `ui-kit/forms.ts ×2` | `engine/test/fight-published-rules.test.ts` |
+| FIGHT-MOVE-MODELS | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
+| CONSOLIDATE-CHOICE | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×2`; `engine/phases/fight/preview.ts`; `engine/rules/movetypes/fight-moves.ts` | `engine/test/fight-published-rules.test.ts` |
+| EPIC-ONE-MODEL | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts` | `engine/test/fight-published-rules.test.ts` |
 | LEADER-LEFT-BEHIND | fixed (FIXED_DEFECT_IDS) | `engine/rules/free-leaders.ts` (`freeLeaders`); called by `engine/engine/context.ts`, `engine/phases/scoring/turn-end.ts`, `engine/phases/scoring/scoring.ts` | `engine/test/leader-left-behind.test.ts` |
 | BOARD-EDGE-TURNED | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/placement.ts` | `engine/test/board-edge-turned.test.ts` |
 | COHERENCY-LEADER-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/coherency-leader-move.test.ts` |

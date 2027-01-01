@@ -1859,6 +1859,48 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefectOn(board,'HIDDEN-SHOOTER')` `getEligibleShooterModels` (`engine/rules/targeting.ts`) asks for both of the same pair; so do the dice, the validator and the board, which all read it. [INDIRECT FIRE] weapons need no sight (10.07), as before. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
 
+#### FIGHT-MODEL-IDS — strikes ordered with model ids roll no dice
+- **Rule**: 11e 04.02: a model with a melee weapon whose target it is engaged with makes its attacks.
+- **Class**: `rules bug`. Godot `FightPhase._validate_assign_attacks` accepts model ids as well as places in the unit, `RulesEngine._melee_weapon_swingers` knows places only: the strike is accepted and nobody swings.
+- **Fix (web)**: `attackingModelRefs` (`engine/phases/fight/helpers.ts`) turns ids into places for the checks and for what is kept, behind `!godotDefect(ctx,'FIGHT-MODEL-IDS')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### FIGHT-MODEL-TARGET — a model engaged with X strikes Y because a mate stands next to Y
+- **Rule**: 11e 04.02, WHILE FIGHTING: "Each target must be engaged with the model that has that weapon."
+- **Class**: `rules bug`. Godot checks the target against the whole unit, and the models against any enemy.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-MODEL-TARGET')` a named model that is not engaged with the target is refused (`engine/phases/fight/validate.ts`). An assignment without a model list (the whole unit, as the phone's form and the older AI send it) stays legal: `byReach` (`flow.ts`) sends who cannot reach the target to an enemy it is engaged with, the added [EXTRA ATTACKS] and left-out models too. The attack dialog makes a section per set of reachable enemies (`board/attack-dialog.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### FIGHT-SECOND-RANK — a model in base contact with a friend at the enemy fights too
+- **Rule**: 11e 03.04: "While a friendly model is within engagement range of one or more enemy models, those models – and the units they belong to – are engaged with each other"; 04.02 as above. The published core rules have no rule for a friend behind it (searched 2026-12-31).
+- **Class**: `rules bug`. Godot `RulesEngine.get_eligible_melee_model_indices` keeps last editions' second rank; it mattered for big bases only, since behind a small base a model is within 2" itself.
+- **Fix (web)**: no chain pass behind `!godotDefectOn(board,'FIGHT-SECOND-RANK')` (`engine/rules/fight.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### FIGHT-SKIP — a unit that can strike may be skipped
+- **Rule**: 11e 12.01: "you have to fight with all units that can, but you don't have to pile in or consolidate with a unit if you don't want to."
+- **Class**: `rules bug`. Godot `FightPhase._validate_skip_unit` accepts it for whichever unit was selected.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-SKIP')` SKIP_UNIT is refused while `legalStrikes` (`engine/phases/fight/flow.ts`) finds one. A unit that has nothing to strike with ends its activation by itself. The older AI sends such a strike where it skipped (`ai/phases/fight.ts` skipOrStrike), the phone's form has no Skip then. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### FIGHT-MOVE-MODELS — pile-in and consolidation are checked for the unit, not for each model
+- **Rule**: 11e 12.03, 12.08: "Each model that is moved must end its move closer to the closest pile-in target, and engaged with it if possible"; "Each model that started this move engaged with an enemy unit must still be engaged with that enemy unit" (12.08: an Ongoing Consolidation).
+- **Class**: `rules bug`. Godot asks that the unit as a whole stays engaged, and never looks at "if possible".
+- **Fix (web)**: `engine/phases/fight/move-rules.ts`, behind `!godotDefect(ctx,'FIGHT-MOVE-MODELS')`. "If possible" is refused only with proof: the same move with this one model at a spot found on a straight, free way is legal. Not refused: models the player did not move, ways round a corner, equally close targets, a model that ends engaged with another target. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### CONSOLIDATE-CHOICE — an Engaging Consolidation must reach every enemy within 3", an Objective one may end engaged
+- **Rule**: 11e 12.08: Engaging: "you must select this mode and select one or more of those enemy units"; Objective: "Your unit must be unengaged and within range of the selected objective"; 12.03 for an unengaged unit: "select one or more enemy units within 5" of your unit".
+- **Class**: `rules bug`. Godot takes all of them as selected and refuses a legal move at one of two; it does not check the Objective mode's "unengaged".
+- **Fix (web)**: behind `!godotDefect(ctx,'CONSOLIDATE-CHOICE')` a move is legal if it is legal for one choice of targets (`selections` in `move-rules.ts`; an action may name its own in `chosen_targets`), the drag preview follows (`preview.ts`), and the Objective mode ends unengaged (`rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### EPIC-ONE-MODEL — Epic Challenge gives [PRECISION] to the whole attached unit
+- **Rule**: 11e 15.03: "Select one CHARACTER model in your unit. Until the end of the phase, that model's melee weapons have the [PRECISION] ability."
+- **Class**: `rules bug`. Godot flags the unit it was used on (the bodyguard) and every attached CHARACTER, and only the bodyguard loses it when the phase ends.
+- **Fix (web)**: behind `!godotDefect(ctx,'EPIC-ONE-MODEL')` one CHARACTER gets it: `character_id` of USE_EPIC_CHALLENGE (one offer per CHARACTER when there is a choice), else the strongest one at the enemy. The flag is per unit, so a unit with several CHARACTER models of its own still has it on all of them. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
 - **Rule**: 11e published leader text: when the Bodyguard unit is destroyed, "the Leader units attached to it become separate units"; 03.03: models out of coherency are removed at the end of the turn.
 - **Class**: `rules bug`. Godot frees the leader after losses to attacks, not after models removed for coherency (`ScoringPhase._handle_remove_model_for_coherency`, `PhaseManager._enforce_coherency_11e`). The leader then cannot be picked to move or charge for the rest of the game.
