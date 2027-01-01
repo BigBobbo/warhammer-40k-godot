@@ -25,11 +25,12 @@ import { gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { weaponDataHasExtraAttacks } from '../../weapons/keywords.ts';
 import { generateWeaponId } from '../../data/loadout/stamping.ts';
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
-import { validateShoot } from '../../validate/shoot.ts';
+import { modelsOnAnotherProfile, validateShoot } from '../../validate/shoot.ts';
 import { resolveShootHits, resolveShootUntilWounds, resolveShootWounds } from '../../attack/ranged.ts';
 import { rerollHitDie, rerollWoundDie, stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
 import { pauseAfterHits, pauseAfterWounds } from '../../attack/pause.ts';
@@ -113,6 +114,10 @@ export function validateAssignTarget(sp: ShootingPhase, action: Action): Validat
     }
   }
   // (MA-25 pistol exclusivity: 10e only, edition < 11.)
+  // GODOT DEFECT GUN-TWICE (copied): two profiles of one gun may both be named. Fixed (04.01.03): one profile of a gun per model.
+  if (modelIds.length > 0 && !godotDefectOn(sp.state, 'GUN-TWICE') && modelsOnAnotherProfile(L.pending_assignments as Dict[], weaponId, modelIds, L.active_shooter_id, sp.state, sp.targeting).length === modelIds.length) {
+    return { valid: false, errors: ['Another profile of this weapon is already assigned — a weapon fires one profile (clear it first)'] };
+  }
   const shootAction = { type: 'SHOOT', actor_unit_id: L.active_shooter_id, payload: { assignments: [{ weapon_id: weaponId, target_unit_id: targetUnitId, model_ids: modelIds }] } };
   return validateShoot(shootAction, sp.state, sp.targeting);
 }
@@ -152,6 +157,8 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
       for (const mid of arrOf(a.model_ids)) if (!already.includes(mid)) already.push(mid);
     }
   }
+  // GODOT DEFECT GUN-TWICE (copied): two profiles of one gun may both be named. Fixed (04.01.03): one profile of a gun per model.
+  if (!godotDefectOn(sp.state, 'GUN-TWICE')) already.push(...modelsOnAnotherProfile(L.pending_assignments as Dict[], weaponId, modelIds, L.active_shooter_id, sp.state, sp.targeting));
   const filtered = modelIds.filter((mid) => !already.includes(mid));
   let existingIndex = -1;
   for (let i = 0; i < L.pending_assignments.length; i++) {

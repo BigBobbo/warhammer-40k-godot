@@ -44,6 +44,13 @@ function forward(l: { n: number; w: Float32Array; b: Float32Array }, v: Float32A
 type Sum = (input: Float32Array) => number;
 /** The same as `plainly`, to the last digit, worked out on the floor of lanes.ts. */
 function quickly(k: JudgeWeights, g: Floor): Sum {
+  // what is put on the floor stays there for good: once for each set of weights, not once for every judge
+  let sum = onFloor.get(k);
+  if (!sum) onFloor.set(k, (sum = laid(k, g)));
+  return sum;
+}
+const onFloor = new WeakMap<JudgeWeights, Sum>();
+function laid(k: JudgeWeights, g: Floor): Sum {
   const put = (x: readonly number[]): number => { const at = g.take(x.length); g.f.set(x, at / 4); return at; };
   const nets = k.members.map((m) => ({ straight: m.straight && put(m.straight), layers: m.layers.map((l) => ({ n: l.n, w: put(l.w), b: put(l.b), out: g.take(l.n) })) }));
   const input = g.take(k.use.length);

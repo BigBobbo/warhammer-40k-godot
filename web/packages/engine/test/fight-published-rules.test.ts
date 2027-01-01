@@ -13,7 +13,7 @@ import { onPhaseEnd } from '../src/stratagems/effects.ts';
 import { fightGame } from './support/fight-harness.ts';
 import type { FightGame, Obj } from './support/fight-harness.ts';
 
-const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'EPIC-ONE-MODEL', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
+const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
 const CHOPPA = { name: 'Test Choppa', type: 'Melee', range: 'Melee', attacks: '2', weapon_skill: '2', strength: '4', ap: '0', damage: '1', special_rules: '' };
 const CLAW = { ...CHOPPA, name: 'Test Claw', attacks: '5', strength: '8', damage: '3' };
 const CHOPPA_ID = 'test_choppa_melee';
@@ -95,6 +95,36 @@ for (const fixed of [false, true]) {
     for (const m of (g.state.units.SQUAD as Obj).models as Obj[]) m.base_mm = 60; // behind a big base: 2.3" from X
     assert.deepEqual(eligibleMeleeModelIndices(g.state.units.SQUAD as Obj, g.state as Obj), fixed ? [0] : [0, 1]);
     assert.equal(g.validate(strike('X', ['1'])).valid, !fixed);
+  });
+
+  // 04.01 "You must select one melee weapon that model has."
+  for (const [carrier, how] of [[{}, 'out of reach'], [{ alive: false }, 'dead']] as const) {
+    test(`${as}: the claw's only carrier is ${how}: ${fixed ? 'nobody swings it' : 'the rest swing it'}`, () => {
+      const us = units(unit('SQUAD', 1, [[400, 400], [250, 400]], { weapons: [CHOPPA, CLAW] }), unit('X', 2, [[500, 400]]));
+      const squad = us.SQUAD as Obj;
+      (squad.meta as Obj).model_profiles = { boy: { weapons: ['Test Choppa'] }, boss: { weapons: ['Test Claw'] } };
+      const [boy, boss] = squad.models as Obj[];
+      boy.model_type = 'boy';
+      Object.assign(boss, { model_type: 'boss' }, carrier);
+      const g = striking(us, fixed);
+      assert.ok(g.exec({ type: 'ASSIGN_ATTACKS', unit_id: 'SQUAD', target_id: 'X', weapon_id: 'test_claw_melee', attacking_models: [], player: 1 } as unknown as Action).success);
+      assert.ok(g.exec({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: 1 } as Action).success);
+      const r = g.exec({ type: 'ROLL_DICE', player: 1 } as Action);
+      assert.ok(r.success, String(r.error));
+      const first = ((r.dice ?? []) as Obj[]).find((d) => String(d.context ?? '') === 'hit_roll_melee');
+      // the claw has 5 attacks, the boy's choppa 2
+      assert.equal((first?.rolls_raw as unknown[] | undefined)?.length, fixed ? 2 : 5, JSON.stringify(r.dice ?? []).slice(0, 400));
+    });
+  }
+
+  // 12.03 "Each model that is moved must end its move closer to the closest pile-in target"
+  test(`${as}: a pile-in model that ends farther from the target closest to it is ${fixed ? 'refused' : 'accepted'}`, () => {
+    // X is 1.24" to the side, Y 1.99" below: toward Y the nearest distance shrinks, X falls behind
+    const g = game(units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[500, 400]]), unit('Y', 2, [[400, 530]])), fixed);
+    g.setFp((L) => { L.pile_in_step_11e = 1; L.piling_in_player_11e = 1; });
+    const v = g.validate({ type: 'PILE_IN', unit_id: 'SQUAD', movements: { '0': { x: 400, y: 440 } }, player: 1 } as unknown as Action);
+    assert.equal(v.valid, !fixed, why(v));
+    if (fixed) assert.match(why(v), /closer to the closest pile-in target \(12\.03\)/);
   });
 
   // 12.01 "you have to fight with all units that can"

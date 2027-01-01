@@ -1798,6 +1798,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'RES-UNIT-CAP')` only the points cap applies (`engine/phases/setup/deployment.ts`, `formations.ts`, `ai/plans/consume.ts`, `match.ts`, `validate.ts`). In `FIXED_DEFECT_IDS`. The AI's own reserves choice (`ai/phases/formations.ts`) still stops at half its units: its caution, not a rule.
 - **Re-baseline**: none (faithful goldens unchanged). Tests: `engine/test/reserves-unit-cap.test.ts`, `ai/test/reserves-unit-cap.test.ts` (both profiles). **Risk**: L.
 
+#### RES-UNDECLARED — an undeclared unit can go to reserves during Deploy Armies
+- **Rule**: 11e 20.01: "Before the battle, in the Declare Battle Formations step, you can select one or more friendly units (excluding FORTIFICATIONS) to place in strategic reserves." Event Companion, Deploy Armies: players set up their units "(excluding those in strategic reserves) … wholly within their deployment zone". 03.02.01 covers only units set up by a move; nothing sends an unplaceable unit to reserves at deployment.
+- **Class**: `rules bug`. Godot `DeploymentPhase._validate_place_in_reserves` checks only the caps.
+- **Fix (web)**: behind `!godotDefect(ctx,'RES-UNDECLARED')` PLACE_IN_RESERVES is refused while `findDeploymentPlace` finds a place (AIRCRAFT excepted). With no place, it is allowed past the caps (nearest reading: the text is silent, and the game must go on). The old AI's plan retrofit is off, and its failed-deploy fallback takes the found place.
+- **Not covered**: 03.02.02 (a model too large for the zone touches your battlefield edge) is not in the engine; such a unit still goes to reserves. The online turn timer still reserves undeployed units (`auto_timeout`, a house rule).
+- **Re-baseline**: none (faithful goldens unchanged). Tests: `engine/test/reserves-undeclared.test.ts`. **Risk**: M.
+
 #### ATTACHED-ENGAGED — a unit whose attached character is engaged counts as unengaged
 - **Rule**: 11e 19.01: "An attached unit is a single unit for all rules purposes"; 03.04: while one of its models is engaged, the unit is engaged.
 - **Class**: `rules bug`. Godot `RulesEngine.is_unit_engaged`, `_check_units_in_engagement_range`, `_is_target_in_friendly_engagement`, `MovementPhase._is_unit_engaged` and `ChargePhase._is_unit_in_engagement_range` measure the bodyguard unit and its characters one by one. A unit with only its leader engaged could make a normal move, be shot at (even with [BLAST]) and declare a charge.
@@ -1850,7 +1857,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Rule**: 11e 04.01: "For each model in the attacking unit, select which weapons that model will make attacks with"; 04.02, for each weapon selected, while shooting: "Select one enemy unit to be the target of that weapon" (read 2027-01-01). 04.01.03: a weapon with more than one profile uses one of them.
 - **Class**: `rules bug`. Godot `RulesEngine.validate_shoot` checks every assignment on its own, so the same gun of the same model at two targets (or twice at one) is accepted. A person's own clicks (`ASSIGN_TARGET`) already leave out models that are aimed elsewhere with that weapon.
 - **Fix (web)**: `gunsUsedTwice` (`engine/validate/shoot.ts`) behind `!godotDefectOn(board,'GUN-TWICE')`: a gun of a model once, at one target. A unit of one model may use a gun as often as its wargear lists it ("4x Big shoota"). In `FIXED_DEFECT_IDS`.
-- **Not fixed**: two profiles of one gun at the same target (04.01.03) are still accepted, because the board's "Shoot All Remaining" and "All → target" send both.
+- **Two profiles (04.01.03)**: refused too, at any target. "Shoot All Remaining" and "All → target" keep one profile of each gun per model, the one expected to do most (`oneProfilePerGun`, `engine/preview/shooting.ts`); a single click on the other profile is refused until the first is cleared.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/gun-twice-hidden-shooter.test.ts` (both profiles). Found while scoping the new AI's shooting model. **Risk**: L.
 
 #### HIDDEN-SHOOTER — every model of a unit shoots a hidden unit as soon as one of them is within 15"
@@ -1870,6 +1877,18 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. Godot checks the target against the whole unit, and the models against any enemy.
 - **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-MODEL-TARGET')` a named model that is not engaged with the target is refused (`engine/phases/fight/validate.ts`). An assignment without a model list (the whole unit, as the phone's form and the older AI send it) stays legal: `byReach` (`flow.ts`) sends who cannot reach the target to an enemy it is engaged with, the added [EXTRA ATTACKS] and left-out models too. The attack dialog makes a section per set of reachable enemies (`board/attack-dialog.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: M.
+
+#### FIGHT-CARRIER — a weapon nobody in reach carries is swung by the others
+- **Rule**: 11e 04.01 (while fighting): "You must select one melee weapon that model has."
+- **Class**: `rules bug`. Godot `RulesEngine._melee_weapon_swingers`: no carrier among the selected models means all of them swing it (a dead Nob's klaw; an [EXTRA ATTACKS] weapon added by itself while its bearer is out of reach).
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-CARRIER')` nobody swings it, if some model of the unit (alive or dead) is listed with it; a weapon no model lists is rolled as before (`engine/attack/melee.ts`). In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts` (both profiles). **Risk**: L.
+
+#### FIGHT-CLOSEST — a fight move may fall back from the closest enemy
+- **Rule**: 11e 12.03 "Each model that is moved must end its move closer to the closest pile-in target, and engaged with it if possible."; 12.08 "closer to the closest selected enemy unit"; 01.04.02 "If two or more are equally close, the controlling player ... selects which is the closest".
+- **Class**: `rules bug`. Godot (`PileInMove`, `ConsolidationMove`) compares the distance to the nearest of all targets before and after.
+- **Fix (web)**: behind `!godotDefect(ctx,'FIGHT-CLOSEST')` the unit closest before the move is the one the model must close on (`engine/rules/movetypes/fight-moves.ts`). In `FIXED_DEFECT_IDS`. The test referee now measures against the targets that may be selected, not against every enemy.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/fight-published-rules.test.ts`, `new-ai/test/referee.test.ts`. **Risk**: M.
 
 #### FIGHT-SECOND-RANK — a model in base contact with a friend at the enemy fights too
 - **Rule**: 11e 03.04: "While a friendly model is within engagement range of one or more enemy models, those models – and the units they belong to – are engaged with each other"; 04.02 as above. The published core rules have no rule for a friend behind it (searched 2026-12-31).
