@@ -1,5 +1,6 @@
 // The shooting expert: weighs up the whole army's shooting, then commits one unit: shoot (guns may
 // split), do an action, or hold fire. Also Fire Overwatch, and saving wounds when shot at.
+import { hasEffectAdvanceAndShoot } from '@w40k/engine/effects';
 import { expandGunCopies, gunList, gunsLeft } from '@w40k/engine/rules';
 import type { Decision } from '@w40k/net';
 import { previewEnv } from '@w40k/engine/preview/shooting';
@@ -71,7 +72,8 @@ export function aims(look: Look, b: Body): Aim[] {
   const targets = getEligibleTargets(b.id, rules.state as Dict, deps) as Dict;
   const byId = new Map<string, Weapon>();
   for (const c of b.stats.ranged) byId.set(c.weapon.id, c.weapon);
-  const running = flag(b, 'advanced') && !flag(b, 'effect_advance_and_shoot') && !doctrines(look, b).includes('devastator'); // 09.06: [ASSAULT] weapons only
+  // 09.06: [ASSAULT] weapons only, unless a rule gives every ranged weapon of the unit that (a flag, Waaagh! and the like): asked as the rules ask it
+  const running = flag(b, 'advanced') && !hasEffectAdvanceAndShoot(me, deps.env) && !doctrines(look, b).includes('devastator');
   const out: Aim[] = [];
   for (const [tid, t] of Object.entries(targets)) {
     const d = look.world.bodies.get(tid);

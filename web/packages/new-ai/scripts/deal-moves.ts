@@ -15,7 +15,7 @@ import { redact } from '../src/position.ts';
 import type { Dict } from '../src/position.ts';
 import { Deck, f32, i32, linesOf } from './deck.ts';
 import type { MoveGame } from './moves.ts';
-import { print, settingFor } from './practice.ts';
+import { sameLists, settingFor } from './practice.ts';
 import { replay, settingOf } from './selfplay.ts';
 
 const [out = '', ...files] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -37,7 +37,7 @@ let moves = 0;
 for (const line of linesOf(files)) {
   const g = JSON.parse(line) as MoveGame;
   const { setup } = g.standard ? settingOf(g.seed) : settingFor(g.seed, g.exam);
-  if (print(setup) !== g.lists) { console.log(`game ${g.seed} was played with other lists (code of ${g.commit})`); continue; }
+  if (!sameLists(setup, g.lists)) { console.log(`game ${g.seed} was played with other lists (code of ${g.commit})`); continue; }
   const at = new Map<number, (typeof g.decisions)[number][]>();
   for (const d of g.decisions) at.set(d.step, [...(at.get(d.step) ?? []), d]);
   const game = deck.games.length;

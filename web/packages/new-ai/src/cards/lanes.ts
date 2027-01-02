@@ -249,9 +249,16 @@ export function createCrowd(k: CardScales & { readonly moveScale: readonly [stri
 
 /** The general judge's networks, to the last digit what readCards (net.ts) gives: for every one of them the number for one side. */
 export type Panel = (mine: SideCards, theirs: SideCards) => readonly number[];
+/** What is put on the floor stays there for good: once for each set of weights, not once for every judge. */
+const panels = new WeakMap<CardWeights, () => Panel>();
 export function createPanel(k: CardWeights): Panel | null {
   const g = theFloor();
   if (!g || k.members.some((m) => m.unit.length !== 2 || m.head.length !== 2)) return null;
+  let make = panels.get(k);
+  if (!make) panels.set(k, (make = layPanel(g, k)));
+  return make();
+}
+function layPanel(g: Floor, k: CardWeights): () => Panel {
   const { sums } = g;
   const { members } = k;
   const { L, lane, scaled, lay, copy, clear, X, nets, pile } = layOut(g, k, members, true);
@@ -262,16 +269,17 @@ export function createPanel(k: CardWeights): Panel | null {
   /** Nothing but zeros, for what is not a difference. */
   const zero = g.take(Math.max(u1.ins, u1.n, 4 * u2.n + 2 * nets.goal.width + nets.area.width, members[0].head[0].n) * L);
   const [x, ref, first, unitOut, counts] = [g.take(u1.ins * L), g.take(u1.ins * L), g.take(u1.n * L), g.take(u2.n * L), g.take(L)];
-  /** A unit as it was read before, by its name: see net.ts. Each network has its own lane in it, and keeps its own time. */
-  interface Known { readonly x: number; readonly first: number; readonly out: number }
-  const known = new Map<string, Known>();
+  /** Where a unit's old numbers are brought back to. */
+  const [oldX, none] = [g.take(u1.ins * L), new Float32Array(Math.max(u1.ins, u1.n) * L)];
+  /** A unit as it was read before: see net.ts. Each network has its own lane in it, and keeps its own time. */
+  interface Known { readonly x: Float32Array; readonly first: Float32Array; readonly out: Float32Array }
   const finish = (): number => {
     sums.relu(first, u1.row);
     copy(unitOut, u2.b, u2.row); sums.passExact(first, zero, u1.n, u2.w, u2.row, lane, unitOut); sums.relu(unitOut, u2.row);
     return unitOut;
   };
-  /** Where the unit's numbers are. */
-  const readUnit = (u: UnitCard): number => {
+  /** Where the unit's numbers are. `known`: the units this judge has read, by name. */
+  const readUnit = (u: UnitCard, known: Map<string, Known>): number => {
     g.f.set(u.card, X / 4);
     sums.deal(X, own, us.lo, us.hi, lane, x);
     let at = pile(nets.weapon, u.weapons, x + own * lane, 2, false);
@@ -282,25 +290,26 @@ export function createPanel(k: CardWeights): Panel | null {
     /** The networks for which too much has changed. */
     let afresh = members.map((_m, m) => m);
     if (old) {
-      sums.differ(x, old.x, all, lane, counts);
+      g.f.set(old.x, oldX / 4);
+      sums.differ(x, oldX, all, lane, counts);
       const n = new Int32Array(g.f.buffer, counts, members.length);
-      if (n.every((c) => c === 0)) return old.out;
+      if (n.every((c) => c === 0)) { g.f.set(old.out, unitOut / 4); return unitOut; }
       afresh = afresh.filter((m) => n[m] >= 40);
       if (afresh.length === 0) {
-        copy(first, old.first, u1.row);
-        sums.passExact(x, old.x, u1.ins, u1.w, u1.row, lane, first);
+        g.f.set(old.first, first / 4);
+        sums.passExact(x, oldX, u1.ins, u1.w, u1.row, lane, first);
         return finish();
       }
     }
-    const now = old ?? { x: g.take(u1.ins * L), first: g.take(u1.n * L), out: g.take(u2.n * L) };
-    copy(ref, now.x, all); copy(first, now.first, u1.row);
+    const now = old ?? { x: new Float32Array(u1.ins * L), first: new Float32Array(u1.n * L), out: new Float32Array(u2.n * L) };
     const { f } = g;
+    f.set(old?.x ?? none.subarray(0, u1.ins * L), ref / 4); f.set(old?.first ?? none.subarray(0, u1.n * L), first / 4);
     for (const m of afresh) { for (let j = m; j < u1.ins * L; j += L) f[ref / 4 + j] = 0; for (let i = m; i < u1.n * L; i += L) f[first / 4 + i] = f[u1.b / 4 + i]; }
     sums.passExact(x, ref, u1.ins, u1.w, u1.row, lane, first);
-    const keep = (to: number, from: number, len: number): void => { for (const m of afresh) for (let i = m; i < len / 4; i += L) f[to / 4 + i] = f[from / 4 + i]; };
-    keep(now.x, x, all); keep(now.first, first, u1.row);
+    const keep = (to: Float32Array, from: number): void => { for (const m of afresh) for (let i = m; i < to.length; i += L) to[i] = f[from / 4 + i]; };
+    keep(now.x, x); keep(now.first, first);
     finish();
-    keep(now.out, unitOut, u2.row);
+    keep(now.out, unitOut);
     known.set(u.body.id, now);
     return unitOut;
   };
@@ -309,6 +318,10 @@ export function createPanel(k: CardWeights): Panel | null {
   const bs = scaled(k.scale.battle, 4 * u2.n + places);
   const [h1, h2] = [lay(members.map((m) => m.head[0]), bs), lay(members.map((m) => m.head[1]), null)];
   const [table, head, answer] = [g.take((4 * u2.n + places) * L), g.take(h1.n * L), g.take(h2.n * L)];
+  const [round, lead] = ['battle.round', 'battle.lead'].map((n) => k.names.battle.indexOf(n));
+  // one judge: what it has read is its own, the weights and the room to work in are everybody's
+  return () => {
+  const known = new Map<string, Known>();
   const sides = new WeakMap<SideCards, Float32Array>();
   /** All units of a side: added up, and the strongest of each, at `to`. */
   const army = (s: SideCards, to: number): void => {
@@ -316,10 +329,9 @@ export function createPanel(k: CardWeights): Panel | null {
     const had = sides.get(s);
     if (had) { g.f.set(had, to / 4); return; }
     clear(to, len);
-    for (const u of s.units) { const v = readUnit(u); sums.addShare(v, to, u2.row, 6); sums.strongest(v, to + u2.row, u2.row); }
+    for (const u of s.units) { const v = readUnit(u, known); sums.addShare(v, to, u2.row, 6); sums.strongest(v, to + u2.row, u2.row); }
     sides.set(s, g.f.slice(to / 4, (to + len) / 4));
   };
-  const [round, lead] = ['battle.round', 'battle.lead'].map((n) => k.names.battle.indexOf(n));
   return (mine, theirs) => {
     army(mine, table); army(theirs, table + 2 * u2.row);
     const at = pile(nets.goal, mine.goals, table + 4 * u2.row, 4, true);
@@ -331,5 +343,6 @@ export function createPanel(k: CardWeights): Panel | null {
     sums.relu(head, h1.row);
     copy(answer, h2.b, h2.row); sums.passExact(head, zero, h1.n, h2.w, h2.row, lane, answer);
     return members.map((m, i) => g.f[answer / 4 + i] + m.points[Math.max(1, Math.min(5, Math.round(mine.battle[round] * 5))) - 1] * mine.battle[lead]);
+  };
   };
 }

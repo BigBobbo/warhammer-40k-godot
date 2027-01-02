@@ -7,7 +7,7 @@ import { createGeneralJudge } from '../src/index.ts';
 import type { CardWeights } from '../src/index.ts';
 import { cardsOf, NAMES } from '../src/cards/build.ts';
 import type { Cards, Kind, SideCards } from '../src/cards/build.ts';
-import { createPanel } from '../src/cards/lanes.ts';
+import { createPanel, theFloor } from '../src/cards/lanes.ts';
 import { readCards } from '../src/cards/net.ts';
 import type { PackedLayer } from '../src/cards/net.ts';
 import { centre, onTable, shifted, withBodies } from '../src/facts/world.ts';
@@ -85,6 +85,23 @@ test('the networks read side by side say to the last digit what they say one aft
       if (i % 4 === 0) now = then;
     }
   }
+});
+
+test('another judge from the same weights takes no more memory, and remembers only what it read itself', () => {
+  const k = { ...madeUp(6), members: [4, 5].map((i) => madeUp(i).members[0]!) };
+  const b = [...world.bodies.values()].filter(onTable)[0]!;
+  const moved = (d: number): World => withBodies(world, [[b.id, shifted(b, { x: centre(b).x + d, y: centre(b).y })]]);
+  createGeneralJudge(k).winChance(world, 1);
+  const used = theFloor()!.take(0);
+  const [one, two] = [createGeneralJudge(k), createGeneralJudge(k)];
+  const [plainOne, plainTwo] = [createGeneralJudge(k, true), createGeneralJudge(k, true)];
+  // turn about, so that one judge sits between the other's questions
+  for (let i = 0; i < 20; i++) {
+    const [a, c] = [moved(10 * i), moved(-25 * i)];
+    assert.equal(one.winChance(a, 1), plainOne.winChance(a, 1), `first judge, question ${i}`);
+    assert.equal(two.winChance(c, 1), plainTwo.winChance(c, 1), `second judge, question ${i}`);
+  }
+  assert.equal(theFloor()!.take(0), used);
 });
 
 test('both seats\' chances add up to one, points help, and a unit more or less is no trouble', () => {

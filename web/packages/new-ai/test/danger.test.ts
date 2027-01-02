@@ -1,6 +1,8 @@
 // The danger map (facts/danger.ts): from where, and how close, an enemy could shoot at a spot after its next move.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { newRoom } from './support/game.ts';
 import { Rules } from '../src/rules.ts';
 import { readWorld, shifted } from '../src/facts/world.ts';
@@ -124,4 +126,16 @@ test('asking from the shooter\'s side and from the target\'s side gives the same
   }
   // only lines right through a corner may differ
   assert.ok(wrong / n < 0.02, `${wrong} of ${n} differ`);
+});
+
+test('a finished game can be forgotten: what is kept about its board does not hold on to it', async () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  // a board no other test has asked about: the grid is made for the first table of its board
+  const { board } = newRoom({ board: 'C', first: 'orks', seed: 2 }).state as Dict;
+  const play = () => { const table = tableOf(structuredClone(board)); gridOf(table).row(0); return { table: new WeakRef(table), grid: gridOf(table) }; };
+  const { table, grid } = play();
+  for (let i = 0; i < 5 && table.deref(); i++) { await new Promise((r) => setTimeout(r, 10)); gc(); }
+  assert.equal(table.deref(), undefined, 'the table of a finished game is still held');
+  assert.equal(gridOf(tableOf(structuredClone(board))), grid, 'the next game on the same board shares what was worked out');
 });

@@ -120,6 +120,15 @@ async function answerPrompt(page, actions = false) {
   }
   return false;
 }
+/** On the phone layout `wanted` sits in the Controls drawer: opens it when it is not on screen. */
+async function showControls(page, wanted) {
+  if (await wanted.isVisible().catch(() => false)) return;
+  const tab = page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
+  if (await tab.count()) {
+    await tab.click();
+    await page.waitForTimeout(300);
+  }
+}
 const phaseOf = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__game.phase())));
 const availOf = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__game.availableActions())));
 
@@ -145,13 +154,15 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
   let placed = 0;
   let lastPlaced = '';
   let splitDeclined = 0;
-  const usedRows = new Map();
+  const usedBlocks = new Map();
   for (let i = 0; i < 40; i++) {
     await takeHandoff(page);
     const ph = await phaseOf(page);
     if (ph.name === 'ROLL_OFF') {
       if (await answerPrompt(page, true)) continue;
-      const b = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type^="CHOOSE"]:visible').first();
+      // the phone's roll-off button is the HUD's own, outside the prompt and without data-action-type: by its words
+      const b = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type^="CHOOSE"]:visible')
+        .or(page.getByRole('button', { name: /^Roll off to determine/ })).first();
       if (await b.count()) {
         await b.click();
         await page.waitForTimeout(500);
@@ -164,12 +175,17 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     const s = await stateOf();
     const uid = String(dep.unit_id);
     const p = Number(s.units[uid].owner);
-    await page.locator(`#offboard-units button[data-unit="${uid}"]`).click();
+    // the phone keeps the unit list, "Place on the board" and "Confirm Deploy" in its Controls drawer
+    const offboard = page.locator(`#offboard-units button[data-unit="${uid}"]`);
+    await showControls(page, offboard);
+    await offboard.click();
     await page.waitForTimeout(200);
     // DeploymentController._maybe_offer_combat_squad_split: the 10-model Kommandos (Taktikal Know-wotz) are offered
     // "Split Unit?" first; this run keeps them whole ("Deploy as 10"), as the Godot scenario does.
     const splitNo = page.locator('#board-host #split-no');
     const placeBtn = page.locator('#board-host #place');
+    await page.waitForTimeout(300);
+    await showControls(page, page.locator('#board-host #place, #board-host #split-no').first());
     const shown = await page.locator('#board-host #place, #board-host #split-no').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
     if (!shown) {
       const panel = await page.locator('#board-host').evaluate((h) => h.innerText.slice(0, 1500));
@@ -185,20 +201,26 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     }
     // Per-model deployment (Godot's DeploymentController, board 92a4f8149): "Deploy Formation: Single" (the default)
     // puts one model in the draft per click; Confirm Deploy appears once every model is down and sends ONE DEPLOY_UNIT.
-    // Clicks walk the zone 2.5" apart (an illegal spot is a toast and places nothing).
+    // Clicks fill a compact block, 5 across and 3 deep at 1.7": 03.03 wants every model within 2" of another and
+    // within 9" of all (one long row is refused). An illegal spot is a toast and places nothing.
     const poly = s.board.deployment_zones.find((z) => z.player === p).poly;
     const confirmBtn = page.locator('#board-host #deploy-confirm');
     let ok = false;
-    // Each unit gets rows of its own (a row an earlier unit used, and the one after it, are skipped): spots an
-    // earlier unit covers are refused, and the gaps they leave would break this unit's coherency.
-    const rowsUsed = usedRows.get(p) ?? new Set();
-    usedRows.set(p, rowsUsed);
-    const rowsNow = new Set();
-    for (let y = 3; y < 58 && !ok; y += 2.5) {
-      if (rowsUsed.has(y) || rowsUsed.has(y - 2.5)) continue;
-      for (let x = 2; x < 43 && !ok; x += 2.5) {
-        if (!insidePoly(poly, x, y)) continue;
-        rowsNow.add(y);
+    // each unit gets a block of its own
+    const blocksUsed = usedBlocks.get(p) ?? new Set();
+    usedBlocks.set(p, blocksUsed);
+    const blocks = [];
+    for (let y0 = 3; y0 < 55; y0 += 6) for (let x0 = 3; x0 < 36; x0 += 10) blocks.push([x0, y0]);
+    for (const [x0, y0] of blocks) {
+      if (ok) break;
+      if (blocksUsed.has(`${x0},${y0}`) || !insidePoly(poly, x0, y0) || !insidePoly(poly, x0 + 6.8, y0 + 3.4)) continue;
+      blocksUsed.add(`${x0},${y0}`);
+      // a block that could not take the whole unit: start the draft again in the next one
+      const reset = page.locator('#board-host button:visible', { hasText: /^Reset$/ }).first();
+      if (await reset.count()) await reset.click();
+      for (let j = 0; j < 15 && !ok; j++) {
+        const x = x0 + (j % 5) * 1.7;
+        const y = y0 + Math.floor(j / 5) * 1.7;
         // MA-15 / MA-19 (DeploymentController model-type picker): a unit with several model types (an attached
         // CHARACTER's own row: "Kommandos 0/10 | Warboss 0/1") places nothing until a type is picked; pick the first
         // one not yet placed when none is picked (a type finished hands over to the next by itself)
@@ -212,6 +234,7 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
         await page.mouse.click(sp.x, sp.y);
         await page.waitForTimeout(80);
         if (await confirmBtn.count()) {
+          await showControls(page, confirmBtn);
           await confirmBtn.click();
           await page.waitForTimeout(300);
           ok = (await page.evaluate((id) => window.__game.getState().units[id].status, uid)) !== 0;
@@ -219,7 +242,6 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
         }
       }
     }
-    for (const y of rowsNow) rowsUsed.add(y);
     if (!ok) break;
     placed++;
     lastPlaced = uid;
@@ -291,7 +313,8 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
       trace.push(`prompt(${(promptText ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)})`);
       continue;
     }
-    const roll = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type="CONFIRM_FIRST_TURN"]:visible').first();
+    const roll = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type="CONFIRM_FIRST_TURN"]:visible')
+      .or(page.getByRole('button', { name: /^Begin the battle/ })).first();
     if (await roll.count()) {
       trace.push('roll');
       await roll.click();
@@ -352,6 +375,7 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     await takeHandoff(page);
   }
   const adv = page.locator('#game button[data-action-type="BEGIN_ADVANCE"]:visible').first();
+  await showControls(page, adv);
   if (!(await adv.waitFor({ timeout: 5000 }).then(() => true, () => false))) {
     const diag = await page.evaluate(() => ({ selected: window.__game.selectedUnit(), prompts: [...document.querySelectorAll('.uk-prompt')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 300)), buttons: [...document.querySelectorAll('#game button')].filter((b) => b.offsetParent).map((b) => `${b.dataset.actionType ?? ''}:${b.textContent.trim().slice(0, 40)}`).slice(0, 40), avail: window.__game.availableActions().map((x) => `${x.type}:${x.actor_unit_id ?? x.unit_id ?? ''}`) }));
     throw new Error(`no visible BEGIN_ADVANCE for ${ko}: ${JSON.stringify(diag)}`);

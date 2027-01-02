@@ -96,6 +96,22 @@ test('an attached MONSTER does not let the others mix pistols with their guns', 
   for (const o of plans) { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); }
 });
 
+test('after an Advance, a detachment that gives the guns [ASSAULT] still has them listed', () => {
+  const game = newRoom({ board: 'A', first: 'custodes', seed: 1, lists: ['sm11e_codex_test', 'multiple_orkasms'] });
+  const guns = (advanced: boolean, detachment: string): string[] => {
+    const look = stand({ [WAGON]: [[20, 10]], [SQUAD]: row(18, 24, 5) }, [], (s) => {
+      s.units[WAGON].flags = { ...s.units[WAGON].flags, advanced };
+      s.units[WAGON].meta.keywords = [...s.units[WAGON].meta.keywords, 'SPEED FREEKS'];
+      Object.assign(s.factions['2'], { detachment, detachments: [detachment] });
+    }, game, 2, WAGON);
+    return [...new Set(shotIdeas(look, look.world.bodies.get(WAGON)!).flatMap((o) => { const run = look.rules.rehearse(o.actions); assert.ok(run.ok, `${o.label}: ${run.error}`); return shootingPlan(o)!.shots!.map((x) => x.weapon); }))].sort();
+  };
+  const still = guns(false, 'Kult of Speed');
+  assert.ok(still.length > 1, 'the unit has guns in range');
+  assert.deepEqual(guns(true, 'Kult of Speed'), still);
+  assert.ok(guns(true, 'War Horde').length < still.length, 'without the rule, only its own Assault weapons');
+});
+
 test('copies of a gun can be split between targets, and what a plan is expected to do is worked out', () => {
   const look = open();
   const b = look.world.bodies.get(SQUAD)!;

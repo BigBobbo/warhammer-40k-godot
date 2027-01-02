@@ -16,6 +16,7 @@ import { alive, anyAlive, distPx, flag, get, inArr, isEmpty, modelsOf, ownerOf, 
 import type { Dict, EndConditions, Eligibility, ModeSelection, MoveEnv, MoveRng } from './common.ts';
 import { checkUnitCoherency, oneGroup } from '../coherency.ts';
 import { godotDefect } from '../../engine/defects.ts';
+import { outlineDistancePx } from '../state-geometry.ts';
 import { attachedUnitModels, attachedUnitTargetId } from '../attached.ts';
 import { cannotBeMoved } from '../immobile.ts';
 
@@ -47,7 +48,7 @@ export function engagedEnemyIds(env: MoveEnv, unitId: string, board: Dict): stri
 }
 
 /** PileInMove._enemies_within: enemy units whose closest alive model is within `range` inches (unit's own models only). */
-export function enemiesWithin(unitId: string, board: Dict, rangeInches: number): string[] {
+export function enemiesWithin(unitId: string, board: Dict, rangeInches: number, measure: (a: Dict, b: Dict) => number = distPx): string[] {
   const unit = unitOf(board, unitId);
   const owner = ownerOf(unit);
   const out: string[] = [];
@@ -60,12 +61,20 @@ export function enemiesWithin(unitId: string, board: Dict, rangeInches: number):
       if (!alive(m) || !positioned(m)) continue;
       for (const em of modelsOf(other)) {
         if (!alive(em) || !positioned(em)) continue;
-        best = Math.min(best, distPx(m, em) / PX_PER_INCH);
+        best = Math.min(best, measure(m, em) / PX_PER_INCH);
       }
     }
     if (best <= rangeInches) out.push(otherId);
   }
   return out;
+}
+
+/**
+ * The enemy units within 3" that decide the consolidation mode. GODOT DEFECT CONSOLIDATE-OTHERWISE: Godot's measure reads
+ * up to 0.14" long between bases that are not round, so a unit 2.96" from an enemy was let off to an objective.
+ */
+function consolidationEnemies(env: MoveEnv, unitId: string, board: Dict): string[] {
+  return enemiesWithin(unitId, board, CONSOLIDATION_ENGAGING_RANGE_INCHES, godotDefect(env.ctx, 'CONSOLIDATE-OTHERWISE') ? distPx : outlineDistancePx); // GODOT DEFECT CONSOLIDATE-OTHERWISE fixed
 }
 
 /** PileInMove._model_in_base_contact_with_enemy: within 0.05" of an alive, positioned enemy model. */
@@ -202,7 +211,7 @@ export class ConsolidationMove extends PileInMove {
     if (freeSource !== '') {
       const applicable: string[] = [];
       if (env.eng.isUnitEngaged(unitId, board)) applicable.push('ongoing');
-      if (enemiesWithin(unitId, board, CONSOLIDATION_ENGAGING_RANGE_INCHES).length > 0) applicable.push('engaging');
+      if (consolidationEnemies(env, unitId, board).length > 0) applicable.push('engaging');
       if (this.objectivesWithin(env, unitId, board, CONSOLIDATION_OBJECTIVE_WITHIN_INCHES).length > 0) applicable.push('objective');
       if (applicable.length === 0) return { mode: '', mandatory: false, available: [] };
       const chosen = str(get(context, 'chosen_mode', ''));
@@ -213,7 +222,7 @@ export class ConsolidationMove extends PileInMove {
       return { mode: 'objective', mandatory: false, available: ['objective'] };
     }
     if (env.eng.isUnitEngaged(unitId, board)) return { mode: 'ongoing', mandatory: true, available: ['ongoing'] };
-    if (enemiesWithin(unitId, board, CONSOLIDATION_ENGAGING_RANGE_INCHES).length > 0) return { mode: 'engaging', mandatory: true, available: ['engaging'] };
+    if (consolidationEnemies(env, unitId, board).length > 0) return { mode: 'engaging', mandatory: true, available: ['engaging'] };
     if (this.objectivesWithin(env, unitId, board, CONSOLIDATION_OBJECTIVE_WITHIN_INCHES).length > 0) return { mode: 'objective', mandatory: true, available: ['objective'] };
     return { mode: '', mandatory: false, available: [] };
   }
@@ -226,7 +235,7 @@ export class ConsolidationMove extends PileInMove {
         out.targets = engagedEnemyIds(env, unitId, board);
         break;
       case 'engaging': {
-        const candidates = enemiesWithin(unitId, board, CONSOLIDATION_ENGAGING_RANGE_INCHES);
+        const candidates = consolidationEnemies(env, unitId, board);
         const targets: string[] = [];
         for (const t of (get(context, 'chosen_targets', []) ?? []) as unknown[]) if (inArr(candidates, t)) targets.push(t as string);
         out.targets = targets.length > 0 ? targets : candidates;

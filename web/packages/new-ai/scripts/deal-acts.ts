@@ -16,7 +16,7 @@ import type { Dict } from '../src/position.ts';
 import { Rules } from '../src/rules.ts';
 import type { ActGame } from './acts.ts';
 import { Deck, f32, FINE, i32, i8, linesOf } from './deck.ts';
-import { print, settingFor } from './practice.ts';
+import { sameLists, settingFor } from './practice.ts';
 import { replay, settingOf } from './selfplay.ts';
 
 const [out = '', ...files] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -56,7 +56,7 @@ function put(name: keyof typeof cardsOf, x: Float32Array | null): number {
 for (const line of linesOf(files)) {
   const g = JSON.parse(line) as ActGame;
   const { setup } = g.standard ? settingOf(g.seed) : settingFor(g.seed, g.exam);
-  if (print(setup) !== g.lists) { console.log(`game ${g.seed} was played with other lists (code of ${g.commit})`); continue; }
+  if (!sameLists(setup, g.lists)) { console.log(`game ${g.seed} was played with other lists (code of ${g.commit})`); continue; }
   phase ??= g.phase;
   if (g.phase !== phase) throw new Error(`game ${g.seed} is about the ${g.phase} phase, the others about ${phase}`);
   if (check) model ??= createActModel(phase, JSON.parse(readFileSync(check[0]!, 'utf8')) as never);

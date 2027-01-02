@@ -16,17 +16,9 @@ case $kind in sh*|fi*|co*) deal=deal-acts;; *) deal=deal-moves;; esac
 ls "$work"/*.xz | xargs -P "$(nproc)" -I{} sh -c '[ -f {}.bin ] || { node --no-warnings scripts/'"$deal"'.ts {}.tmp {} > {}.log 2>&1 && mv {}.tmp {}.bin; }'
 echo "$(ls "$work"/*.bin | wc -l) files of lessons"
 rm -f "$work"/net-*.json
-xargs -P "$(nproc)" -L1 sh -c 'i=$0; python3 training/movement.py '"$work"'/*.bin --seed $i --fold $i --start "${JUDGE:-weights/general-judge-3.json}" --threads 1 --out '"$work"'/net-$i.json "$@" > '"$work"'/net-$i.log 2>&1' <<'S'
-0 --slower 1
-1 --lr 3e-4 --slower 1
-2 --batch 256 --slower 1
-3 --own 1 --slower 1
-4 --pick 0.5 --slower 1
-5 --slower 1 --decay 0.3
-6 --batch 256 --lr 2e-3 --slower 1
-7 --batch 256
-8 --slower 1 --even 0.5
-S
+# the nine settings: those of the movement model, or a file of them, one net a line (training/nine-<name>.txt)
+settings="${NINE:-training/nine-movement.txt}"; [ "$(grep -c . "$settings")" = 9 ] || { echo "$settings: not nine lines"; exit 1; }
+xargs -P "$(nproc)" -L1 sh -c 'i=$0; python3 training/movement.py '"$work"'/*.bin --seed $i --fold $i --start "${JUDGE:-weights/general-judge-3.json}" --threads 1 --out '"$work"'/net-$i.json "$@" > '"$work"'/net-$i.log 2>&1' < "$settings"
 [ "$(ls "$work"/net-?.json | wc -l)" = 9 ] || { echo "not all nine nets are there"; tail -3 "$work"/net-*.log; exit 1; }
 python3 training/join.py "farm/$job.json" "$work"/net-?.json
 grep -h 'decisions from' "$work/net-0.log" | tee "farm/$job.txt"

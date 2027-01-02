@@ -203,14 +203,18 @@ test('with no weights the command expert is as it was', () => {
 
 test('a once-a-battle call is the model\'s decision: use it now, or end the phase without it', () => {
   const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
-  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (look, d) => {
-    if (d !== null || !look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (asked, d) => {
+    if (d !== null || !asked.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+    // without the card swaps, which are weighed in a second step of their own (beside ending the phase alone)
+    const look: Look = { ...asked, offers: asked.offers.filter((a) => a.type !== 'USE_NEW_ORDERS' && a.type !== 'REPLACE_SECONDARY_MISSION') };
     const ideas = commandIdeasFor(look, null);
+    assert.ok(!ideas.some((i) => i.plan.kind === 'swap a card'));
     // any model: which weights it has makes no difference to what is on the list and what it chooses from
-    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)) }).suggest(look).map((o) => o.label);
+    // (`keep`: all of them instead of its best three, however long the list of this position is)
+    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)), keep: 99 }).suggest(look).map((o) => o.label);
     assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
     assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
-    assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
+    assert.deepEqual([...chosen].sort(), ideas.filter((i) => i.plan.kind !== 'swap a card').map((i) => i.option.label).sort(), 'the model chooses from the whole list; nothing is taken for being free');
     return true;
   });
 });
@@ -308,19 +312,20 @@ test('a move that rolls dice is listed with what is expected, the same every tim
 
 const ability = (name: string, owner: number) => (state: Dict): void => { for (const u of Object.values(state.units as Dict) as Dict[]) if (u.owner === owner) (u.meta.abilities ??= []).push({ name }); };
 
-test('a leader who leaves the table without the unit is seen to go', () => {
+test('a unit with a leader leaves the table as one, and the card shows it go', () => {
+  // (a game that still has the old defect, the leader leaving alone, gets the card without the leader: leaveIdea)
   const lists = [randomRoster('custodes', 5), randomRoster('orks', 5)] as const;
   untilCommand({ board: 'A', first: 'custodes', seed: 7, lists }, (look, d) => {
     if (d?.kind !== 'end_turn_redeploy') return false;
     const id = String(d.data.unit_id);
-    const unit = [...look.world.bodies.values()].find((b) => b.id !== id && b.parts.includes(id));
+    const unit = [...look.world.bodies.values()].find((b) => b.parts.length > 1 && b.parts.includes(id));
     if (!unit) return false;
     const [stay, leave] = commandIdeasFor(look, d);
     const after = (i: Idea) => ACTS.command.card.actOf(look, i.plan as Plan).after.bodies.get(unit.id)!;
-    assert.equal(after(stay!).models.length, unit.models.length);
-    assert.ok(after(leave!).models.every((m) => m.unit !== id));
-    assert.ok(after(leave!).models.length < unit.models.length);
-    assert.equal(leave!.option.outcomes[0]!.world, look.world, 'the judge sees no loss in it');
+    assert.equal(after(stay!).where, 'table');
+    assert.equal(after(leave!).where, 'reserves');
+    assert.equal(after(leave!).models.length, unit.models.length);
+    assert.equal(leave!.option.outcomes[0]!.world.bodies.get(unit.id)!.where, 'reserves', 'the judge sees it go too');
     return true;
   }, ability('From Golden Light', 1));
 });

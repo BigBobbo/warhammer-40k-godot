@@ -13,7 +13,7 @@ import { onPhaseEnd } from '../src/stratagems/effects.ts';
 import { fightGame } from './support/fight-harness.ts';
 import type { FightGame, Obj } from './support/fight-harness.ts';
 
-const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
+const ALL: GodotDefectId[] = ['CONSOLIDATE-CHOICE', 'CONSOLIDATE-OTHERWISE', 'EPIC-ONE-MODEL', 'FIGHT-CARRIER', 'FIGHT-CLOSEST', 'FIGHT-MODEL-IDS', 'FIGHT-MODEL-TARGET', 'FIGHT-MOVE-MODELS', 'FIGHT-MOVE-WALL', 'FIGHT-SECOND-RANK', 'FIGHT-SKIP'];
 const CHOPPA = { name: 'Test Choppa', type: 'Melee', range: 'Melee', attacks: '2', weapon_skill: '2', strength: '4', ap: '0', damage: '1', special_rules: '' };
 const CLAW = { ...CHOPPA, name: 'Test Claw', attacks: '5', strength: '8', damage: '3' };
 const CHOPPA_ID = 'test_choppa_melee';
@@ -246,5 +246,75 @@ for (const [mine, theirs] of [['extra attacks', ''], ['', 'extra attacks']] as c
     const v = g.validate({ ...strike('X', ['0']), weapon_id: 'test_saw_melee' } as Action);
     assert.equal(v.valid, mine !== '', why(v));
     assert.deepEqual(confirmed(g), mine ? [`${CHOPPA_ID} X 0`, 'test_saw_melee X undefined'] : [`${CHOPPA_ID} X 0`]);
+  });
+}
+
+// 12.08 "closer to the closest selected enemy unit": the two moves of the new AI's games (seeds 31700009 and 31700019)
+// that a referee measuring against every enemy called illegal.
+for (const fixed of [false, true]) {
+  const as = fixed ? 'fixed (new games)' : 'Godot-faithful';
+  const ready = (us: Obj): FightGame => {
+    const g = game(us, fixed);
+    (g.state.units.SQUAD as Obj).flags.was_eligible_to_fight = true;
+    g.setFp((L) => { L.pile_in_step_11e = 2; L.consolidation_step_11e = 1; L.consolidating_player_11e = 1; });
+    return g;
+  };
+  const go = (g: FightGame, movements: Obj, more: Obj = {}): Obj => g.validate({ type: 'CONSOLIDATE', unit_id: 'SQUAD', movements, player: 1, ...more } as unknown as Action);
+
+  test(`${as}: consolidating onto the farther of two enemies that may be selected is ${fixed ? 'accepted' : 'refused'}`, () => {
+    // P is 2.11" to the left, S 2.42" to the right: S alone may be selected
+    const g = ready(units(unit('SQUAD', 1, [[400, 400]]), unit('P', 2, [[265, 400]]), unit('S', 2, [[547, 400]])));
+    const v = go(g, { '0': { x: 480, y: 400 } }, { chosen_targets: ['S'] });
+    assert.equal(v.valid, fixed, why(v));
+  });
+
+  test(`${as}: a model may pass by its own closest enemy when that one is too far from the unit to be selected`, () => {
+    // X is 2.9" from the first model; the second model's closest is Y, 3.1" from it, so nobody may select Y
+    const g = ready(units(unit('SQUAD', 1, [[400, 400], [400, 470]]), unit('X', 2, [[566, 400]]), unit('Y', 2, [[400, 644]])));
+    const v = go(g, { '1': { x: 480, y: 440 } });
+    assert.equal(v.valid, true, why(v));
+  });
+}
+
+// 12.08 Objective Consolidation is "Otherwise": not for a unit within 3" of an enemy, which "must" consolidate towards it.
+for (const fixed of [false, true]) {
+  const as = fixed ? 'fixed (new games)' : 'Godot-faithful';
+  const ready = (us: Obj): FightGame => {
+    const g = game(us, fixed, { objectives: [{ id: 'obj_a', position: { x: 300, y: 400 }, radius_mm: 40 }] });
+    (g.state.units.SQUAD as Obj).flags.was_eligible_to_fight = true;
+    g.setFp((L) => { L.pile_in_step_11e = 2; L.consolidation_step_11e = 1; L.consolidating_player_11e = 1; });
+    return g;
+  };
+  const toObjective = (g: FightGame, to: Obj): Obj => g.validate({ type: 'CONSOLIDATE', unit_id: 'SQUAD', movements: { '0': to }, chosen_mode: 'objective', chosen_objective: 'obj_a', player: 1 } as unknown as Action);
+
+  test(`${as}: a unit 2.5" from an enemy ${fixed ? 'may not' : 'may'} name an Objective Consolidation`, () => {
+    const g = ready(units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[550, 400]])));
+    const v = toObjective(g, { x: 460, y: 400 }); // a legal Engaging Consolidation under the other name
+    assert.equal(v.valid, !fixed, why(v));
+    if (fixed) assert.match(why(v), /must make an Engaging Consolidation, not objective \(12\.08\)/);
+  });
+
+  // an oval base 2.95" from the enemy as drawn; Godot's measure reads 3.09"
+  test(`${as}: an oval base 2.95" from an enemy ${fixed ? 'may not' : 'may'} go to an objective instead`, () => {
+    const us = units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[551.6, 527.2]]));
+    Object.assign((us.SQUAD as Obj).models[0], { base_type: 'oval', base_mm: 75, base_dimensions: { length: 75, width: 42 }, rotation: 0 });
+    (us.X as Obj).models[0].base_mm = 40;
+    const v = toObjective(ready(us), { x: 370, y: 400 });
+    assert.equal(v.valid, !fixed, why(v));
+  });
+}
+
+// 13.06.01: INFANTRY walk through a wall but do not end a move in one (new AI, practice seed 31600029).
+for (const fixed of [false, true]) {
+  const as = fixed ? 'fixed (new games)' : 'Godot-faithful';
+  const wall = { id: 'T_WALL', type: 'ruins', piece_class: 'feature', category: 'dense', height_inches: 5, can_move_through: { INFANTRY: true }, walls: [], polygon: [{ x: 478, y: 380 }, { x: 492, y: 380 }, { x: 492, y: 420 }, { x: 478, y: 420 }] };
+  test(`${as}: INFANTRY ${fixed ? 'may not' : 'may'} end a consolidation standing in a wall`, () => {
+    const g = game(units(unit('SQUAD', 1, [[400, 400]]), unit('X', 2, [[560, 400]])), fixed);
+    (g.state.board as Obj).terrain_features = [wall];
+    (g.state.units.SQUAD as Obj).flags.was_eligible_to_fight = true;
+    g.setFp((L) => { L.pile_in_step_11e = 2; L.consolidation_step_11e = 1; L.consolidating_player_11e = 1; });
+    const v = g.validate({ type: 'CONSOLIDATE', unit_id: 'SQUAD', movements: { '0': { x: 485, y: 400 } }, player: 1 } as unknown as Action);
+    assert.equal(v.valid, !fixed, why(v));
+    if (fixed) assert.match(why(v), /overlap with walls/);
   });
 }

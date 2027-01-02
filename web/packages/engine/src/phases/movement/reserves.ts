@@ -418,7 +418,10 @@ function processPlaceReinforcementTail(m: MCtx, action: Action): ProcessResult {
   const { changes } = arrivalChanges(m, action, unitId, positions, rotations);
   changes.push(...(m.ctx.codex.concat('on_ingress_move_ended', henv, unitId, positions) as Change[]));
   const unit = getUnit(m.state, unitId);
-  changes.push(...attachedArrivalChanges(m, action, unit, positions, rotations).changes);
+  const together = attachedArrivalChanges(m, action, unit, positions, rotations);
+  changes.push(...together.changes);
+  // (REPOSITION-ATTACHED: leaders that left the table with the unit carry the same marks)
+  for (const id of together.attached) for (const flag of ['acrobatic_escape_reserves', 'strategic_reserves_redeploy']) if (truthy(getUnit(m.state, id).flags?.[flag] ?? false)) changes.push({ op: 'remove', path: `units.${id}.flags.${flag}` });
   if (truthy(unit.flags?.acrobatic_escape_reserves ?? false)) changes.push({ op: 'remove', path: `units.${unitId}.flags.acrobatic_escape_reserves` });
   if (truthy(unit.flags?.strategic_reserves_redeploy ?? false)) changes.push({ op: 'remove', path: `units.${unitId}.flags.strategic_reserves_redeploy` });
   m.tx.apply('mid_action', changes);
@@ -642,7 +645,10 @@ export function processPlaceRapidIngressReinforcement(m: MCtx, action: Action): 
   const changes: Change[] = [...(m.ctx.codex.concat('on_rapid_ingress_setup', henv, unitId, positions) as Change[])];
   changes.push(...arrivalChanges(m, action, unitId, positions, rotations).changes);
   const unit = getUnit(m.state, unitId);
-  changes.push(...attachedArrivalChanges(m, action, unit, positions, rotations).changes);
+  const together = attachedArrivalChanges(m, action, unit, positions, rotations);
+  changes.push(...together.changes);
+  // (REPOSITION-ATTACHED: leaders that left the table with the unit carry the same marks)
+  for (const id of together.attached) for (const flag of ['acrobatic_escape_reserves', 'strategic_reserves_redeploy']) if (truthy(getUnit(m.state, id).flags?.[flag] ?? false)) changes.push({ op: 'remove', path: `units.${id}.flags.${flag}` });
   m.tx.apply('mid_action', changes);
   logPhase(m, () => `Rapid Ingress reinforcement arrived: ${gdStr(unit.meta?.name ?? unitId)} (Player ${gdInt(ml(m.state)._rapid_ingress_player)})`);
   setMl(m.tx, '_rapid_ingress_unit_id', '');

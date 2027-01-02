@@ -152,14 +152,15 @@ function deployment(look: Look): Option[] {
   const fit = roomy(look, plans, units, zone);
   fit.sort((a, b) => b.value - a.value);
   const anywhere = squeeze(look, units, zone);
+  const safe = keepsRoom(look, units, zone, plans.some((p) => p.stuck > 0));
   return [...fit.slice(0, 6 * look.wide).map((p): Option => ({
     by: NAME, label: `deploy ${p.first.name}`, actions: [], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }],
     finish: () => {
       const at = look.place.setup(p.first, p.at, { zone });
-      if (!at) return null;
+      if (!at || !safe.after(p.first, at)) return null;
       return { by: NAME, label: `deploy ${p.first.name}`, actions: [putDown(look, p.first, at)], outcomes: [{ p: 1, world: p.world, bonus: p.value - look.judge.winChance(p.world, seat) }] };
     },
-  })), ...anywhere];
+  })), ...safe.way, ...anywhere];
 }
 
 // ── deployment with a trained model: one unit at one place, one score ───
@@ -171,8 +172,8 @@ export interface DeployIdea {
   readonly guide?: string;
   /** What today's hand-written layouts make of it: the rest of the army is filled in round it. */
   worth(): { value: number; world: World; /** Bulky units the best of them has no room for. */ stuck: number };
-  /** Works out where the models really stand and what is sent; null when it does not fit after all. */
-  option(): Option | null;
+  /** Works out where the models really stand and what is sent; null when it does not fit after all, or not in a way that is `fine`. */
+  option(fine?: (b: Body, at: Layout) => boolean): Option | null;
 }
 
 /** Every unit still to go down at every place of the grid, the guides when asked for, and whatever `more` adds. */
@@ -195,9 +196,10 @@ export function deployIdeas(look: Look, withGuides: boolean, more: (b: Body, zon
       }
       return top;
     };
-    return { unit: b, at: rough, ...(guide ? { guide } : {}), worth, option: () => {
+    return { unit: b, at: rough, ...(guide ? { guide } : {}), worth, option: (fine = () => true) => {
       const put = look.place.setup(b, at, { zone });
-      return put && step(look, NAME, `deploy ${b.name}`, [putDown(look, b, put)], withBodies(look.world, [[b.id, placed(b, put.spots)]]));
+      if (!put || !fine(b, put)) return null;
+      return step(look, NAME, `deploy ${b.name}`, [putDown(look, b, put)], withBodies(look.world, [[b.id, placed(b, put.spots)]]));
     } };
   }));
 }
@@ -223,10 +225,11 @@ function scored(look: Look, model: MoveModel, o: SetupOptions): Option[] {
   // no room left for a bulky unit that way: today's layouts, which pack the zone then
   if (least > 0) return deployment(look);
   remember(look, tried.filter((x) => x.stuck === 0).map((x) => x.world));
+  const safe = keepsRoom(look, units, zone, tried.some((x) => x.stuck > 0));
   return [...tried.filter((x) => x.stuck === least).map(({ i, value, world }): Option => {
     const outcomes = [{ p: 1, world, bonus: value - look.judge.winChance(world, look.seat) }];
-    return { by: NAME, label: `deploy ${i.unit.name}`, actions: [], outcomes, finish: () => { const x = i.option(); return x && { ...x, outcomes }; } };
-  }), ...squeeze(look, units, zone)];
+    return { by: NAME, label: `deploy ${i.unit.name}`, actions: [], outcomes, finish: () => { const x = i.option(safe.after); return x && { ...x, outcomes }; } };
+  }), ...safe.way, ...squeeze(look, units, zone)];
 }
 /** What a unit that has just been set up may still do: everything, its turn is yet to come. */
 export const STANDS: Doing = { guns: 'all', charge: true };
@@ -272,6 +275,28 @@ function roomy(look: Look, plans: readonly Plan[], units: readonly Body[], zone:
   return tight.stuck === least ? [tight] : plans.filter((p) => p.stuck === least);
 }
 
+/**
+ * The plans see every unit as a circle. Once one of them has run out of room (`crowded`) that is not good enough: `after` says whether, with the real bases
+ * and this unit really standing there, everybody else can still be set up; `way` is the unit that goes down first in a plan that does fit everybody. Where
+ * there is no such plan any more, nothing is held back.
+ */
+function keepsRoom(look: Look, units: readonly Body[], zone: readonly Pt[], crowded: boolean): { after(b: Body, at: Layout): boolean; readonly way: Option[] } {
+  const plan = crowded ? packed(look, units, zone) : null;
+  if (!plan || plan.stuck + plan.left > 0) return { after: () => true, way: [] };
+  remember(look, [plan.world]);
+  return {
+    after: (b, at) => {
+      const rest = units.filter((x) => x !== b);
+      const then = rest.length === 0 ? null : packed({ ...look, world: withBodies(look.world, [[b.id, placed(b, at.spots)]]) }, rest, zone, 6);
+      return !then || then.stuck + then.left === 0;
+    },
+    way: [{ by: NAME, label: `deploy ${plan.first.name} so that all fit`, actions: [], outcomes: [{ p: 1, world: plan.world, bonus: -0.5 }], finish: () => {
+      const at = look.place.setup(plan.first, plan.at, { zone });
+      return at && { by: NAME, label: `deploy ${plan.first.name} so that all fit`, actions: [putDown(look, plan.first, at)], outcomes: [{ p: 1, world: plan.world, bonus: -0.5 }] };
+    } }],
+  };
+}
+
 /** The last plans that had room for everybody, newest first: when the dice give no such plan the next time, the rest still goes where it was going to. */
 const fitted = new WeakMap<Table, Partial<Record<Seat, readonly World[]>>>();
 function remember(look: Look, plans: readonly World[]): void {
@@ -283,7 +308,7 @@ function remember(look: Look, plans: readonly World[]): void {
 
 /** Sets everybody up with their real bases, the biggest first, as near as they can to where an earlier plan had them, or else packed from a corner or
  *  an edge: not a good deployment, but one that leaves room for everybody. Stops at the first that does. */
-function packed(look: Look, units: readonly Body[], zone: readonly Pt[]): Plan {
+function packed(look: Look, units: readonly Body[], zone: readonly Pt[], ways = Infinity): Plan {
   const order = [...units].sort((a, b) => Number(bulky(b)) - Number(bulky(a)) || b.models[0].base.r - a.models[0].base.r || size(b) - size(a));
   const [xs, ys] = [zone.map((p) => p.x), zone.map((p) => p.y)];
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -292,7 +317,7 @@ function packed(look: Look, units: readonly Body[], zone: readonly Pt[]): Plan {
     ...[x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [(p: Pt) => Math.abs(p.x - x) + Math.abs(p.y - y) * 0.01, (p: Pt) => Math.abs(p.y - y) + Math.abs(p.x - x) * 0.01])), ...zone.map((c) => (p: Pt) => dist(p, c)),
   ];
   let top: Plan | null = null;
-  for (const far of from) {
+  for (const far of from.slice(0, ways)) {
     let world = look.world;
     let first: { b: Body; at: Pt } | null = null;
     let [left, stuck] = [0, 0];

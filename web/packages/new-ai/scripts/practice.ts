@@ -65,13 +65,26 @@ export function settingFor(seed: number, exam = false): { setup: GameSetup; nois
 }
 
 export const print = (g: GameSetup): string => createHash('sha256').update((g.lists ?? []).map((l) => (typeof l === 'string' ? l : l.text)).join('|')).digest('hex').slice(0, 12);
+/** Are these the lists the game was played with? A made list carries the day it was made, which is the day the game was played: only that may differ. */
+export function sameLists(g: GameSetup, lists: string): boolean {
+  if (print(g) === lists) return true;
+  const day = (ago: number): string => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+  const today = `"created_date":"${day(0)}"`;
+  const texts = (g.lists ?? []).map((l) => (typeof l === 'string' ? l : l.text));
+  if (!texts.some((x) => x.includes(today))) return false;
+  for (let ago = 1; ago <= 60; ago++) {
+    const then = `"created_date":"${day(ago)}"`;
+    if (createHash('sha256').update(texts.map((x) => x.replace(today, then)).join('|')).digest('hex').slice(0, 12) === lists) return true;
+  }
+  return false;
+}
 /** A game as it is written down, one line of JSON. */
 export const lineOf = (g: Practice): string => { const { setup, ...rest } = g; return JSON.stringify({ ...rest, lists: print(setup) }); };
 /** And back. Only with the code it was played with: other list making gives other lists, and then this says so. */
 export function fromLine(line: string): Practice {
   const { lists, ...rest } = JSON.parse(line) as Omit<Practice, 'setup'> & { lists: string };
   const { setup } = settingFor(rest.seed, rest.exam);
-  if (print(setup) !== lists) throw new Error(`game ${rest.seed} was played with other lists (code of ${rest.commit})`);
+  if (!sameLists(setup, lists)) throw new Error(`game ${rest.seed} was played with other lists (code of ${rest.commit})`);
   return { ...rest, setup };
 }
 
