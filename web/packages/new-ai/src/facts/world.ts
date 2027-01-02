@@ -201,7 +201,8 @@ export function readBody(ctx: EngineContext, state: State, id: string, exact = f
       keywords: new Set(parts.flatMap((p) => ((units[p].meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase()))),
       abilities, points, startWounds, startModels, startOc, leadership: n(st.leadership, 7), capacity: n(head.transport_data?.capacity), ranged, melee,
     },
-    wounds: models.reduce((a, m) => a + m.wounds, 0),
+    // a destroyed model that is still to fight ("Too Arrogant to Die") stands there with none left; shares are parts of this, so never 0
+    wounds: Math.max(0.01, models.reduce((a, m) => a + m.wounds, 0)),
     oc: shocked ? 0 : models.reduce((a, m) => a + m.oc, 0),
     flags: fl,
     shocked,
