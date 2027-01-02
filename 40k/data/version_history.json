@@ -6,6 +6,7 @@
       "date": "2027-01-01",
       "summary": "Web game: [CLEAVE] gives its extra attacks to every model that strikes",
       "changes": [
+        "Web game (new games): a unit that returns to reserves at the end of a turn (From Golden Light and the like, Acrobatic Escape) now takes its Leader with it, and they arrive again as one.",
         "Several models fighting with a [CLEAVE] weapon each get the extra attacks, not just one of them.",
         "The fight panel's attack count includes the [CLEAVE] attacks."
       ]
@@ -15,6 +16,9 @@
       "date": "2027-01-01",
       "summary": "Web game: the shooting and fight panels read correctly for extra guns and leaders",
       "changes": [
+        "Web AI: a unit that advanced and may still fire all its guns (Kult of Speed, Shoota Boyz and the like) now uses them.",
+        "Fire Overwatch (new games): the 6s that hit are no longer critical hits, so Lethal Hits and Sustained Hits no longer trigger on them.",
+        "When you are shot at and use one reaction stratagem, the next offer no longer lists the one you have just used.",
         "Split fire now counts guns, not bearers, when a model carries several copies of a gun.",
         "The fight panel shows a leader's own attacks and strength for a weapon that shares its name with one of the unit's.",
         "A unit that cannot move (Move 0) is no longer shown an advance distance."
@@ -25,6 +29,8 @@
       "date": "2027-01-01",
       "summary": "Web game: every gun and every leader's weapon now fights as its datasheet says",
       "changes": [
+        "New games: infantry can no longer end a pile-in or consolidation move standing in a wall.",
+        "New games: at the end of a fight, a unit within 3\" of an enemy can no longer consolidate to an objective instead, also when its oval base made the game read it as farther away.",
         "Army Builder: wargear options that exclude each other no longer stack. Picking another choice of the same swap (or taking the default weapon back) now hands the first one back, so a Telemon cannot carry both a desolator and a storm cannon; a loadout that already does is reported.",
         "New games: a unit with a Move of \"-\" (Drop Pod, Hammerfall Bunker, Big'ed Bossbunka) can no longer advance, charge, fall back, pile in or consolidate.",
         "Shooting: a model with several copies of a gun now fires all of them (a Battlewagon's four Big shootas, a tank's two lascannons), at one target or split between targets.",
