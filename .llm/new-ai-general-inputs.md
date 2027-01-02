@@ -622,6 +622,10 @@ and the start of every new net's position part). `general-judge-2` stays where i
   By the rule the list stays, and training for shooting is allowed. Not shooting at all is worth -0.9% (-1.3 to -0.5), today's first picks +0.3% (+0.2 to +0.4).
 - **Trial trainings `trial-c3-*`** (helper 17, 24,512 decisions of 2,704 lesson games, each examined by a net that never saw the game; against today's expert with its nudges): win chance of the first pick +0.44% (base), +0.49% (`--decay 0.3`), +0.25% (`--pick 0.5`);
   same choice as the harder thinking +0.5, +0.8 (0.1 to 1.4) and +2.9 points (2.3 to 3.5). `--wide` had no effect: with `--start` the size is the judge's. A last round `trial-c4-*` tries mixtures of the two. No exam game was touched.
+- **Trial trainings `trial-c4-*`** (31,127 decisions of 3,418 lesson games; against today's expert): win chance of the first pick / same choice in points: `--decay 1` +0.51% / +0.5, `--pick 0.1 --decay 0.3` +0.46% / +2.5, `--pick 0.25 --decay 0.3` +0.36% / +2.8, `--lr 3e-4` +0.45% / +0.4,
+  `--batch 256` +0.40% / +0.3.
+- **The charge candidate, fixed 2 January 01:10 UTC, before any exam game (`cnx`, `cnd`, `cnu`) was opened:** nine nets on every `cn-*` lesson with the settings of `training/nine-charge.txt` (a little of `--pick` keeps the whole win chance and agrees with the harder thinking more often),
+  job `charge-candidate-1`. How many ends go to the judge and who says who declares: from `ck-*`, by the rule of 16:50 UTC.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
