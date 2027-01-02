@@ -1951,7 +1951,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Rule**: 11e 24.06 (txt:3621-3640): "Each time you gather attack dice for a [CLEAVE] weapon, if you only selected one target for all of that weapon's attacks, add X additional attack dice for every five models that were in the target unit in the Select Targets step (rounding down)."
 - **Class**: `rules bug`. Godot and the port add the dice once per assignment: five [CLEAVE 1] weapons into five models gain one die, not five.
 - **Fix (web)**: `engine/attack/melee.ts` `cleaveDice`, behind `!godotDefectOn(board,'CLEAVE-PER-MODEL')`: once for every striking model. The attack dialog's "≈ attacks" and damage breakdown count them too. In `FIXED_DEFECT_IDS`.
-- **Not covered**: the target's size is still read when the dice are rolled, not at Select Targets, so a second group counts fewer after the first group's kills (ranged [BLAST] does the same). Godot is unchanged.
+- **OPEN**: 24.05 / 24.06 count the models "in the Select Targets step"; the size is still read when the dice are rolled, so a second group counts fewer after the first group's kills ([CLEAVE] and ranged [BLAST]). Godot is unchanged.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/cleave-per-model.test.ts`. **Risk**: M.
 
 #### LEADER-LEFT-BEHIND — a leader whose last bodyguard is removed for coherency stays attached to the dead unit
@@ -1977,6 +1977,19 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug`. `RedeploymentPhase._process_send_to_strategic_reserves` sets UNDEPLOYED (no reserve type, leaders stay on the table), so the unit never arrives; with the three used up `get_available_actions` offers nothing for the units still pending, and the phase never ends.
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
+
+#### ER-ONE-INCH — two places still measure Engagement Range as 1"
+- **Rule**: 11e 03.04: "A model's engagement range is the area of the battlefield within 2\" horizontally and 5\" vertically of it."
+- **Class**: `rules bug` (a 10th edition distance). The "not within Engagement Range" check of From Golden Light, Guerrilla Tactics, Webway Shunt Generator and Teleportation Matrix, and Hammer of Wrath's count of engaged models, use 1" and no height.
+- **Fix (web)**: `engine/phases/scoring/scoring.ts`, `engine/codex/space_marines/abilities-c.ts`, behind `!godotDefect(ctx,'ER-ONE-INCH')`. In `FIXED_DEFECT_IDS`. The core's other checks already use 2". Acrobatic Escape's 3" and Teleport Homer's 1" are those abilities' own distances.
+- **Re-baseline**: none. Test: `engine/test/er-one-inch.test.ts` (both profiles). **Risk**: L.
+
+#### REPOSITION-ATTACHED — a unit returning to reserves leaves its Leader behind
+- **Rule**: 11e 19.01 "An attached unit is a single unit for all rules purposes" (19.04: a unit ability applies to every model in it). From Golden Light: "if this unit is not within Engagement Range of one or more enemy units, you can remove it from the battlefield and place it into Strategic Reserves".
+- **Class**: `rules bug`. `ScoringPhase` handlers for From Golden Light, Guerrilla Tactics, Webway Shunt Generator, Teleportation Matrix (end-turn redeploy) and Acrobatic Escape (vanish) move only the unit that carries the ability: its Leader stays on the table alone (or the unit stays, when the Leader carries it). The distance check looks at that unit only, and counts an enemy with no position (in reserves) as standing in the board's corner. The other effects that return units to reserves already take the whole attached unit.
+- **Fix (web)**: `engine/phases/scoring/scoring.ts` (whole attached unit, off the table, distance over all of it and only against models on the table) and `phases/movement/reserves.ts` (the marks are cleared on arrival), behind `!godotDefect(ctx,'REPOSITION-ATTACHED')`. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none. Test: `engine/test/reposition-attached.test.ts` (both profiles). Found by the new AI's command model review. **Risk**: L.
+- **Not changed**: the redeploy distance stays 1" as in Godot (11e Engagement Range is 2"): not looked into.
 
 #### REDEPLOY-TURN — the game stops before round 1 when only player 1 may redeploy
 - **Rule**: 11e: a redeployment rule is its owner's to use, whoever deployed last.
