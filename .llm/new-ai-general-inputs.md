@@ -643,6 +643,43 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - **Check 3 of charge, fixed 01:40 UTC, before its first game:** that version against the player version, whole games, the same frozen code for both (the commit of this note), two runs of 90 minutes a machine:
   `cm-*` mixed lists on helpers 3, 4, 6, 7, 10, 13, 15, 1, 9, 14, 28 (seeds 19,100,000 + 20,000 each in this order; second run + 500), aim 13,000 games; `cmd-*` the two default lists on 16 and 21 (19,400,000; 19,420,000); `cmu-*` unseen units and army (`--lists=exam`) on 18 and 17 (19,450,000; 19,470,000).
   All finished games are counted, once all are in. Passed by rule D36: on the mixed lists the 95% range of wins above 50%, or the range of points above 0 with wins at least half; not clearly worse on the default lists; the unseen group is reported.
+- **Check 1 of charge: passed** (`test/general-charge.test.ts`, "a real model", with `general-charge-1`).
+- **Check 2 of charge: passed** (02:10 UTC, looked at once; 45 files, 9,841 questions; helper 17, 88c8143fe, `exam-charge-1.txt`). Mixed lists, 755 games, 5,931 questions that are no tie; today's expert with its nudges against the model's first pick:
+
+  | | Questions | Same choice, today | Same choice, model | Difference | Win chance against today |
+  |---|---|---|---|---|---|
+  | all | 5,931 | 33.2% | 35.7% | +2.6 points (1.3 to 3.8) | +0.70% (0.42 to 0.98) |
+  | where the charge ends | 4,608 | 25.1% | 28.9% | +3.7 points (2.2 to 5.3) | +0.90% (0.55 to 1.25) |
+  | declare or not | 1,323 | 61.2% | 59.6% | -1.6 points (-3.7 to +0.5) | -0.01% (-0.28 to +0.26) |
+
+  The gain is all in where a charge ends; whether to declare it does no better than today's expert. The best three ends and then the judge: +0.5 points (-0.3 to +1.3), win chance +0.35% (0.14 to 0.56): the judge gives part of the gain away again.
+  Default lists +3.5 points (1.7 to 5.4), unseen units and army +4.5 points (1.7 to 7.2).
+- **Check 4 of charge, so far:** 60 full games between any two armies (`scripts/lists.ts any any`, seeds 19,480,100 and on) under the referee: 60 ended, none refused, no breach. Types, lint and build pass; the suites are running.
+- **Lesson and exam games lost to memory: cause found and mended** (helper 8 and I, independently). The sight grid of a board (`gridOf`, kept for the next game on the same board) held the table of the first game on it, and through it every position and card worked out in that game: memory grew from game to game (after clearing up, over five games: 208 to 349 MB, and 155 to 414 MB of number tables outside the heap). The grid now keeps only the walls. Five games replayed: byte for byte the same, memory flat, peak 1.8 GB for 2.5. Test: "a finished game can be forgotten". The kills themselves (4 to 5 GB) did not come back in two replays, so that this was their whole cause is not proven. Lessons and exams made before this lost some games, mostly long ones; check 3 of charge runs on the old code and can lose some too.
+- **Check 4 of charge: passed.** 60 of 60 full games clean (above); web unit tests 761, engine 5,459, new AI 228, none failed; types, lint and build pass. Not seen in the browser: the web game does not have this model.
+- **Command, first trial (not the exam):** 10,264 decisions of 922 lesson games, each examined by a run that never saw its game: same choice as the harder thinking 55.2% against 45.3% for today's expert (+9.9 points, 8.7 to 11.1), win chance +0.53% (0.36 to 0.70). Best in the Command phase itself (+12.8 points, +1.20%); no better in reactions (-0.19%) and in the questions of the cards (-0.28%).
+  Settings tried on the same lessons (03:13 UTC; the model alone against today's expert, all with `--slower 1 --decay 0.3` unless said; same choice in points, win chance):
+
+  | | Same choice | Win chance | Reactions, win chance | Questions of the cards, win chance |
+  |---|---|---|---|---|
+  | as it is | +9.9 | +0.53% | -0.19% | -0.28% |
+  | pick 0.1 | +13.9 | +0.65% | +0.04% | +0.18% |
+  | pick 0.25 | +14.5 | +0.66% | +0.11% | +0.23% |
+  | every decision weighs more evenly (even 0.5) | +11.8 | +0.67% | +0.20% | +0.22% |
+  | decay 1 | +10.3 | +0.54% | -0.28% | -0.18% |
+  | new parts learn three times as slowly | +10.9 | +0.58% | +0.10% | -0.24% |
+
+  With the judge picking among the best three it gives some away (+0.27% to +0.40%), all of it in reactions (-0.62% to -0.81%). Next: pick and even together, then on the full lessons.
+- **Shooting and fight, first trials (03:57 UTC; lesson games, as for command; the model alone against today's expert):**
+
+  | | Shooting (8,410 questions, 465 games) | Fight (6,680 questions, 1,445 games) |
+  |---|---|---|
+  | as it is | +1.1 points, win chance -0.04% | -0.2 points, +0.08% |
+  | pick 0.25 | +3.3 points, +0.02% | +3.7 points, +0.29% (0.06 to 0.51) |
+  | pick 0.25 and even 0.5 | +3.6 points, +0.01% | +2.5 points, +0.19% |
+
+  Shooting gains in agreement only in overwatch (+9 points) and not in win chance; its own shooting is level (+0.4 points). Fight gains in consolidation (+5.7 points, +0.46%). Command with pick 0.25 and even 0.5 together: +14.9 points, +0.63%, no better than either alone.
+- **Trial matches of the command model, written down 04:20 UTC, before the first:** `farm/command-trial-1.json` (nets 0, 3 and 6 of `training/nine-command.txt`, on the command lessons of 04:10) against the version players have, mixed lists, seeds from 25,700,000, the same for both: `cok3` best three to the judge (the default) and `cok1` the model alone. Kept: best three, unless the model alone wins at least 1 point more often on the same games. Only for choosing this setting; not check 3.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
