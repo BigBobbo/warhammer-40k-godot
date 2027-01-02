@@ -670,6 +670,15 @@ and the start of every new net's position part). `general-judge-2` stays where i
   | new parts learn three times as slowly | +10.9 | +0.58% | +0.10% | -0.24% |
 
   With the judge picking among the best three it gives some away (+0.27% to +0.40%), all of it in reactions (-0.62% to -0.81%). Next: pick and even together, then on the full lessons.
+- **Shooting and fight, first trials (03:57 UTC; lesson games, as for command; the model alone against today's expert):**
+
+  | | Shooting (8,410 questions, 465 games) | Fight (6,680 questions, 1,445 games) |
+  |---|---|---|
+  | as it is | +1.1 points, win chance -0.04% | -0.2 points, +0.08% |
+  | pick 0.25 | +3.3 points, +0.02% | +3.7 points, +0.29% (0.06 to 0.51) |
+  | pick 0.25 and even 0.5 | +3.6 points, +0.01% | +2.5 points, +0.19% |
+
+  Shooting gains in agreement only in overwatch (+9 points) and not in win chance; its own shooting is level (+0.4 points). Fight gains in consolidation (+5.7 points, +0.46%). Command with pick 0.25 and even 0.5 together: +14.9 points, +0.63%, no better than either alone.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
