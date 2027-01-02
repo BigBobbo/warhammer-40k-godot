@@ -4,9 +4,12 @@
 import { attachedUnitModels, attachedUnitTargetId } from '../../rules/attached.ts';
 import { alive, distPx, inEngagementRange, ENGAGEMENT_RANGE_INCHES, positioned, unitsOf, withPosition, PX_PER_INCH } from '../../rules/movetypes/common.ts';
 import { modelOverlapsAnyWallMemo } from '../../rules/wall-overlap.ts';
+import { godotDefect } from '../../engine/defects.ts';
+import { keywordsSkipCollision } from '../setup/queries.ts';
 import { coercePos, geomModel } from '../setup/placement.ts';
 import { modelsOverlap } from '../../geometry/measure.ts';
 import { vec } from '../../compat/f32.ts';
+import type { V } from '../../compat/f32.ts';
 import type { Dict, FightRt } from './runtime.ts';
 import { get, gdInt, metaName } from './runtime.ts';
 import { resolveFightModel, splitMoveKey } from './helpers.ts';
@@ -34,6 +37,16 @@ function moved(model: Dict, key: string, to: unknown, rotations: Dict): Dict {
   return Object.hasOwn(rotations, key) ? { ...at, rotation: Number(rotations[key]) } : at;
 }
 const gapTo = (m: Dict, foe: { models: Dict[] }): number => Math.min(...foe.models.map((e) => distPx(m, e)));
+
+/**
+ * May a model not end a fight move here because of a wall? GODOT DEFECT FIGHT-MOVE-WALL: Godot asks whether the unit may
+ * move through the terrain, so INFANTRY end their pile-in or consolidation standing in a wall. 13.06.01: "a model cannot
+ * end a move such that any part of it is through any enclosed part of that terrain feature", whoever may pass through it.
+ */
+export function endsInWall(rt: FightRt, model: Dict, pos: V, rotation: number, keywords: readonly unknown[]): boolean {
+  if (godotDefect(rt.ctx, 'FIGHT-MOVE-WALL')) return modelOverlapsAnyWallMemo(rt.ctx, rt.state, model, pos, rotation, keywords); // GODOT DEFECT FIGHT-MOVE-WALL
+  return !keywordsSkipCollision(rt.ctx, keywords) && modelOverlapsAnyWallMemo(rt.ctx, rt.state, model, pos, rotation, []);
+}
 
 /** 12.03 / 12.08 (errata) AFTER MOVING: "Each model that started this move engaged with an enemy unit must still be engaged with that enemy unit." */
 export function stillEngaged(rt: FightRt, uid: string, movements: Dict, rotations: Dict, rule: string): string[] {
@@ -87,7 +100,7 @@ export function engagedIfPossible(rt: FightRt, uid: string, movements: Dict, rot
     const keywords = (get(get(rt.unit(route.unit_id), 'meta', {}), 'keywords', []) ?? []) as unknown[];
     const clear = (x: number, y: number): boolean => {
       const at = geomModel(after, vec(x, y));
-      return !every.some((e) => modelsOverlap(at, geomModel(e, coercePos(get(e, 'position', {}))))) && !modelOverlapsAnyWallMemo(rt.ctx, rt.state, after, vec(x, y), Number(get(after, 'rotation', 0)), keywords);
+      return !every.some((e) => modelsOverlap(at, geomModel(e, coercePos(get(e, 'position', {}))))) && !endsInWall(rt, after, vec(x, y), Number(get(after, 'rotation', 0)), keywords);
     };
     const possible = (): boolean => {
       for (const e of [...closest[0].models].sort((a, b) => distPx(model, a) - distPx(model, b)).slice(0, 4)) {
