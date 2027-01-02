@@ -310,3 +310,30 @@ catches('an attached character\'s own gun that it does not have', /no such range
   r.saw({ type: 'SHOOT', actor_unit_id: WAGON, payload: { assignments: [{ weapon_id: `${bad ? 'NOBODY' : WAGON}~big_shoota_ranged`, target_unit_id: PROSECUTORS, model_ids: [m] }] } }, s);
   return r.breaches;
 });
+
+// 12.08 "closer to the closest selected enemy unit" (seeds 31700009 and 31700019): only enemies that may be selected count.
+const consolidate = (s: Dict, id: string, movements: Record<string, At>): string[] => {
+  s.meta.phase = 10;
+  const r = new Referee(s);
+  const after = structuredClone(s);
+  const sent: Dict = {};
+  for (const [i, [x, y]] of Object.entries(movements)) { sent[i] = { x: x * 40, y: y * 40 }; after.units[id].models[Number(i)].position = sent[i]; }
+  r.saw({ type: 'CONSOLIDATE', unit_id: id, movements: sent }, after);
+  return r.breaches.filter((b) => /closer to the closest|ends engaged/.test(b));
+};
+
+test('the referee lets a consolidation pick the farther of two enemies, and a model pass an enemy nobody may select', () => {
+  const [x, y] = [X + 5, Y + 2];
+  // 32 mm bases, 1.26" across: the Boyz 2.11" to the left, the wagon farther off to the right
+  const two = table({ [PROSECUTORS]: [[x, y]], [BOYZ]: [[x - 3.37, y]], [WAGON]: [[x + 6, y]] });
+  assert.deepEqual(consolidate(two, PROSECUTORS, { 0: [x + 1.5, y] }), []);
+  // and the wrong way, away from both, is still caught
+  assert.notDeepEqual(consolidate(two, PROSECUTORS, { 0: [x, y + 1.5] }), []);
+  // the second model's closest enemy is 3.1" off, more than 3" from the whole unit: it may pass it by for the one that can be selected
+  const pass = table({ [PROSECUTORS]: [[x, y], [x, y + 1.75]], [BOYZ]: [[x + 4.15, y]], [WAGON]: [[x, y + 12]] });
+  const boy = pass.units[BOYZ].models[0].base_mm;
+  pass.units[WAGON].models[0].base_mm = boy;
+  pass.units[WAGON].models[0].base_type = 'circular';
+  pass.units[WAGON].models[0].position = { x: x * 40, y: (y + 1.75 + 4.36) * 40 };
+  assert.deepEqual(consolidate(pass, PROSECUTORS, { 1: [x + 2, y + 1] }), []);
+});
