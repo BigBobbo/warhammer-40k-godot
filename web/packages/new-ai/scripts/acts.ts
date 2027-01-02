@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { gzipSync } from 'node:zlib';
 import type { Decision } from '@w40k/net';
 import { createBrain, createJudge, createLeaning, FIRST_TEAM, imagineTurn, NewAiSeat, redact } from '../src/index.ts';
-import type { Expert, Host, Look, Option, Seat } from '../src/index.ts';
+import type { Expert, ExpertTeam, Host, Look, Option, Seat } from '../src/index.ts';
 import { quickMovement } from '../src/experts/movement.ts';
 import { tableOf } from '../src/facts/table.ts';
 import { readWorld } from '../src/facts/world.ts';
@@ -85,7 +85,7 @@ if (import.meta.main) {
       return run.ok ? { ...exact, actions: exact.actions.slice(0, run.played), finish: undefined } : null;
     };
     /** Plays an option out with each of the throws: the win chance at the end of every turn. */
-    const playOut = (look: Look, question: Decision | null, base: number) => {
+    const playOut = (look: Look, question: Decision | null, base: number, own: Partial<ExpertTeam> = {}) => {
       const { seat, rules: { state } } = look;
       const turns = Number(opt('turns', look.world.turn === seat ? '2' : '3'));
       const winning = (end: Dict): number => {
@@ -97,7 +97,7 @@ if (import.meta.main) {
         const ends: number[] = [];
         const end = imagineTurn(state, { data, dice: base + d, turns, byUnit: hook.byUnit ?? false, ...(question ? { questions: [question] } : {}),
           first: { seat, step: { actions: o.actions, by: o.by, label: o.label, chance: 0, fallback: false } },
-          onTurnEnd: (q) => { if (ends.length < turns) ends.push(winning(q as Dict)); }, brain: () => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement() } }) });
+          onTurnEnd: (q) => { if (ends.length < turns) ends.push(winning(q as Dict)); }, brain: (s) => ({ judge: createJudge(), lean, danger, experts: { movement: quickMovement(), ...(s === seat ? own : {}) } }) });
         // the battle ended before that, or the play-out did
         while (ends.length < turns) ends.push(winning(end.state as Dict));
         return ends.map(r4);
@@ -117,7 +117,7 @@ if (import.meta.main) {
         const lesson = hook.consider({ look, seat, question, today: nudged(look), legal: legal(look), random, due: (name) => { if (done.has(name)) return false; done.add(name); return random() < share; }, mix: { first, grid, random: chance } });
         if (!lesson) return;
         const t1 = performance.now();
-        const play = playOut(look, question, Math.floor(random() * 1e9));
+        const play = playOut(look, question, Math.floor(random() * 1e9), lesson.experts);
         decisions.push({ step: actions.length, seat, round: look.world.round, unit: lesson.unit, type: lesson.type, listed: lesson.listed, moves: lesson.moves.map((m): TriedAct => ({ from: m.from, plan: m.plan, now: r5(m.now), judge: r5(plain(look, asJudged(look, ACTS[phase].card, m))), v: play(m.option) })) });
         playing += performance.now() - t1;
       };
