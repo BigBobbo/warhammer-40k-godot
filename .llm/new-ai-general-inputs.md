@@ -679,6 +679,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
   | pick 0.25 and even 0.5 | +3.6 points, +0.01% | +2.5 points, +0.19% |
 
   Shooting gains in agreement only in overwatch (+9 points) and not in win chance; its own shooting is level (+0.4 points). Fight gains in consolidation (+5.7 points, +0.46%). Command with pick 0.25 and even 0.5 together: +14.9 points, +0.63%, no better than either alone.
+- **Trial matches of the command model, written down 04:20 UTC, before the first:** `farm/command-trial-1.json` (nets 0, 3 and 6 of `training/nine-command.txt`, on the command lessons of 04:10) against the version players have, mixed lists, seeds from 25,700,000, the same for both: `cok3` best three to the judge (the default) and `cok1` the model alone. Kept: best three, unless the model alone wins at least 1 point more often on the same games. Only for choosing this setting; not check 3.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
