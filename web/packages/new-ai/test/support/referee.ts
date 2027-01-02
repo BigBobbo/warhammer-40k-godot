@@ -596,6 +596,8 @@ export class Referee {
     if (stepped.length > 0) this.closer(a, name, q, now, was, is, foes, start, stepped);
     if (moved === 0) return;
     if (a.type === 'PILE_IN') this.ok('12.03 ends engaged', this.engagedWith(now, is, E).length > 0, a, () => 'not engaged');
+    // 12.08 Engaging: "Your unit must be engaged with all of the selected enemy units", and it selects one or more
+    else if (!goal && start.length === 0) this.ok('12.08 engaging consolidation ends engaged', this.engagedWith(now, is, E).length > 0, a, () => 'not engaged');
     this.ok('03.03 coherency', this.coherent(now), a, () => `${name}: not in coherency`);
   }
 
