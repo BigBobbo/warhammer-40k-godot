@@ -110,6 +110,8 @@
 {"seed":25700109,"board":"A","first":"custodes","factions":["orks","orks"],"asCustodes":[75,58],"asOrks":[55,78],"ended":true,"seconds":[13,11]}
 {"seed":25700110,"board":"B","first":"custodes","factions":["custodes","orks"],"asCustodes":[9,79],"asOrks":[82,6],"ended":true,"seconds":[14,10]}
 {"seed":25700111,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[19,82],"asOrks":[87,22],"ended":true,"seconds":[14,12]}
+{"seed":25700112,"board":"take_and_hold_vs_purge_the_foe_a","first":"orks","factions":["marines","orks"],"asCustodes":[58,83],"asOrks":[75,50],"ended":true,"seconds":[42,34]}
+{"seed":25700113,"board":"B","first":"orks","factions":["orks","orks"],"asCustodes":[80,34],"asOrks":[28,81],"ended":true,"seconds":[21,18]}
 {"seed":25702000,"board":"take_and_hold_vs_reconnaissance_b","first":"custodes","factions":["custodes","marines"],"asCustodes":[61,72],"asOrks":[64,69],"ended":true,"seconds":[37,31]}
 {"seed":25702001,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[74,74],"asOrks":[37,79],"ended":true,"seconds":[15,16]}
 {"seed":25702002,"board":"A","first":"orks","factions":["marines","marines"],"asCustodes":[70,62],"asOrks":[58,69],"ended":true,"seconds":[35,29]}
@@ -230,3 +232,5 @@
 {"seed":25702117,"board":"B","first":"custodes","factions":["marines","custodes"],"asCustodes":[28,87],"asOrks":[69,35],"ended":true,"seconds":[19,16]}
 {"seed":25702118,"board":"C","first":"custodes","factions":["orks","custodes"],"asCustodes":[90,23],"asOrks":[46,81],"ended":true,"seconds":[45,39]}
 {"seed":25702119,"board":"A","first":"custodes","factions":["orks","marines"],"asCustodes":[80,39],"asOrks":[43,88],"ended":true,"seconds":[20,21]}
+{"seed":25702120,"board":"B","first":"custodes","factions":["marines","orks"],"asCustodes":[30,82],"asOrks":[75,79],"ended":true,"seconds":[59,56]}
+{"seed":25702121,"board":"take_and_hold_vs_reconnaissance_c","first":"orks","factions":["custodes","custodes"],"asCustodes":[69,53],"asOrks":[52,75],"ended":true,"seconds":[19,20]}
