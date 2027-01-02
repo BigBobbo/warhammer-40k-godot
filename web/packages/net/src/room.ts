@@ -724,7 +724,13 @@ export class Room {
     for (const ev of [...(r.events as Dict[]).flatMap((raw) => decisionEvents(raw, this.ctx.seats.networked !== false || this.ctx.seats.apart === true)), ...carriedInteractionEvents(this.state)]) {
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
-      if (this.decisions.some((d) => decisionKey(d) === key)) continue;
+      const had = this.decisions.find((d) => decisionKey(d) === key);
+      // The defender may use a second reactive stratagem: the window stays open, but what it offers has changed. The old
+      // question is closed and asked anew (a new id), so an answer still on its way to the old one is refused.
+      if (had !== undefined && had.kind === 'reactive_stratagem' && JSON.stringify(had.data) !== JSON.stringify(base.data)) {
+        this.decisions = this.decisions.filter((d) => d !== had);
+        closed.push(had.id);
+      } else if (had !== undefined) continue;
       const d: Decision = { id: `d${r.seq}.${++n}`, ...base };
       if (!stillOpen(d, this.state, null)) continue; // answered inside the same action (an AI seat)
       this.decisions.push(d);
