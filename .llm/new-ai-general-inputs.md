@@ -643,6 +643,19 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - **Check 3 of charge, fixed 01:40 UTC, before its first game:** that version against the player version, whole games, the same frozen code for both (the commit of this note), two runs of 90 minutes a machine:
   `cm-*` mixed lists on helpers 3, 4, 6, 7, 10, 13, 15, 1, 9, 14, 28 (seeds 19,100,000 + 20,000 each in this order; second run + 500), aim 13,000 games; `cmd-*` the two default lists on 16 and 21 (19,400,000; 19,420,000); `cmu-*` unseen units and army (`--lists=exam`) on 18 and 17 (19,450,000; 19,470,000).
   All finished games are counted, once all are in. Passed by rule D36: on the mixed lists the 95% range of wins above 50%, or the range of points above 0 with wins at least half; not clearly worse on the default lists; the unseen group is reported.
+- **Check 1 of charge: passed** (`test/general-charge.test.ts`, "a real model", with `general-charge-1`).
+- **Check 2 of charge: passed** (02:10 UTC, looked at once; 45 files, 9,841 questions; helper 17, 88c8143fe, `exam-charge-1.txt`). Mixed lists, 755 games, 5,931 questions that are no tie; today's expert with its nudges against the model's first pick:
+
+  | | Questions | Same choice, today | Same choice, model | Difference | Win chance against today |
+  |---|---|---|---|---|---|
+  | all | 5,931 | 33.2% | 35.7% | +2.6 points (1.3 to 3.8) | +0.70% (0.42 to 0.98) |
+  | where the charge ends | 4,608 | 25.1% | 28.9% | +3.7 points (2.2 to 5.3) | +0.90% (0.55 to 1.25) |
+  | declare or not | 1,323 | 61.2% | 59.6% | -1.6 points (-3.7 to +0.5) | -0.01% (-0.28 to +0.26) |
+
+  The gain is all in where a charge ends; whether to declare it does no better than today's expert. The best three ends and then the judge: +0.5 points (-0.3 to +1.3), win chance +0.35% (0.14 to 0.56): the judge gives part of the gain away again.
+  Default lists +3.5 points (1.7 to 5.4), unseen units and army +4.5 points (1.7 to 7.2).
+- **Check 4 of charge, so far:** 60 full games between any two armies (`scripts/lists.ts any any`, seeds 19,480,100 and on) under the referee: 60 ended, none refused, no breach. Types, lint and build pass; the suites are running.
+- **Lesson and exam games lost to memory:** some processes of `moves.ts` and `acts.ts` grow past 4 GB and are killed (helpers 4, 8, 18, 26); mostly long games. Being looked into (helper 8).
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
