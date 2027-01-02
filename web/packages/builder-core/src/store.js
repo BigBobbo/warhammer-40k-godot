@@ -13,6 +13,7 @@ import { createConverter, ALLIED_FACTIONS, FACTION_DISPLAY_OVERRIDES } from './g
 import { applyDataPatches, bearerKeywords, CODEX_OVERLAY_BASE_VERSION } from './data-patches.mjs';
 import { canBear, maxHolders, isUpgrade } from './enhancement-rules.mjs';
 import * as DR from './detachment-rules.mjs';
+import { exceedsOptions, nearestAllowed } from './loadout-options.mjs';
 
 // Inject local dataset corrections (the Wahapedia codex datasheets for
 // Adeptus Custodes / Orks — WP-W3 — and the codex detachments/enhancements)
@@ -355,7 +356,17 @@ export function loadoutViolations(ru) {
   return [
     ...DC.validateLoadout(data.raw, ru.model_count, data.options, countsOf(ru), data.comp?.models),
     ...unreplacedRemovals(data, ru.model_count, countsOf(ru)),
+    ...overOptions(data, ru.model_count, countsOf(ru)),
   ];
+}
+
+/** More wargear than the datasheet's options give together (loadout-options.mjs): 'exceeds-options'. */
+export function overOptions(data, modelCount, counts) {
+  const base = DC.baseLoadout(data.raw, modelCount, data.options, data.comp?.models).counts;
+  if (!exceedsOptions(data, modelCount, base, counts)) return [];
+  const gained = [...counts].filter(([id, n]) => n > (base.get(id) ?? 0));
+  const names = gained.map(([id, n]) => `${n} ${loadoutItemName(data.raw, data.factionId, id)}`);
+  return [{ id: gained[0][0], code: 'exceeds-options', message: `More than the datasheet's wargear options allow together: ${names.join(', ')}` }];
 }
 
 // Wargear ids of a datasheet's options and of its loadout are not always spelled alike
@@ -782,6 +793,7 @@ export function applyWeaponDelta(data, modelCount, counts, weaponId, requested) 
   const before = counts.get(weaponId) ?? 0;
   const after = DC.clampWeaponCount(bounds, weaponId, requested);
   if (after === before) return 0;
+  const was = new Map(counts);
   counts.set(weaponId, after);
   const swap = optionAdding(data.options, weaponId);
   if (swap) {
@@ -797,6 +809,16 @@ export function applyWeaponDelta(data, modelCount, counts, weaponId, requested) 
       const cur = counts.get(bid) ?? 0;
       counts.set(bid, DC.clampWeaponCount(bounds, bid, cur + steps));
     }
+  }
+  // Swapping one item at a time does not know that options exclude each other: another alternative of the same swap, or
+  // a default weapon taken back, has to hand back what it was swapped for. Where the result is more than the options
+  // allow, the nearest loadout they do allow is taken instead.
+  const base = DC.baseLoadout(data.raw, modelCount, data.options, data.comp?.models).counts;
+  if (exceedsOptions(data, modelCount, base, counts) && !exceedsOptions(data, modelCount, base, was)) {
+    const near = nearestAllowed(data, modelCount, base, was, weaponId, after) ?? was;
+    counts.clear();
+    for (const [id, n] of near) if (n > 0) counts.set(id, n);
+    return (counts.get(weaponId) ?? 0) - before;
   }
   return after - before;
 }
@@ -977,7 +999,7 @@ export function legality() {
     // Wargear swaps the package checker does not enforce (unreplacedRemovals).
     state.roster.units.forEach((ru, unitIndex) => {
       const data = unitData(ru.ref?.id, ru._unit_faction_id);
-      const extra = data ? unreplacedRemovals(data, ru.model_count, countsOf(ru)) : [];
+      const extra = data ? [...unreplacedRemovals(data, ru.model_count, countsOf(ru)), ...overOptions(data, ru.model_count, countsOf(ru))] : [];
       if (!extra.length) return;
       let ul = res.units.find(u => u.unitIndex === unitIndex);
       if (!ul) res.units.push(ul = { unitId: ru.ref.id, unitIndex, modelCount: ru.model_count, violations: [] });
