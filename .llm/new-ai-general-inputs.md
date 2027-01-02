@@ -630,6 +630,19 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - **The exam of the charge candidate, fixed 01:25 UTC, before any of its games was opened:** every `cnx-*`, `cnd-*`, `cnu-*` file handed in by 02:10 UTC (at 01:19: 6,761, 2,327 and 1,206 questions), once, with `general-charge-1`, dealt on ccd5441a0 + 419d68ab4. Questions whose answers all
   came to the same are left out, for the model and for today's expert alike. Check 2 is passed when, on the mixed lists, the model's first pick is the same as the harder thinking's more often than that of today's expert with its nudges (95% range above 0); the win chance of the picks,
   "declare or not" and the end of the move apart, and the two other groups are reported beside it. Exam games handed in later are kept unread, for a second try if one is needed.
+- **Trial matches `ck-*`, result (01:35 UTC; the first trial model `charge-trial-2` against the player version, mixed lists, every finished game, all games ended):**
+
+  | Ends to the judge, who declares | Games | Wins | Points a game |
+  |---|---|---|---|
+  | 3, the model alone | 1,464 | 52.4% (50.7 to 54.1) | +2.8 (2.0 to 3.6) |
+  | 1, the model alone | 1,176 | 54.1% (52.3 to 56.1) | +3.0 (2.1 to 3.9) |
+  | 6, the model alone | 1,396 | 51.7% (50.0 to 53.4) | +2.5 (1.7 to 3.2) |
+  | 3, the judge declares | 1,392 | 53.2% (51.5 to 54.8) | +1.6 (0.8 to 2.4) |
+
+  The best leads 3 ends / model alone by 0.2 points (on the same seeds 0.0, -0.9 to +1.0), less than 0.3, so by the rule of 16:50 UTC it stays at **3 ends, the model alone declares**: `+charge:weights/general-charge-1.json:3:1`.
+- **Check 3 of charge, fixed 01:40 UTC, before its first game:** that version against the player version, whole games, the same frozen code for both (the commit of this note), two runs of 90 minutes a machine:
+  `cm-*` mixed lists on helpers 3, 4, 6, 7, 10, 13, 15, 1, 9, 14, 28 (seeds 19,100,000 + 20,000 each in this order; second run + 500), aim 13,000 games; `cmd-*` the two default lists on 16 and 21 (19,400,000; 19,420,000); `cmu-*` unseen units and army (`--lists=exam`) on 18 and 17 (19,450,000; 19,470,000).
+  All finished games are counted, once all are in. Passed by rule D36: on the mixed lists the 95% range of wins above 50%, or the range of points above 0 with wins at least half; not clearly worse on the default lists; the unseen group is reported.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
