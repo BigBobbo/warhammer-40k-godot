@@ -35,6 +35,9 @@
 {"seed":23750034,"board":"A","first":"orks","factions":["marines","orks"],"asCustodes":[65,68],"asOrks":[68,68],"ended":true,"seconds":[78,72]}
 {"seed":23750035,"board":"B","first":"orks","factions":["marines","orks"],"asCustodes":[52,88],"asOrks":[87,61],"ended":true,"seconds":[17,19]}
 {"seed":23750036,"board":"take_and_hold_vs_priority_assets_c","first":"orks","factions":["marines","orks"],"asCustodes":[18,87],"asOrks":[87,17],"ended":true,"seconds":[79,80]}
+{"seed":23750037,"board":"A","first":"orks","factions":["orks","orks"],"asCustodes":[71,44],"asOrks":[69,87],"ended":true,"seconds":[41,52]}
+{"seed":23750038,"board":"purge_the_foe_vs_purge_the_foe_b","first":"custodes","factions":["marines","custodes"],"asCustodes":[87,45],"asOrks":[35,80],"ended":true,"seconds":[42,33]}
+{"seed":23750039,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[66,78],"asOrks":[90,64],"ended":true,"seconds":[25,26]}
 {"seed":23752000,"board":"B","first":"custodes","factions":["orks","orks"],"asCustodes":[90,40],"asOrks":[23,90],"ended":true,"seconds":[94,97]}
 {"seed":23752001,"board":"C","first":"orks","factions":["orks","orks"],"asCustodes":[36,70],"asOrks":[73,34],"ended":true,"seconds":[21,22]}
 {"seed":23752002,"board":"A","first":"orks","factions":["custodes","custodes"],"asCustodes":[72,71],"asOrks":[63,86],"ended":true,"seconds":[22,20]}
@@ -75,6 +78,10 @@
 {"seed":23752037,"board":"disruption_vs_reconnaissance_c","first":"custodes","factions":["marines","marines"],"asCustodes":[80,26],"asOrks":[36,85],"ended":true,"seconds":[39,39]}
 {"seed":23752038,"board":"A","first":"custodes","factions":["marines","marines"],"asCustodes":[62,62],"asOrks":[63,76],"ended":true,"seconds":[48,47]}
 {"seed":23752039,"board":"B","first":"orks","factions":["custodes","marines"],"asCustodes":[51,76],"asOrks":[75,59],"ended":true,"seconds":[19,17]}
+{"seed":23752040,"board":"C","first":"custodes","factions":["custodes","custodes"],"asCustodes":[84,48],"asOrks":[72,72],"ended":true,"seconds":[28,21]}
+{"seed":23752041,"board":"A","first":"custodes","factions":["orks","marines"],"asCustodes":[77,73],"asOrks":[61,84],"ended":true,"seconds":[68,63]}
+{"seed":23752042,"board":"B","first":"orks","factions":["orks","custodes"],"asCustodes":[80,23],"asOrks":[22,82],"ended":true,"seconds":[52,42]}
+{"seed":23752043,"board":"take_and_hold_vs_disruption_c","first":"orks","factions":["orks","custodes"],"asCustodes":[80,28],"asOrks":[28,72],"ended":true,"seconds":[10,9]}
 {"seed":23754000,"board":"A","first":"custodes","factions":["custodes","marines"],"asCustodes":[45,79],"asOrks":[77,79],"ended":true,"seconds":[25,24]}
 {"seed":23754001,"board":"disruption_vs_priority_assets_b","first":"orks","factions":["orks","marines"],"asCustodes":[70,51],"asOrks":[44,65],"ended":true,"seconds":[41,37]}
 {"seed":23754002,"board":"C","first":"custodes","factions":["marines","orks"],"asCustodes":[61,80],"asOrks":[77,70],"ended":true,"seconds":[46,37]}
@@ -109,6 +116,11 @@
 {"seed":23754031,"board":"purge_the_foe_vs_reconnaissance_b","first":"orks","factions":["orks","custodes"],"asCustodes":[86,74],"asOrks":[83,83],"ended":true,"seconds":[32,26]}
 {"seed":23754032,"board":"C","first":"orks","factions":["orks","custodes"],"asCustodes":[78,77],"asOrks":[78,64],"ended":true,"seconds":[55,59]}
 {"seed":23754033,"board":"A","first":"custodes","factions":["orks","custodes"],"asCustodes":[62,78],"asOrks":[64,72],"ended":true,"seconds":[36,36]}
+{"seed":23754034,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[75,66],"asOrks":[68,74],"ended":true,"seconds":[32,35]}
+{"seed":23754035,"board":"priority_assets_vs_reconnaissance_c","first":"custodes","factions":["custodes","custodes"],"asCustodes":[67,51],"asOrks":[30,70],"ended":true,"seconds":[9,11]}
+{"seed":23754036,"board":"A","first":"orks","factions":["orks","custodes"],"asCustodes":[41,83],"asOrks":[78,59],"ended":true,"seconds":[35,26]}
+{"seed":23754037,"board":"B","first":"orks","factions":["marines","marines"],"asCustodes":[73,64],"asOrks":[65,75],"ended":true,"seconds":[29,24]}
+{"seed":23754038,"board":"take_and_hold_vs_priority_assets_c","first":"custodes","factions":["marines","marines"],"asCustodes":[66,71],"asOrks":[77,63],"ended":true,"seconds":[45,39]}
 {"seed":23756000,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[82,19],"asOrks":[40,85],"ended":true,"seconds":[19,17]}
 {"seed":23756001,"board":"A","first":"custodes","factions":["orks","orks"],"asCustodes":[50,64],"asOrks":[61,59],"ended":true,"seconds":[65,67]}
 {"seed":23756002,"board":"B","first":"orks","factions":["marines","custodes"],"asCustodes":[80,69],"asOrks":[73,73],"ended":true,"seconds":[30,29]}
@@ -146,3 +158,7 @@
 {"seed":23756034,"board":"priority_assets_vs_reconnaissance_a","first":"custodes","factions":["orks","custodes"],"asCustodes":[56,75],"asOrks":[71,59],"ended":true,"seconds":[25,19]}
 {"seed":23756035,"board":"take_and_hold_vs_disruption_b","first":"orks","factions":["marines","custodes"],"asCustodes":[87,28],"asOrks":[46,84],"ended":true,"seconds":[33,35]}
 {"seed":23756036,"board":"C","first":"custodes","factions":["custodes","orks"],"asCustodes":[15,73],"asOrks":[78,15],"ended":true,"seconds":[13,9]}
+{"seed":23756037,"board":"take_and_hold_vs_reconnaissance_a","first":"orks","factions":["orks","orks"],"asCustodes":[75,60],"asOrks":[58,57],"ended":true,"seconds":[86,90]}
+{"seed":23756038,"board":"B","first":"custodes","factions":["marines","custodes"],"asCustodes":[63,84],"asOrks":[66,74],"ended":true,"seconds":[24,16]}
+{"seed":23756039,"board":"purge_the_foe_vs_disruption_c","first":"custodes","factions":["custodes","orks"],"asCustodes":[40,90],"asOrks":[81,24],"ended":true,"seconds":[48,45]}
+{"seed":23756040,"board":"A","first":"orks","factions":["orks","orks"],"asCustodes":[66,55],"asOrks":[60,70],"ended":true,"seconds":[14,11]}
