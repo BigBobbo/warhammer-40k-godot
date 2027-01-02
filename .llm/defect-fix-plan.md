@@ -1978,6 +1978,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `engine/phases/setup/redeployment.ts`, behind `!godotDefect(ctx,'REDEPLOY-RESERVES')`. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none. Test: `engine/test/redeploy-reserves.test.ts` (both profiles). Found by the new AI playing random lists. **Risk**: L.
 
+#### ER-ONE-INCH — two places still measure Engagement Range as 1"
+- **Rule**: 11e 03.04: "A model's engagement range is the area of the battlefield within 2\" horizontally and 5\" vertically of it."
+- **Class**: `rules bug` (a 10th edition distance). The "not within Engagement Range" check of From Golden Light, Guerrilla Tactics, Webway Shunt Generator and Teleportation Matrix, and Hammer of Wrath's count of engaged models, use 1" and no height.
+- **Fix (web)**: `engine/phases/scoring/scoring.ts`, `engine/codex/space_marines/abilities-c.ts`, behind `!godotDefect(ctx,'ER-ONE-INCH')`. In `FIXED_DEFECT_IDS`. The core's other checks already use 2". Acrobatic Escape's 3" and Teleport Homer's 1" are those abilities' own distances.
+- **Re-baseline**: none. Test: `engine/test/er-one-inch.test.ts` (both profiles). **Risk**: L.
+
 #### REPOSITION-ATTACHED — a unit returning to reserves leaves its Leader behind
 - **Rule**: 11e 19.01 "An attached unit is a single unit for all rules purposes" (19.04: a unit ability applies to every model in it). From Golden Light: "if this unit is not within Engagement Range of one or more enemy units, you can remove it from the battlefield and place it into Strategic Reserves".
 - **Class**: `rules bug`. `ScoringPhase` handlers for From Golden Light, Guerrilla Tactics, Webway Shunt Generator, Teleportation Matrix (end-turn redeploy) and Acrobatic Escape (vanish) move only the unit that carries the ability: its Leader stays on the table alone (or the unit stays, when the Leader carries it). The distance check looks at that unit only, and counts an enemy with no position (in reserves) as standing in the board's corner. The other effects that return units to reserves already take the whole attached unit.

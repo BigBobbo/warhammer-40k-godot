@@ -28,6 +28,7 @@ import { checkAttachedUnitCoherency, oneGroup } from '../../rules/coherency.ts';
 import { freeLeaders } from '../../rules/free-leaders.ts';
 import { modelDistanceInches } from '../../rules/transports.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/attached.ts';
+import { inEngagementRange } from '../../rules/movetypes/common.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
 import { countDestroyedUnitsThisRound } from '../../missions/kills.ts';
@@ -511,8 +512,8 @@ function leavingWith(ctx: EngineContext, state: State, unitId: string): string[]
     .filter((id) => (all[id]?.status ?? 0) == UnitStatus.DEPLOYED && ((all[id].models ?? []) as Dict[]).some(alive));
 }
 
-/** ScoringPhase._is_unit_within_distance_of_enemies (edge-to-edge, alive models). */
-function unitWithinDistanceOfEnemies(ctx: EngineContext, state: State, unitId: string, inches: number): boolean {
+/** ScoringPhase._is_unit_within_distance_of_enemies (edge-to-edge, alive models). `near`: when two models count as close. */
+function unitWithinDistanceOfEnemies(ctx: EngineContext, state: State, unitId: string, near: (m: Dict, enemy: Dict) => boolean): boolean {
   const all = (state.units ?? {}) as Dict;
   // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
   const fixed = !godotDefect(ctx, 'REPOSITION-ATTACHED');
@@ -525,7 +526,7 @@ function unitWithinDistanceOfEnemies(ctx: EngineContext, state: State, unitId: s
     if (Math.trunc(Number(other.owner ?? 0)) === owner) continue;
     for (const m2 of (other.models ?? []) as Dict[]) {
       if (!alive(m2) || (fixed && !m2.position)) continue;
-      for (const m1 of mine) if (modelDistanceInches(m1, m2) <= inches) return true;
+      for (const m1 of mine) if (near(m1, m2)) return true;
     }
   }
   return false;
@@ -562,7 +563,7 @@ export function acrobaticEscapeVanishEligible(ctx: EngineContext, state: State, 
     if (!((unit.models ?? []) as Dict[]).some(alive)) continue;
     if ((unit.status ?? 0) != UnitStatus.DEPLOYED) continue;
     const name = String(unit.meta?.name ?? unitId);
-    if (unitWithinDistanceOfEnemies(ctx, state, unitId, 3.0)) {
+    if (unitWithinDistanceOfEnemies(ctx, state, unitId, (a, b) => modelDistanceInches(a, b) <= 3.0)) {
       ctx.logger.info(`ScoringPhase: ACROBATIC ESCAPE: ${name} is within 3" of enemies — cannot vanish`);
       continue;
     }
@@ -590,7 +591,9 @@ export function endTurnRedeployEligible(ctx: EngineContext, state: State, player
         ctx.logger.info(`ScoringPhase: END-TURN REDEPLOY: ${name} already used ${def.ability_name} this battle`);
         continue;
       }
-      if (unitWithinDistanceOfEnemies(ctx, state, unitId, def.distance_check)) {
+      // GODOT DEFECT ER-ONE-INCH (copied): "within Engagement Range" measured as 1". Fixed (03.04): 2" horizontally and 5" vertically.
+      const engaged = godotDefect(ctx, 'ER-ONE-INCH') ? (a: Dict, b: Dict) => modelDistanceInches(a, b) <= def.distance_check : (a: Dict, b: Dict) => inEngagementRange(a, b);
+      if (unitWithinDistanceOfEnemies(ctx, state, unitId, engaged)) {
         ctx.logger.info(`ScoringPhase: END-TURN REDEPLOY: ${name} is within Engagement Range — cannot use ${def.ability_name}`);
         continue;
       }
