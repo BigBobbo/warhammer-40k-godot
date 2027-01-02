@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.250.4",
+      "date": "2027-01-02",
+      "summary": "Web game: the new AI no longer gets stuck setting up a very crowded army",
+      "changes": [
+        "Web game (new AI): with an army of many big vehicles it could use up its deployment zone and then have no room for its last unit, so the game stopped there. It now checks that everyone still fits before it puts a unit down."
+      ]
+    },
+    {
       "version": "1.250.3",
       "date": "2027-01-01",
       "summary": "Web game: [CLEAVE] gives its extra attacks to every model that strikes",
