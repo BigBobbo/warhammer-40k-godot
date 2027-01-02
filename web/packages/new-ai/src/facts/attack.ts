@@ -102,7 +102,7 @@ export interface Conditions {
   cover?: boolean;
   /** Within half range (rapid fire, melta). */
   half?: boolean;
-  /** Only unmodified 6s hit (indirect fire without a spotter, overwatch: 10.07, 15.08). */
+  /** Snap shooting (overwatch, 15.09): only unmodified 6s hit, and those hits are not critical. */
   sixes?: boolean;
   /** Unmodified hit rolls up to this fail (10.07: 5, or 3 with a spotter). */
   failTo?: number;
@@ -137,7 +137,7 @@ export function damageOf(w: Weapon, count: number, t: Target, c: Conditions = {}
   let hit = 1;
   let crit = 0;
   if (w.skill !== null) {
-    crit = 1 / 6;
+    crit = c.sixes ? 0 : 1 / 6;
     let skill = w.skill;
     if (c.cover && !w.melee && !w.ignoresCover) skill += 1;
     const mod = Math.max(-1, Math.min(1, (c.hit ?? 0) + (w.heavy && c.stationary ? 1 : 0)));
