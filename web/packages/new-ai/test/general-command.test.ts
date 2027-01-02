@@ -203,14 +203,18 @@ test('with no weights the command expert is as it was', () => {
 
 test('a once-a-battle call is the model\'s decision: use it now, or end the phase without it', () => {
   const lists = [randomRoster('wolves', 2, { need: ['Logan Grimnar'] }), randomRoster('orks', 4)] as const;
-  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (look, d) => {
-    if (d !== null || !look.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+  untilCommand({ board: 'B', first: 'custodes', seed: 3, lists }, (asked, d) => {
+    if (d !== null || !asked.offers.some((a) => a.type === 'USE_HOWLING_ONSLAUGHT')) return false;
+    // without the card swaps, which are weighed in a second step of their own (beside ending the phase alone)
+    const look: Look = { ...asked, offers: asked.offers.filter((a) => a.type !== 'USE_NEW_ORDERS' && a.type !== 'REPLACE_SECONDARY_MISSION') };
     const ideas = commandIdeasFor(look, null);
+    assert.ok(!ideas.some((i) => i.plan.kind === 'swap a card'));
     // any model: which weights it has makes no difference to what is on the list and what it chooses from
-    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)) }).suggest(look).map((o) => o.label);
+    // (`keep`: all of them instead of its best three, however long the list of this position is)
+    const chosen = createCommandExpert({ model: createActModel('command', madeUpActs(12, card)), keep: 99 }).suggest(look).map((o) => o.label);
     assert.ok(ideas.some((i) => i.plan.kind === 'call'), 'the call is on the list');
     assert.ok(ideas.some((i) => i.plan.kind === 'end'), 'and so is ending the phase without it');
-    assert.equal(chosen.length, ideas.filter((i) => i.plan.kind !== 'swap a card').length, 'the model chooses from the whole list; nothing is taken for being free');
+    assert.deepEqual([...chosen].sort(), ideas.filter((i) => i.plan.kind !== 'swap a card').map((i) => i.option.label).sort(), 'the model chooses from the whole list; nothing is taken for being free');
     return true;
   });
 });
