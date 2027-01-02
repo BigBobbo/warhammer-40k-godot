@@ -714,6 +714,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - Shooting, how much there is to win (06:47 UTC; 871 decisions, 47 games): chosen on 7 throws +0.21% a decision (0.04 to 0.38). There is something to win.
 - Trials on more lessons (06:47 UTC; pick 0.25, decay 1; the model alone against today's expert): fight 14,577 questions +3.1 points (2.2 to 3.9), win chance +0.33% (0.17 to 0.49); shooting 18,472 questions +3.9 points (3.2 to 4.6), +0.05% (-0.08 to +0.18), own shooting +1.0 points (0.2 to 1.8), +0.10% (-0.02 to +0.22). Both better than with half the lessons.
 - Other crowded armies (`scripts/crowded.ts`, the version players have with the mended setup): 102 set up, none stuck.
+- Memory, still open: after the fix one lesson process of machine 26 rose to 4.66 GB around game 23221528 (not killed). The same game replayed alone, after two others: 2.3 GB at most. So something may still add up over many games in one process; no process has been killed since the fix.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
