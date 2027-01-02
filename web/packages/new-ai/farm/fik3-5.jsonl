@@ -33,6 +33,7 @@
 {"seed":23700532,"board":"B","first":"orks","factions":["custodes","orks"],"asCustodes":[65,15],"asOrks":[3,72],"ended":true,"seconds":[12,9]}
 {"seed":23700533,"board":"C","first":"custodes","factions":["marines","orks"],"asCustodes":[80,70],"asOrks":[71,79],"ended":true,"seconds":[52,56]}
 {"seed":23700534,"board":"A","first":"custodes","factions":["marines","marines"],"asCustodes":[63,58],"asOrks":[60,47],"ended":true,"seconds":[32,31]}
+{"seed":23700535,"board":"B","first":"custodes","factions":["orks","marines"],"asCustodes":[79,65],"asOrks":[82,81],"ended":true,"seconds":[57,55]}
 {"seed":23702500,"board":"B","first":"orks","factions":["orks","marines"],"asCustodes":[90,44],"asOrks":[47,90],"ended":true,"seconds":[24,18]}
 {"seed":23702501,"board":"take_and_hold_vs_purge_the_foe_c","first":"custodes","factions":["orks","orks"],"asCustodes":[87,78],"asOrks":[82,89],"ended":true,"seconds":[70,75]}
 {"seed":23702502,"board":"A","first":"custodes","factions":["orks","orks"],"asCustodes":[57,64],"asOrks":[71,57],"ended":true,"seconds":[21,18]}
@@ -70,6 +71,7 @@
 {"seed":23702534,"board":"C","first":"orks","factions":["custodes","custodes"],"asCustodes":[70,78],"asOrks":[82,68],"ended":true,"seconds":[20,15]}
 {"seed":23702535,"board":"A","first":"orks","factions":["marines","orks"],"asCustodes":[66,84],"asOrks":[83,74],"ended":true,"seconds":[32,31]}
 {"seed":23702536,"board":"take_and_hold_vs_purge_the_foe_b","first":"custodes","factions":["custodes","custodes"],"asCustodes":[77,72],"asOrks":[67,85],"ended":true,"seconds":[17,17]}
+{"seed":23702537,"board":"disruption_vs_disruption_c","first":"custodes","factions":["marines","marines"],"asCustodes":[74,57],"asOrks":[52,82],"ended":true,"seconds":[40,33]}
 {"seed":23704500,"board":"A","first":"orks","factions":["orks","orks"],"asCustodes":[61,79],"asOrks":[79,60],"ended":true,"seconds":[84,79]}
 {"seed":23704501,"board":"purge_the_foe_vs_disruption_b","first":"custodes","factions":["orks","orks"],"asCustodes":[86,42],"asOrks":[34,87],"ended":true,"seconds":[37,39]}
 {"seed":23704502,"board":"C","first":"orks","factions":["marines","custodes"],"asCustodes":[41,71],"asOrks":[69,43],"ended":true,"seconds":[25,20]}
@@ -102,6 +104,8 @@
 {"seed":23704529,"board":"C","first":"orks","factions":["custodes","marines"],"asCustodes":[71,82],"asOrks":[79,69],"ended":true,"seconds":[47,35]}
 {"seed":23704530,"board":"A","first":"orks","factions":["orks","marines"],"asCustodes":[82,39],"asOrks":[67,79],"ended":true,"seconds":[73,75]}
 {"seed":23704531,"board":"B","first":"orks","factions":["marines","orks"],"asCustodes":[64,78],"asOrks":[82,60],"ended":true,"seconds":[25,24]}
+{"seed":23704532,"board":"purge_the_foe_vs_disruption_c","first":"orks","factions":["marines","marines"],"asCustodes":[72,49],"asOrks":[49,52],"ended":true,"seconds":[35,30]}
+{"seed":23704533,"board":"take_and_hold_vs_purge_the_foe_a","first":"orks","factions":["custodes","orks"],"asCustodes":[72,72],"asOrks":[74,78],"ended":true,"seconds":[29,25]}
 {"seed":23706500,"board":"take_and_hold_vs_priority_assets_c","first":"custodes","factions":["orks","orks"],"asCustodes":[82,44],"asOrks":[45,80],"ended":true,"seconds":[25,21]}
 {"seed":23706501,"board":"A","first":"custodes","factions":["marines","orks"],"asCustodes":[36,85],"asOrks":[88,30],"ended":true,"seconds":[57,52]}
 {"seed":23706502,"board":"B","first":"orks","factions":["custodes","marines"],"asCustodes":[65,70],"asOrks":[60,74],"ended":true,"seconds":[15,14]}
@@ -139,3 +143,4 @@
 {"seed":23706534,"board":"A","first":"custodes","factions":["custodes","marines"],"asCustodes":[73,61],"asOrks":[71,70],"ended":true,"seconds":[22,25]}
 {"seed":23706535,"board":"B","first":"orks","factions":["orks","marines"],"asCustodes":[79,44],"asOrks":[57,65],"ended":true,"seconds":[26,24]}
 {"seed":23706536,"board":"C","first":"custodes","factions":["custodes","orks"],"asCustodes":[71,70],"asOrks":[79,68],"ended":true,"seconds":[35,29]}
+{"seed":23706537,"board":"A","first":"orks","factions":["marines","marines"],"asCustodes":[81,55],"asOrks":[68,68],"ended":true,"seconds":[26,23]}
