@@ -701,6 +701,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
 
   One pair of 7,273 did not end (deployment, both sides; above) and is left out. No crash in any run.
 - **So charge has passed all four checks. It is not in the game:** that is the user's decision, after the match of all models that pass together.
+- **Shooting, how much there is to win, more games (06:25 UTC; 719 decisions, 37 games, 8 throws):** chosen on 7 throws +0.07% a decision (-0.10 to +0.24); own shooting +0.04%, overwatch +0.14%. Small for each decision, but there are far more shooting decisions in a game than charges, so it cannot be called nothing yet: the lessons go on to the goal as agreed.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
