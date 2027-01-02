@@ -635,6 +635,10 @@ function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitI
         // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit); staged only with autoRerolls (Y4-17 fixed)
         ev = (env.ctx.codex.first('auto_single_reroll_hit', env, ev, roll, actor, attackBs, mods, attackCrit, rng, hitFailBand, indirectConsequences) as Dict | undefined) ?? ev;
       }
+      // GODOT DEFECT SNAP-CRIT (fixed behind the switch): the unmodified 6s that hit in snap shooting "are not critical
+      // hits" (15.09), so no [LETHAL HITS], [SUSTAINED HITS] or other critical-hit rule comes of them.
+      const noSnapCrit = isOverwatch && !godotDefect(env.ctx, 'SNAP-CRIT');
+      if (noSnapCrit && ev.is_crit) ev = { ...ev, is_crit: false };
       modifiedRolls.push(ev.final_roll);
       hitEvals.push({ raw: roll, final: ev.final_roll, is_hit: ev.is_hit, is_crit: ev.is_crit, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
       if (ev.rerolled) rerollData.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });
@@ -654,7 +658,7 @@ function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitI
       criticalHits += sh.crit;
       regularHits += sh.hit - sh.crit;
     }
-    if (F.hasDakkastorm(actor) && regularHits > 0) {
+    if (F.hasDakkastorm(actor) && regularHits > 0 && !(isOverwatch && !godotDefect(env.ctx, 'SNAP-CRIT'))) { // GODOT DEFECT SNAP-CRIT (as above)
       criticalHits += regularHits;
       regularHits = 0;
     }
