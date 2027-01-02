@@ -616,6 +616,9 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - 23:30 UTC: `charge-trial-2` is trained (20,769 decisions of 2,009 games; helper 17, b41cb5fed). Trial matches, 100 minutes on two machines a setting, mixed lists, whole games, against the player version on the same code: `ck-k3-*` (helpers 3, 4), `ck-k1-*` (6, 7),
   `ck-k6-*` (15, 21), `ck-j3-*` (10, 13; the judge has the last word on declaring). Every setting plays the same seeds: 19,000,000 on its first machine, 19,020,000 on its second. All finished games are counted once all are in. Rule as written down at 16:50 UTC.
 - 23:40 UTC: 27,214 decisions of 3,024 games. Helpers 24 (fight), 25 (command), 27 (shooting) and 28 (`cnx-28`, seeds 34,820,000) leave the charge lessons; 5, 8, 9, 14, 16, 18 go on until 30,000 are in.
+- 2 January 00:05 UTC: 29,636 decisions of 3,272 games plus the last hand-ins; the six machines left move on: exams `cnx-9` (34,840,000), `cnx-14` (34,860,000), `cnd-16` (35,000,000), `cnu-18` (35,050,000) on ccd5441a0; fight lessons `fil-5` (23,260,000) and `fil-8` (23,280,000).
+- **The day in the lists.** A made army list carries the day it was made, so its print changes at midnight and the dealing scripts refused every game of the day before. Mended in 419d68ab4 (`sameLists`): cherry-pick it on every frozen commit before dealing there.
+- **Shooting, "what's missing" so far** (`shw-11`, `shw-26`; 9 games, 164 decisions, 28 with both kinds): best random minus best listed -0.3% (-1.1 to +0.5). The list stays; the last games of these runs are still to come.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
