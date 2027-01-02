@@ -680,6 +680,16 @@ and the start of every new net's position part). `general-judge-2` stays where i
 
   Shooting gains in agreement only in overwatch (+9 points) and not in win chance; its own shooting is level (+0.4 points). Fight gains in consolidation (+5.7 points, +0.46%). Command with pick 0.25 and even 0.5 together: +14.9 points, +0.63%, no better than either alone.
 - **Trial matches of the command model, written down 04:20 UTC, before the first:** `farm/command-trial-1.json` (nets 0, 3 and 6 of `training/nine-command.txt`, on the command lessons of 04:10) against the version players have, mixed lists, seeds from 25,700,000, the same for both: `cok3` best three to the judge (the default) and `cok1` the model alone. Kept: best three, unless the model alone wins at least 1 point more often on the same games. Only for choosing this setting; not check 3.
+- **How much is there to win? (04:50 UTC, `training/room.py`.)** Choose the best of the offered moves on some of the dice throws, score it on the others against today's expert's move: what a model that copied the harder thinking perfectly could gain for each decision, without luck. From what was there already:
+
+  | | Chosen on | Win chance | Decisions, games |
+  |---|---|---|---|
+  | command | 1 throw | +0.74% (0.47 to 1.02) | 1,550, 164 |
+  | fight | 7 throws | +0.68% (0.31 to 1.05); pile-in +0.9%, consolidation +1.2%, the rest about 0 | 291, 52 |
+  | shooting | 7 throws | +0.04% (-0.34 to +0.42) | 312, 15 |
+
+  Shooting: even the harder thinking itself hardly does better than today's expert among the moves it is offered. Few games: being measured on more (seeds from 20,998,000, 8 throws, here). This is measuring only; the lessons, the exam and the matches stay as agreed.
+- More lessons and other settings (04:35 UTC): fight 9,330 questions: pick 0.25 +2.7 points, +0.18%; pick 1 +3.1, +0.23%; pick 0.25 with decay 2 +3.3, +0.23% (0.04 to 0.42). Shooting 11,688 questions: +3.5, 0.00%; +2.7, -0.13%; +3.5, -0.03%.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
