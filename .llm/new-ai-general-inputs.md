@@ -619,6 +619,8 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - 2 January 00:05 UTC: 29,636 decisions of 3,272 games plus the last hand-ins; the six machines left move on: exams `cnx-9` (34,840,000), `cnx-14` (34,860,000), `cnd-16` (35,000,000), `cnu-18` (35,050,000) on ccd5441a0; fight lessons `fil-5` (23,260,000) and `fil-8` (23,280,000).
 - **The day in the lists.** A made army list carries the day it was made, so its print changes at midnight and the dealing scripts refused every game of the day before. Mended in 419d68ab4 (`sameLists`): cherry-pick it on every frozen commit before dealing there.
 - **Shooting, "what's missing" so far** (`shw-11`, `shw-26`; 9 games, 164 decisions, 28 with both kinds): best random minus best listed -0.3% (-1.1 to +0.5). The list stays; the last games of these runs are still to come.
+- **Trial trainings `trial-c3-*`** (helper 17, 24,512 decisions of 2,704 lesson games, each examined by a net that never saw the game; against today's expert with its nudges): win chance of the first pick +0.44% (base), +0.49% (`--decay 0.3`), +0.25% (`--pick 0.5`);
+  same choice as the harder thinking +0.5, +0.8 (0.1 to 1.4) and +2.9 points (2.3 to 3.5). `--wide` had no effect: with `--start` the size is the judge's. A last round `trial-c4-*` tries mixtures of the two. No exam game was touched.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
