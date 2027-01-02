@@ -71,6 +71,7 @@
 {"seed":19450570,"board":"B","first":"orks","factions":["marines","wolves"],"asCustodes":[69,83],"asOrks":[74,59],"ended":true,"seconds":[35,34]}
 {"seed":19450571,"board":"C","first":"orks","factions":["orks","orks"],"asCustodes":[74,65],"asOrks":[65,72],"ended":true,"seconds":[30,28]}
 {"seed":19450572,"board":"purge_the_foe_vs_priority_assets_a","first":"orks","factions":["custodes","wolves"],"asCustodes":[68,77],"asOrks":[80,70],"ended":true,"seconds":[28,25]}
+{"seed":19450573,"board":"B","first":"custodes","factions":["wolves","marines"],"asCustodes":[60,66],"asOrks":[76,57],"ended":true,"seconds":[38,40]}
 {"seed":19452500,"board":"priority_assets_vs_priority_assets_c","first":"orks","factions":["wolves","wolves"],"asCustodes":[69,73],"asOrks":[69,69],"ended":true,"seconds":[49,39]}
 {"seed":19452501,"board":"priority_assets_vs_reconnaissance_a","first":"custodes","factions":["marines","wolves"],"asCustodes":[68,39],"asOrks":[67,65],"ended":true,"seconds":[45,44]}
 {"seed":19452502,"board":"B","first":"custodes","factions":["custodes","marines"],"asCustodes":[76,50],"asOrks":[35,86],"ended":true,"seconds":[40,25]}
@@ -146,6 +147,7 @@
 {"seed":19452572,"board":"purge_the_foe_vs_purge_the_foe_c","first":"custodes","factions":["wolves","wolves"],"asCustodes":[21,72],"asOrks":[80,45],"ended":true,"seconds":[41,34]}
 {"seed":19452573,"board":"A","first":"orks","factions":["wolves","wolves"],"asCustodes":[75,41],"asOrks":[49,75],"ended":true,"seconds":[21,24]}
 {"seed":19452574,"board":"B","first":"orks","factions":["marines","orks"],"asCustodes":[43,85],"asOrks":[51,83],"ended":true,"seconds":[40,28]}
+{"seed":19452575,"board":"C","first":"custodes","factions":["wolves","wolves"],"asCustodes":[64,77],"asOrks":[75,64],"ended":true,"seconds":[40,40]}
 {"seed":19454500,"board":"B","first":"custodes","factions":["wolves","wolves"],"asCustodes":[71,75],"asOrks":[73,73],"ended":true,"seconds":[61,55]}
 {"seed":19454501,"board":"C","first":"custodes","factions":["marines","wolves"],"asCustodes":[23,68],"asOrks":[72,5],"ended":true,"seconds":[10,11]}
 {"seed":19454502,"board":"disruption_vs_priority_assets_a","first":"custodes","factions":["wolves","marines"],"asCustodes":[46,57],"asOrks":[42,66],"ended":true,"seconds":[39,51]}
@@ -225,6 +227,7 @@
 {"seed":19454576,"board":"priority_assets_vs_priority_assets_c","first":"custodes","factions":["wolves","custodes"],"asCustodes":[76,55],"asOrks":[60,70],"ended":true,"seconds":[42,34]}
 {"seed":19454577,"board":"priority_assets_vs_priority_assets_a","first":"orks","factions":["wolves","marines"],"asCustodes":[63,68],"asOrks":[61,70],"ended":true,"seconds":[35,34]}
 {"seed":19454578,"board":"take_and_hold_vs_disruption_b","first":"custodes","factions":["marines","wolves"],"asCustodes":[80,49],"asOrks":[71,75],"ended":true,"seconds":[47,39]}
+{"seed":19454579,"board":"C","first":"orks","factions":["orks","marines"],"asCustodes":[73,84],"asOrks":[90,48],"ended":true,"seconds":[64,61]}
 {"seed":19456500,"board":"take_and_hold_vs_purge_the_foe_a","first":"custodes","factions":["wolves","wolves"],"asCustodes":[64,68],"asOrks":[74,46],"ended":true,"seconds":[42,36]}
 {"seed":19456501,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[66,65],"asOrks":[64,70],"ended":true,"seconds":[33,29]}
 {"seed":19456502,"board":"C","first":"orks","factions":["wolves","custodes"],"asCustodes":[84,36],"asOrks":[66,82],"ended":true,"seconds":[40,37]}
@@ -302,3 +305,4 @@
 {"seed":19456574,"board":"purge_the_foe_vs_disruption_c","first":"custodes","factions":["orks","custodes"],"asCustodes":[82,54],"asOrks":[71,71],"ended":true,"seconds":[20,18]}
 {"seed":19456575,"board":"A","first":"custodes","factions":["wolves","custodes"],"asCustodes":[83,51],"asOrks":[77,66],"ended":true,"seconds":[33,33]}
 {"seed":19456576,"board":"B","first":"orks","factions":["orks","orks"],"asCustodes":[59,63],"asOrks":[44,66],"ended":true,"seconds":[21,17]}
+{"seed":19456577,"board":"C","first":"custodes","factions":["custodes","orks"],"asCustodes":[55,80],"asOrks":[82,26],"ended":true,"seconds":[68,64]}
