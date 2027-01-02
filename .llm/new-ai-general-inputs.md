@@ -626,6 +626,7 @@ and the start of every new net's position part). `general-judge-2` stays where i
   `--batch 256` +0.40% / +0.3.
 - **The charge candidate, fixed 2 January 01:10 UTC, before any exam game (`cnx`, `cnd`, `cnu`) was opened:** nine nets on every `cn-*` lesson with the settings of `training/nine-charge.txt` (a little of `--pick` keeps the whole win chance and agrees with the harder thinking more often),
   job `charge-candidate-1`. How many ends go to the judge and who says who declares: from `ck-*`, by the rule of 16:50 UTC.
+- 01:20 UTC: the candidate is trained (36,273 decisions of 3,418 games, 28,180 to learn from, helper 17, 90fdf8572) and is `weights/general-charge-1.json`.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
