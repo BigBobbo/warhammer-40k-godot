@@ -312,19 +312,20 @@ test('a move that rolls dice is listed with what is expected, the same every tim
 
 const ability = (name: string, owner: number) => (state: Dict): void => { for (const u of Object.values(state.units as Dict) as Dict[]) if (u.owner === owner) (u.meta.abilities ??= []).push({ name }); };
 
-test('a leader who leaves the table without the unit is seen to go', () => {
+test('a unit with a leader leaves the table as one, and the card shows it go', () => {
+  // (a game that still has the old defect, the leader leaving alone, gets the card without the leader: leaveIdea)
   const lists = [randomRoster('custodes', 5), randomRoster('orks', 5)] as const;
   untilCommand({ board: 'A', first: 'custodes', seed: 7, lists }, (look, d) => {
     if (d?.kind !== 'end_turn_redeploy') return false;
     const id = String(d.data.unit_id);
-    const unit = [...look.world.bodies.values()].find((b) => b.id !== id && b.parts.includes(id));
+    const unit = [...look.world.bodies.values()].find((b) => b.parts.length > 1 && b.parts.includes(id));
     if (!unit) return false;
     const [stay, leave] = commandIdeasFor(look, d);
     const after = (i: Idea) => ACTS.command.card.actOf(look, i.plan as Plan).after.bodies.get(unit.id)!;
-    assert.equal(after(stay!).models.length, unit.models.length);
-    assert.ok(after(leave!).models.every((m) => m.unit !== id));
-    assert.ok(after(leave!).models.length < unit.models.length);
-    assert.equal(leave!.option.outcomes[0]!.world, look.world, 'the judge sees no loss in it');
+    assert.equal(after(stay!).where, 'table');
+    assert.equal(after(leave!).where, 'reserves');
+    assert.equal(after(leave!).models.length, unit.models.length);
+    assert.equal(leave!.option.outcomes[0]!.world.bodies.get(unit.id)!.where, 'reserves', 'the judge sees it go too');
     return true;
   }, ability('From Golden Light', 1));
 });
