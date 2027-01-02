@@ -1,0 +1,45 @@
+default lists: 2656 decisions, 333 games; any move 28.5%, all in %
+   today's expert                           same choice  32.3, against today +0.00 (+0.00 to +0.00)     | above the average move +1.02, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  21.5, against today -10.88 (-13.23 to -8.53)   | above the average move -4.84, against today -5.86 (-6.60 to -5.12)
+   the model                                same choice  35.9, against today +3.54 (+1.66 to +5.42)     | above the average move +2.41, against today +1.38 (+0.87 to +1.90)
+   best three of the model, then the judge  same choice  34.0, against today +1.62 (+0.39 to +2.84)     | above the average move +2.24, against today +1.22 (+0.81 to +1.63)
+default lists, APPLY_CHARGE_MOVE: 2070 decisions, 331 games; any move 21.6%, all in %
+   today's expert                           same choice  23.3, against today +0.00 (+0.00 to +0.00)     | above the average move +0.69, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  16.3, against today -6.96 (-9.14 to -4.77)     | above the average move -5.49, against today -6.18 (-6.98 to -5.37)
+   the model                                same choice  27.4, against today +4.11 (+1.76 to +6.45)     | above the average move +2.37, against today +1.68 (+1.03 to +2.33)
+   best three of the model, then the judge  same choice  25.4, against today +2.08 (+0.51 to +3.65)     | above the average move +2.25, against today +1.57 (+1.04 to +2.09)
+default lists, DECLARE_CHARGE: 586 decisions, 271 games; any move 52.7%, all in %
+   today's expert                           same choice  64.3, against today +0.00 (+0.00 to +0.00)     | above the average move +2.20, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  39.6, against today -24.74 (-31.65 to -17.84)  | above the average move -2.54, against today -4.74 (-6.10 to -3.39)
+   the model                                same choice  65.9, against today +1.54 (-0.79 to +3.86)     | above the average move +2.54, against today +0.34 (-0.01 to +0.69)
+   best three of the model, then the judge  same choice  64.3, against today +0.00 (+0.00 to +0.00)     | above the average move +2.20, against today +0.00 (+0.00 to +0.00)
+mixed lists: 5931 decisions, 755 games; any move 29.4%, all in %
+   today's expert                           same choice  33.2, against today +0.00 (+0.00 to +0.00)     | above the average move +0.75, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  26.5, against today -6.71 (-8.38 to -5.04)     | above the average move -3.20, against today -3.94 (-4.33 to -3.56)
+   the model                                same choice  35.7, against today +2.55 (+1.26 to +3.83)     | above the average move +1.44, against today +0.70 (+0.42 to +0.98)
+   best three of the model, then the judge  same choice  33.7, against today +0.49 (-0.30 to +1.28)     | above the average move +1.10, against today +0.35 (+0.14 to +0.56)
+mixed lists, APPLY_CHARGE_MOVE: 4608 decisions, 737 games; any move 22.6%, all in %
+   today's expert                           same choice  25.1, against today +0.00 (+0.00 to +0.00)     | above the average move +0.47, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  20.7, against today -4.38 (-5.92 to -2.84)     | above the average move -3.63, against today -4.11 (-4.52 to -3.69)
+   the model                                same choice  28.9, against today +3.73 (+2.20 to +5.27)     | above the average move +1.38, against today +0.90 (+0.55 to +1.25)
+   best three of the model, then the judge  same choice  25.8, against today +0.63 (-0.39 to +1.64)     | above the average move +0.92, against today +0.45 (+0.18 to +0.72)
+mixed lists, DECLARE_CHARGE: 1323 decisions, 606 games; any move 53.0%, all in %
+   today's expert                           same choice  61.2, against today +0.00 (+0.00 to +0.00)     | above the average move +1.70, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  46.4, against today -14.81 (-19.54 to -10.09)  | above the average move -1.69, against today -3.38 (-4.13 to -2.63)
+   the model                                same choice  59.6, against today -1.59 (-3.65 to +0.48)     | above the average move +1.69, against today -0.01 (-0.28 to +0.26)
+   best three of the model, then the judge  same choice  61.2, against today +0.00 (+0.00 to +0.00)     | above the average move +1.70, against today +0.00 (+0.00 to +0.00)
+units and armies never seen: 1254 decisions, 158 games; any move 30.9%, all in %
+   today's expert                           same choice  32.9, against today +0.00 (+0.00 to +0.00)     | above the average move +0.77, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  27.5, against today -5.34 (-8.68 to -2.00)     | above the average move -2.76, against today -3.53 (-4.33 to -2.73)
+   the model                                same choice  37.3, against today +4.47 (+1.71 to +7.22)     | above the average move +1.68, against today +0.90 (+0.43 to +1.38)
+   best three of the model, then the judge  same choice  34.2, against today +1.36 (-0.40 to +3.11)     | above the average move +1.23, against today +0.46 (+0.13 to +0.80)
+units and armies never seen, APPLY_CHARGE_MOVE: 961 decisions, 157 games; any move 23.8%, all in %
+   today's expert                           same choice  24.8, against today +0.00 (+0.00 to +0.00)     | above the average move +0.62, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  21.5, against today -3.23 (-6.39 to -0.06)     | above the average move -3.17, against today -3.79 (-4.63 to -2.95)
+   the model                                same choice  30.0, against today +5.20 (+1.83 to +8.58)     | above the average move +1.75, against today +1.13 (+0.53 to +1.73)
+   best three of the model, then the judge  same choice  26.5, against today +1.77 (-0.52 to +4.06)     | above the average move +1.22, against today +0.60 (+0.16 to +1.04)
+units and armies never seen, DECLARE_CHARGE: 293 decisions, 129 games; any move 54.1%, all in %
+   today's expert                           same choice  59.4, against today +0.00 (+0.00 to +0.00)     | above the average move +1.27, against today +0.00 (+0.00 to +0.00)
+   first impression                         same choice  47.1, against today -12.29 (-21.67 to -2.91)   | above the average move -1.41, against today -2.68 (-4.15 to -1.21)
+   the model                                same choice  61.4, against today +2.05 (-2.92 to +7.02)     | above the average move +1.43, against today +0.16 (-0.22 to +0.55)
+   best three of the model, then the judge  same choice  59.4, against today +0.00 (+0.00 to +0.00)     | above the average move +1.27, against today +0.00 (+0.00 to +0.00)
