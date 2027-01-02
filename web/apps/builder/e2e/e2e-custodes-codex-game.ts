@@ -843,7 +843,8 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         // AttackAssignmentDialog (Fight — <unit>): its Confirm submits ASSIGN_ATTACKS per weapon + CONFIRM_AND_RESOLVE_ATTACKS
-        const submit = page.locator('.uk-hud-prompt .uk-prompt button[data-uk-submit]:not([disabled])').first();
+        // (the pile-in / consolidate dialogs are answered below: their first submit button is Auto Pile In)
+        const submit = page.locator('.uk-hud-prompt .uk-prompt:not([data-uk-dialog="PileInDialog"]):not([data-uk-dialog="ConsolidateDialog"]) button[data-uk-submit]:not([disabled])').first();
         if (await submit.count()) {
           await submit.click().catch(() => undefined);
           await page.waitForTimeout(300);

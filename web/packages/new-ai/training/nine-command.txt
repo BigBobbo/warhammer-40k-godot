@@ -1,0 +1,9 @@
+0 --slower 1 --pick 0.25 --decay 0.3
+1 --slower 1 --pick 0.25 --decay 0.3
+2 --slower 1 --pick 0.25 --decay 0.3
+3 --slower 1 --pick 0.25 --decay 0.3 --even 0.5
+4 --slower 1 --pick 0.25 --decay 0.3 --even 0.5
+5 --slower 1 --pick 0.25 --decay 0.3 --even 0.5
+6 --slower 1 --decay 0.3 --even 0.5
+7 --slower 1 --pick 0.1 --decay 0.3
+8 --slower 3 --pick 0.25 --decay 0.3
