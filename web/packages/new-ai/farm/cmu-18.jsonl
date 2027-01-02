@@ -68,6 +68,8 @@
 {"seed":19450067,"board":"C","first":"custodes","factions":["marines","marines"],"asCustodes":[62,70],"asOrks":[70,68],"ended":true,"seconds":[50,49]}
 {"seed":19450068,"board":"take_and_hold_vs_reconnaissance_a","first":"orks","factions":["custodes","wolves"],"asCustodes":[58,73],"asOrks":[82,58],"ended":true,"seconds":[26,28]}
 {"seed":19450069,"board":"B","first":"custodes","factions":["custodes","wolves"],"asCustodes":[77,70],"asOrks":[72,79],"ended":true,"seconds":[26,18]}
+{"seed":19450070,"board":"C","first":"orks","factions":["wolves","custodes"],"asCustodes":[72,76],"asOrks":[75,56],"ended":true,"seconds":[34,26]}
+{"seed":19450071,"board":"A","first":"custodes","factions":["orks","marines"],"asCustodes":[43,64],"asOrks":[67,41],"ended":true,"seconds":[35,30]}
 {"seed":19452000,"board":"reconnaissance_vs_reconnaissance_a","first":"orks","factions":["wolves","custodes"],"asCustodes":[49,66],"asOrks":[64,51],"ended":true,"seconds":[34,29]}
 {"seed":19452001,"board":"B","first":"orks","factions":["orks","wolves"],"asCustodes":[68,42],"asOrks":[46,71],"ended":true,"seconds":[36,29]}
 {"seed":19452002,"board":"purge_the_foe_vs_purge_the_foe_c","first":"custodes","factions":["wolves","marines"],"asCustodes":[40,60],"asOrks":[52,75],"ended":true,"seconds":[36,30]}
@@ -134,6 +136,8 @@
 {"seed":19452063,"board":"A","first":"custodes","factions":["custodes","wolves"],"asCustodes":[53,87],"asOrks":[89,36],"ended":true,"seconds":[27,26]}
 {"seed":19452064,"board":"B","first":"custodes","factions":["orks","wolves"],"asCustodes":[85,30],"asOrks":[31,86],"ended":true,"seconds":[35,27]}
 {"seed":19452065,"board":"purge_the_foe_vs_priority_assets_c","first":"orks","factions":["wolves","wolves"],"asCustodes":[77,49],"asOrks":[56,71],"ended":true,"seconds":[33,34]}
+{"seed":19452066,"board":"disruption_vs_reconnaissance_a","first":"custodes","factions":["wolves","orks"],"asCustodes":[76,56],"asOrks":[85,63],"ended":true,"seconds":[80,58]}
+{"seed":19452067,"board":"B","first":"orks","factions":["orks","wolves"],"asCustodes":[84,43],"asOrks":[64,72],"ended":true,"seconds":[37,32]}
 {"seed":19454000,"board":"purge_the_foe_vs_disruption_c","first":"custodes","factions":["marines","wolves"],"asCustodes":[40,49],"asOrks":[53,41],"ended":true,"seconds":[51,47]}
 {"seed":19454001,"board":"A","first":"custodes","factions":["marines","wolves"],"asCustodes":[73,71],"asOrks":[73,67],"ended":true,"seconds":[50,43]}
 {"seed":19454002,"board":"B","first":"custodes","factions":["wolves","custodes"],"asCustodes":[72,42],"asOrks":[44,69],"ended":true,"seconds":[31,31]}
@@ -204,6 +208,8 @@
 {"seed":19454067,"board":"purge_the_foe_vs_reconnaissance_a","first":"orks","factions":["wolves","wolves"],"asCustodes":[40,79],"asOrks":[79,16],"ended":true,"seconds":[41,41]}
 {"seed":19454068,"board":"B","first":"orks","factions":["wolves","wolves"],"asCustodes":[56,72],"asOrks":[65,62],"ended":true,"seconds":[23,19]}
 {"seed":19454069,"board":"C","first":"orks","factions":["orks","orks"],"asCustodes":[80,47],"asOrks":[41,88],"ended":true,"seconds":[32,46]}
+{"seed":19454070,"board":"A","first":"custodes","factions":["marines","orks"],"asCustodes":[36,73],"asOrks":[75,52],"ended":true,"seconds":[51,47]}
+{"seed":19454071,"board":"take_and_hold_vs_take_and_hold_b","first":"orks","factions":["wolves","marines"],"asCustodes":[24,41],"asOrks":[64,18],"ended":true,"seconds":[31,33]}
 {"seed":19456000,"board":"B","first":"custodes","factions":["marines","wolves"],"asCustodes":[66,71],"asOrks":[61,67],"ended":true,"seconds":[33,33]}
 {"seed":19456001,"board":"C","first":"orks","factions":["marines","wolves"],"asCustodes":[47,72],"asOrks":[62,69],"ended":true,"seconds":[39,37]}
 {"seed":19456002,"board":"disruption_vs_reconnaissance_a","first":"orks","factions":["wolves","custodes"],"asCustodes":[77,58],"asOrks":[56,76],"ended":true,"seconds":[52,63]}
@@ -278,3 +284,5 @@
 {"seed":19456071,"board":"priority_assets_vs_priority_assets_a","first":"custodes","factions":["orks","marines"],"asCustodes":[75,81],"asOrks":[73,75],"ended":true,"seconds":[48,46]}
 {"seed":19456072,"board":"disruption_vs_reconnaissance_b","first":"orks","factions":["wolves","custodes"],"asCustodes":[71,56],"asOrks":[50,78],"ended":true,"seconds":[28,31]}
 {"seed":19456073,"board":"C","first":"custodes","factions":["orks","marines"],"asCustodes":[74,35],"asOrks":[48,74],"ended":true,"seconds":[15,15]}
+{"seed":19456074,"board":"A","first":"custodes","factions":["custodes","wolves"],"asCustodes":[80,80],"asOrks":[82,74],"ended":true,"seconds":[39,36]}
+{"seed":19456075,"board":"B","first":"custodes","factions":["wolves","wolves"],"asCustodes":[10,77],"asOrks":[73,2],"ended":true,"seconds":[22,20]}
