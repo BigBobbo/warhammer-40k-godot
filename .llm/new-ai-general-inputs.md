@@ -658,6 +658,18 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - **Lesson and exam games lost to memory: cause found and mended** (helper 8 and I, independently). The sight grid of a board (`gridOf`, kept for the next game on the same board) held the table of the first game on it, and through it every position and card worked out in that game: memory grew from game to game (after clearing up, over five games: 208 to 349 MB, and 155 to 414 MB of number tables outside the heap). The grid now keeps only the walls. Five games replayed: byte for byte the same, memory flat, peak 1.8 GB for 2.5. Test: "a finished game can be forgotten". The kills themselves (4 to 5 GB) did not come back in two replays, so that this was their whole cause is not proven. Lessons and exams made before this lost some games, mostly long ones; check 3 of charge runs on the old code and can lose some too.
 - **Check 4 of charge: passed.** 60 of 60 full games clean (above); web unit tests 761, engine 5,459, new AI 228, none failed; types, lint and build pass. Not seen in the browser: the web game does not have this model.
 - **Command, first trial (not the exam):** 10,264 decisions of 922 lesson games, each examined by a run that never saw its game: same choice as the harder thinking 55.2% against 45.3% for today's expert (+9.9 points, 8.7 to 11.1), win chance +0.53% (0.36 to 0.70). Best in the Command phase itself (+12.8 points, +1.20%); no better in reactions (-0.19%) and in the questions of the cards (-0.28%).
+  Settings tried on the same lessons (03:13 UTC; the model alone against today's expert, all with `--slower 1 --decay 0.3` unless said; same choice in points, win chance):
+
+  | | Same choice | Win chance | Reactions, win chance | Questions of the cards, win chance |
+  |---|---|---|---|---|
+  | as it is | +9.9 | +0.53% | -0.19% | -0.28% |
+  | pick 0.1 | +13.9 | +0.65% | +0.04% | +0.18% |
+  | pick 0.25 | +14.5 | +0.66% | +0.11% | +0.23% |
+  | every decision weighs more evenly (even 0.5) | +11.8 | +0.67% | +0.20% | +0.22% |
+  | decay 1 | +10.3 | +0.54% | -0.28% | -0.18% |
+  | new parts learn three times as slowly | +10.9 | +0.58% | +0.10% | -0.24% |
+
+  With the judge picking among the best three it gives some away (+0.27% to +0.40%), all of it in reactions (-0.62% to -0.81%). Next: pick and even together, then on the full lessons.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
