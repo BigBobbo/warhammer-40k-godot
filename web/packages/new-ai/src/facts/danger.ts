@@ -26,17 +26,16 @@ export class DangerGrid {
   private readonly blocked = new Map<number, Uint8Array>();
   private readonly maps = new Map<string, Uint8Array>();
   private readonly reached = new Map<string, Uint16Array[]>();
-  /** Not the table itself: a grid outlives its game (`boards`), and the table holds on to everything worked out about that game. */
-  private readonly blockers: ReturnType<Table['blockers']>;
+  private readonly table: Table;
 
   constructor(table: Table) {
-    this.blockers = table.blockers();
+    this.table = table;
     this.w = Math.ceil(table.width / PX);
     this.h = Math.ceil(table.height / PX);
     const groups = new Map<string, number>();
     const cells = this.w * this.h;
     const inGroup: Uint8Array[] = [];
-    for (const p of this.blockers) {
+    for (const p of table.blockers()) {
       if (!p.area && !p.dense) continue;
       const inside = new Uint8Array(cells);
       for (let c = 0; c < cells; c++) if (inPolygon(this.middle(c), p.poly)) inside[c] = 1;
@@ -110,7 +109,7 @@ export class DangerGrid {
     let b = this.blocked.get(key);
     if (!b) {
       b = new Uint8Array(this.w * this.h);
-      for (const p of this.blockers) {
+      for (const p of this.table.blockers()) {
         if (p.area || !p.dense) continue;
         const pad = (key / 2) * PX;
         for (let j = Math.max(0, Math.floor((p.y0 - pad) / PX)); j <= Math.min(this.h - 1, Math.floor((p.y1 + pad) / PX)); j++) {
