@@ -702,6 +702,18 @@ and the start of every new net's position part). `general-judge-2` stays where i
   One pair of 7,273 did not end (deployment, both sides; above) and is left out. No crash in any run.
 - **So charge has passed all four checks. It is not in the game:** that is the user's decision, after the match of all models that pass together.
 - **Shooting, how much there is to win, more games (06:25 UTC; 719 decisions, 37 games, 8 throws):** chosen on 7 throws +0.07% a decision (-0.10 to +0.24); own shooting +0.04%, overwatch +0.14%. Small for each decision, but there are far more shooting decisions in a game than charges, so it cannot be called nothing yet: the lessons go on to the goal as agreed.
+- **The exams of command, shooting and fight, fixed 2 January 06:55 UTC, before any of their games is played:** the judge of the lessons, two throws (`--dice=2`), only moves the phase itself offers (`--mix=3,3,0`), on the code of that phase's lessons plus the memory fix (danger.ts of ad63449e6).
+
+  | | Mixed (must pass) | Default (`--default`) | Unseen (`--exam`) | Share of the questions |
+  |---|---|---|---|---|
+  | command, d9f2524be | `cox-20` 25,800,000, `cox-23` 25,820,000, `cox-16` 25,840,000 | `cod-25` 26,000,000 | `cou-22` 26,050,000 | 0.3 |
+  | shooting, d9f2524be | `shx-29` 21,800,000, `shx-11` 21,820,000, `shx-28` 21,840,000, `shx-9` 21,860,000 | `shd-27` 22,000,000 | `shu-2` 22,050,000 | 0.2 |
+  | fight, 8b9440f5a | `fix-26` 23,800,000, `fix-19` 23,820,000, `fix-5` 23,840,000, `fix-8` 23,860,000, `fix-24` 23,880,000 | `fid-17` 24,000,000 | `fiu-18` 24,050,000 | 0.5 |
+
+  Aim: 5,000 questions on mixed lists that are no tie, for each phase. Each exam is opened once, with one candidate fixed in writing first. Check 2 is passed when on mixed lists the model's first pick is the harder thinking's more often than that of today's expert (95% range above 0), as for charge. What is played after that stays unopened for a second try.
+- Shooting, how much there is to win (06:47 UTC; 871 decisions, 47 games): chosen on 7 throws +0.21% a decision (0.04 to 0.38). There is something to win.
+- Trials on more lessons (06:47 UTC; pick 0.25, decay 1; the model alone against today's expert): fight 14,577 questions +3.1 points (2.2 to 3.9), win chance +0.33% (0.17 to 0.49); shooting 18,472 questions +3.9 points (3.2 to 4.6), +0.05% (-0.08 to +0.18), own shooting +1.0 points (0.2 to 1.8), +0.10% (-0.02 to +0.22). Both better than with half the lessons.
+- Other crowded armies (`scripts/crowded.ts`, the version players have with the mended setup): 102 set up, none stuck.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
