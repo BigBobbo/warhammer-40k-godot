@@ -15,6 +15,7 @@
 {"seed":21770514,"board":"A","first":"custodes","factions":["custodes","orks"],"asCustodes":[48,73],"asOrks":[76,38],"ended":true,"seconds":[58,67]}
 {"seed":21770515,"board":"B","first":"custodes","factions":["orks","orks"],"asCustodes":[82,52],"asOrks":[70,52],"ended":true,"seconds":[23,19]}
 {"seed":21770516,"board":"disruption_vs_priority_assets_c","first":"custodes","factions":["custodes","marines"],"asCustodes":[66,70],"asOrks":[75,61],"ended":true,"seconds":[37,29]}
+{"seed":21770517,"board":"disruption_vs_priority_assets_a","first":"orks","factions":["orks","custodes"],"asCustodes":[60,35],"asOrks":[27,74],"ended":true,"seconds":[19,20]}
 {"seed":21772500,"board":"A","first":"custodes","factions":["orks","orks"],"asCustodes":[71,56],"asOrks":[64,74],"ended":true,"seconds":[32,26]}
 {"seed":21772501,"board":"disruption_vs_priority_assets_b","first":"custodes","factions":["custodes","orks"],"asCustodes":[77,37],"asOrks":[64,53],"ended":true,"seconds":[17,17]}
 {"seed":21772502,"board":"C","first":"orks","factions":["custodes","marines"],"asCustodes":[57,85],"asOrks":[82,75],"ended":true,"seconds":[28,26]}
@@ -37,6 +38,7 @@
 {"seed":21772519,"board":"B","first":"orks","factions":["marines","orks"],"asCustodes":[75,67],"asOrks":[44,85],"ended":true,"seconds":[31,31]}
 {"seed":21772520,"board":"disruption_vs_disruption_c","first":"orks","factions":["orks","custodes"],"asCustodes":[54,86],"asOrks":[84,40],"ended":true,"seconds":[24,24]}
 {"seed":21772521,"board":"A","first":"custodes","factions":["custodes","custodes"],"asCustodes":[82,80],"asOrks":[82,80],"ended":true,"seconds":[17,17]}
+{"seed":21772522,"board":"B","first":"custodes","factions":["custodes","custodes"],"asCustodes":[74,82],"asOrks":[68,68],"ended":true,"seconds":[23,18]}
 {"seed":21774500,"board":"C","first":"orks","factions":["custodes","custodes"],"asCustodes":[72,81],"asOrks":[66,72],"ended":true,"seconds":[21,17]}
 {"seed":21774501,"board":"priority_assets_vs_reconnaissance_a","first":"custodes","factions":["marines","marines"],"asCustodes":[68,86],"asOrks":[90,63],"ended":true,"seconds":[20,23]}
 {"seed":21774502,"board":"purge_the_foe_vs_disruption_b","first":"orks","factions":["custodes","orks"],"asCustodes":[60,79],"asOrks":[69,74],"ended":true,"seconds":[50,46]}
@@ -58,6 +60,8 @@
 {"seed":21774518,"board":"C","first":"custodes","factions":["marines","orks"],"asCustodes":[27,90],"asOrks":[81,32],"ended":true,"seconds":[15,15]}
 {"seed":21774519,"board":"A","first":"orks","factions":["orks","custodes"],"asCustodes":[87,27],"asOrks":[32,87],"ended":true,"seconds":[26,26]}
 {"seed":21774520,"board":"B","first":"orks","factions":["custodes","custodes"],"asCustodes":[77,83],"asOrks":[73,60],"ended":true,"seconds":[16,14]}
+{"seed":21774521,"board":"C","first":"custodes","factions":["custodes","marines"],"asCustodes":[80,45],"asOrks":[56,76],"ended":true,"seconds":[13,12]}
+{"seed":21774522,"board":"A","first":"orks","factions":["marines","custodes"],"asCustodes":[47,59],"asOrks":[36,74],"ended":true,"seconds":[19,16]}
 {"seed":21776500,"board":"B","first":"custodes","factions":["marines","custodes"],"asCustodes":[76,56],"asOrks":[79,79],"ended":true,"seconds":[24,17]}
 {"seed":21776501,"board":"C","first":"orks","factions":["custodes","marines"],"asCustodes":[72,34],"asOrks":[28,79],"ended":true,"seconds":[11,12]}
 {"seed":21776502,"board":"A","first":"orks","factions":["custodes","custodes"],"asCustodes":[50,85],"asOrks":[88,39],"ended":true,"seconds":[17,15]}
@@ -83,3 +87,4 @@
 {"seed":21776522,"board":"C","first":"orks","factions":["custodes","orks"],"asCustodes":[77,71],"asOrks":[79,75],"ended":true,"seconds":[20,16]}
 {"seed":21776523,"board":"A","first":"custodes","factions":["custodes","marines"],"asCustodes":[83,88],"asOrks":[83,85],"ended":true,"seconds":[31,33]}
 {"seed":21776524,"board":"B","first":"custodes","factions":["marines","orks"],"asCustodes":[58,85],"asOrks":[75,71],"ended":true,"seconds":[24,22]}
+{"seed":21776525,"board":"C","first":"custodes","factions":["custodes","custodes"],"asCustodes":[71,82],"asOrks":[86,48],"ended":true,"seconds":[18,16]}
