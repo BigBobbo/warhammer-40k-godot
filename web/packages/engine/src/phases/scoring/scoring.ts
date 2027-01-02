@@ -27,6 +27,8 @@ import { MAX_BATTLE_ROUNDS, Phase, UnitStatus } from '../../state/schema.ts';
 import { checkAttachedUnitCoherency, oneGroup } from '../../rules/coherency.ts';
 import { freeLeaders } from '../../rules/free-leaders.ts';
 import { modelDistanceInches } from '../../rules/transports.ts';
+import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/attached.ts';
+import { inEngagementRange } from '../../rules/movetypes/common.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
 import { countDestroyedUnitsThisRound } from '../../missions/kills.ts';
@@ -498,29 +500,60 @@ function handleRemoveModelForCoherency(ctx: EngineContext, state: State, action:
 
 // ── Acrobatic Escape / end-of-turn redeploy (ability-name rules) ────────
 
-/** ScoringPhase._is_unit_within_distance_of_enemies (edge-to-edge, alive models). */
-function unitWithinDistanceOfEnemies(state: State, unit: Dict, unitId: string, inches: number): boolean {
+// GODOT DEFECT REPOSITION-ATTACHED: "this unit" placed into strategic reserves is the whole attached unit (19.01: "An
+// attached unit is a single unit for all rules purposes"); Godot takes only the unit that carries the ability, and counts
+// an enemy that is not on the table (no position) as standing in the board's corner.
+
+/** The units that leave together with this one: its attached unit. A leader whose unit is destroyed is its own (19.05). */
+function leavingWith(ctx: EngineContext, state: State, unitId: string): string[] {
+  if (godotDefect(ctx, 'REPOSITION-ATTACHED')) return [unitId];
   const all = (state.units ?? {}) as Dict;
-  const owner = Math.trunc(Number(unit.owner ?? 0));
+  return (attachedUnitComponentIds(attachedUnitTargetId(unitId, state as Dict), state as Dict) as unknown[]).map(String)
+    .filter((id) => (all[id]?.status ?? 0) == UnitStatus.DEPLOYED && ((all[id].models ?? []) as Dict[]).some(alive));
+}
+
+/** ScoringPhase._is_unit_within_distance_of_enemies (edge-to-edge, alive models). `near`: when two models count as close. */
+function unitWithinDistanceOfEnemies(ctx: EngineContext, state: State, unitId: string, near: (m: Dict, enemy: Dict) => boolean): boolean {
+  const all = (state.units ?? {}) as Dict;
+  // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
+  const fixed = !godotDefect(ctx, 'REPOSITION-ATTACHED');
+  const owner = Math.trunc(Number(all[unitId].owner ?? 0));
+  const group = leavingWith(ctx, state, unitId);
+  const mine = group.flatMap((id) => (all[id].models ?? []) as Dict[]).filter(alive);
   for (const otherId of Object.keys(all)) {
-    if (otherId === unitId) continue;
+    if (group.includes(otherId)) continue;
     const other = all[otherId];
     if (Math.trunc(Number(other.owner ?? 0)) === owner) continue;
-    if (!((other.models ?? []) as Dict[]).some(alive)) continue;
-    for (const m1 of (unit.models ?? []) as Dict[]) {
-      if (!alive(m1)) continue;
-      for (const m2 of (other.models ?? []) as Dict[]) {
-        if (!alive(m2)) continue;
-        if (modelDistanceInches(m1, m2) <= inches) return true;
-      }
+    for (const m2 of (other.models ?? []) as Dict[]) {
+      if (!alive(m2) || (fixed && !m2.position)) continue;
+      for (const m1 of mine) if (near(m1, m2)) return true;
     }
   }
   return false;
 }
 
+/** What placing these units into reserves writes, besides what the effect's own changes say of the one that has it. */
+function alsoLeaving(state: State, ids: readonly string[], unitId: string, flag: string): Change[] {
+  const all = (state.units ?? {}) as Dict;
+  return ids.flatMap((id): Change[] => [
+    ...(id === unitId ? [] : [{ op: 'set', path: `units.${id}.status`, value: UnitStatus.IN_RESERVES } as Change, { op: 'set', path: `units.${id}.flags.${flag}`, value: true } as Change]),
+    { op: 'set', path: `units.${id}.reserve_type`, value: 'strategic_reserves' } as Change,
+    ...((all[id].models ?? []) as Dict[]).map((_m, i) => ({ op: 'set', path: `units.${id}.models.${i}.position`, value: null }) as Change),
+  ]);
+}
+
+/** Who leaves, for one end of turn: every unit that has the ability, once for each attached unit. */
+const repeated = (ctx: EngineContext, state: State, taken: Set<string>, unitId: string): boolean => {
+  const group = leavingWith(ctx, state, unitId);
+  if (group.some((id) => taken.has(id))) return true;
+  for (const id of group) taken.add(id);
+  return false;
+};
+
 /** ScoringPhase._get_acrobatic_escape_vanish_eligible: the NON-active player's deployed Acrobatic Escape units ≥3" from enemies. */
 export function acrobaticEscapeVanishEligible(ctx: EngineContext, state: State, player: number): Array<{ unit_id: string; unit_name: string; player: number }> {
   const out: Array<{ unit_id: string; unit_name: string; player: number }> = [];
+  const taken = new Set<string>();
   const opponent = opponentOf(player);
   const all = (state.units ?? {}) as Dict;
   for (const unitId of Object.keys(all)) {
@@ -530,10 +563,11 @@ export function acrobaticEscapeVanishEligible(ctx: EngineContext, state: State, 
     if (!((unit.models ?? []) as Dict[]).some(alive)) continue;
     if ((unit.status ?? 0) != UnitStatus.DEPLOYED) continue;
     const name = String(unit.meta?.name ?? unitId);
-    if (unitWithinDistanceOfEnemies(state, unit, unitId, 3.0)) {
+    if (unitWithinDistanceOfEnemies(ctx, state, unitId, (a, b) => modelDistanceInches(a, b) <= 3.0)) {
       ctx.logger.info(`ScoringPhase: ACROBATIC ESCAPE: ${name} is within 3" of enemies — cannot vanish`);
       continue;
     }
+    if (repeated(ctx, state, taken, unitId)) continue;
     out.push({ unit_id: unitId, unit_name: name, player: opponent });
   }
   return out;
@@ -542,6 +576,7 @@ export function acrobaticEscapeVanishEligible(ctx: EngineContext, state: State, 
 /** ScoringPhase._get_end_turn_redeploy_eligible. */
 export function endTurnRedeployEligible(ctx: EngineContext, state: State, player: number): Array<{ unit_id: string; unit_name: string; player: number; ability_name: string }> {
   const out: Array<{ unit_id: string; unit_name: string; player: number; ability_name: string }> = [];
+  const taken = new Set<string>();
   const opponent = opponentOf(player);
   const all = (state.units ?? {}) as Dict;
   for (const unitId of Object.keys(all)) {
@@ -556,10 +591,13 @@ export function endTurnRedeployEligible(ctx: EngineContext, state: State, player
         ctx.logger.info(`ScoringPhase: END-TURN REDEPLOY: ${name} already used ${def.ability_name} this battle`);
         continue;
       }
-      if (unitWithinDistanceOfEnemies(state, unit, unitId, def.distance_check)) {
+      // GODOT DEFECT ER-ONE-INCH (copied): "within Engagement Range" measured as 1". Fixed (03.04): 2" horizontally and 5" vertically.
+      const engaged = godotDefect(ctx, 'ER-ONE-INCH') ? (a: Dict, b: Dict) => modelDistanceInches(a, b) <= def.distance_check : (a: Dict, b: Dict) => inEngagementRange(a, b);
+      if (unitWithinDistanceOfEnemies(ctx, state, unitId, engaged)) {
         ctx.logger.info(`ScoringPhase: END-TURN REDEPLOY: ${name} is within Engagement Range — cannot use ${def.ability_name}`);
         continue;
       }
+      if (repeated(ctx, state, taken, unitId)) continue;
       out.push({ unit_id: unitId, unit_name: name, player: opponent, ability_name: def.ability_name });
       break;
     }
@@ -576,6 +614,8 @@ function handleAcrobaticEscapeVanish(ctx: EngineContext, state: State, action: A
     ? [
         { op: 'set', path: `units.${unitId}.status`, value: UnitStatus.IN_RESERVES },
         { op: 'set', path: `units.${unitId}.flags.acrobatic_escape_reserves`, value: true },
+        // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
+        ...(godotDefect(ctx, 'REPOSITION-ATTACHED') ? [] : alsoLeaving(state, leavingWith(ctx, state, unitId), unitId, 'acrobatic_escape_reserves')),
       ]
     : [];
   ctx.logger.info(vanish ? `ScoringPhase: ACROBATIC ESCAPE: ${name} vanishing from battlefield — moving to reserves` : `ScoringPhase: ACROBATIC ESCAPE: ${name} declined vanish — staying on battlefield`);
@@ -606,6 +646,8 @@ function handleEndTurnRedeploy(ctx: EngineContext, state: State, action: Action,
       { op: 'set', path: `units.${unitId}.status`, value: UnitStatus.IN_RESERVES },
       { op: 'set', path: `units.${unitId}.reserve_type`, value: 'strategic_reserves' },
       { op: 'set', path: `units.${unitId}.flags.strategic_reserves_redeploy`, value: true },
+      // GODOT DEFECT REPOSITION-ATTACHED: the whole attached unit (see above)
+      ...(godotDefect(ctx, 'REPOSITION-ATTACHED') ? [] : alsoLeaving(state, leavingWith(ctx, state, unitId), unitId, 'strategic_reserves_redeploy')),
     ];
     markOncePerBattleUsed(state, tx, unitId, abilityName);
   } else {
