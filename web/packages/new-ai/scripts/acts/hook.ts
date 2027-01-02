@@ -1,6 +1,6 @@
 // What a phase's lessons need from the phase itself: which decision is worth a lesson, and which moves to try (scripts/acts.ts does the rest).
 import type { Decision } from '@w40k/net';
-import type { Look, Option, Seat } from '../../src/index.ts';
+import type { ExpertTeam, Look, Option, Seat } from '../../src/index.ts';
 import type { World } from '../../src/facts/world.ts';
 import type { ActCard, ActPhase, Plan } from '../../src/models/general-action.ts';
 
@@ -29,7 +29,11 @@ export interface Ask {
  */
 export interface Move { readonly from: string; readonly plan: Plan; readonly option: Option; readonly now: number }
 /** `type`: the kind of decision, for the tables of the exam; `listed`: how many moves the model's list has here. */
-export interface Lesson { readonly type: string; readonly unit: string | null; readonly listed: number; readonly moves: readonly Move[] }
+export interface Lesson {
+  readonly type: string; readonly unit: string | null; readonly listed: number; readonly moves: readonly Move[];
+  /** Parts the seat that is taught plays every one of these moves out with, in place of today's. */
+  readonly experts?: Partial<ExpertTeam>;
+}
 
 export interface Hook {
   readonly phase: ActPhase;
