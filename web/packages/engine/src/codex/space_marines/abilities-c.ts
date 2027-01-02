@@ -40,6 +40,7 @@ import { unitHasDeepStrike, unitHasScout } from '../../phases/setup/queries.ts';
 import { rollVariableCharacteristic } from '../../rules/dice.ts';
 import type { DiceRng } from '../../rules/dice.ts';
 import { canEmbark } from '../../rules/transports.ts';
+import { inEngagementRange } from '../../rules/movetypes/common.ts';
 import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { applyStateChanges } from '../../core/diff.ts';
@@ -1562,7 +1563,10 @@ export function engagedModelCount(env: HookEnv, unitId: string, enemyId: string)
   for (const gid of group(env, unitId)) {
     for (const m of unit(env, gid).models ?? []) {
       if (!truthy(m.alive ?? true) || m.position === null || m.position === undefined) continue;
-      if (unitDistanceInches({ models: [m] }, e) <= 1.0 + 0.001) n += 1;
+      // GODOT DEFECT ER-ONE-INCH (copied): an engaged model measured as within 1". Fixed (03.04): 2" horizontally and 5" vertically.
+      const engaged = godotDefect(env.ctx, 'ER-ONE-INCH') ? unitDistanceInches({ models: [m] }, e) <= 1.0 + 0.001
+        : (e.models ?? []).some((x: Dict) => truthy(x.alive ?? true) && x.position && inEngagementRange(m, x));
+      if (engaged) n += 1;
     }
   }
   return n;

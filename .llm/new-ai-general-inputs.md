@@ -615,6 +615,34 @@ and the start of every new net's position part). `general-judge-2` stays where i
   four settings as written down at 16:50 UTC, with the same rule. They are played on the newest main branch, the same code on both sides. Once 30,000 decisions are in, most of the lesson machines go on with the other phases and the exams; the candidate is trained on every charge lesson there is.
 - 23:30 UTC: `charge-trial-2` is trained (20,769 decisions of 2,009 games; helper 17, b41cb5fed). Trial matches, 100 minutes on two machines a setting, mixed lists, whole games, against the player version on the same code: `ck-k3-*` (helpers 3, 4), `ck-k1-*` (6, 7),
   `ck-k6-*` (15, 21), `ck-j3-*` (10, 13; the judge has the last word on declaring). Every setting plays the same seeds: 19,000,000 on its first machine, 19,020,000 on its second. All finished games are counted once all are in. Rule as written down at 16:50 UTC.
+- 23:40 UTC: 27,214 decisions of 3,024 games. Helpers 24 (fight), 25 (command), 27 (shooting) and 28 (`cnx-28`, seeds 34,820,000) leave the charge lessons; 5, 8, 9, 14, 16, 18 go on until 30,000 are in.
+- 2 January 00:05 UTC: 29,636 decisions of 3,272 games plus the last hand-ins; the six machines left move on: exams `cnx-9` (34,840,000), `cnx-14` (34,860,000), `cnd-16` (35,000,000), `cnu-18` (35,050,000) on ccd5441a0; fight lessons `fil-5` (23,260,000) and `fil-8` (23,280,000).
+- **The day in the lists.** A made army list carries the day it was made, so its print changes at midnight and the dealing scripts refused every game of the day before. Mended in 419d68ab4 (`sameLists`): cherry-pick it on every frozen commit before dealing there.
+- **Shooting, "what's missing" result** (`shw-11`, `shw-19`, `shw-26`, 2 January 00:10 UTC; 74 decisions with both kinds from 15 games, eight throws each): best random minus best listed -0.3% (-0.8 to +0.2); random clearly better in 16%, clearly worse in 16%.
+  By the rule the list stays, and training for shooting is allowed. Not shooting at all is worth -0.9% (-1.3 to -0.5), today's first picks +0.3% (+0.2 to +0.4).
+- **Trial trainings `trial-c3-*`** (helper 17, 24,512 decisions of 2,704 lesson games, each examined by a net that never saw the game; against today's expert with its nudges): win chance of the first pick +0.44% (base), +0.49% (`--decay 0.3`), +0.25% (`--pick 0.5`);
+  same choice as the harder thinking +0.5, +0.8 (0.1 to 1.4) and +2.9 points (2.3 to 3.5). `--wide` had no effect: with `--start` the size is the judge's. A last round `trial-c4-*` tries mixtures of the two. No exam game was touched.
+- **Trial trainings `trial-c4-*`** (31,127 decisions of 3,418 lesson games; against today's expert): win chance of the first pick / same choice in points: `--decay 1` +0.51% / +0.5, `--pick 0.1 --decay 0.3` +0.46% / +2.5, `--pick 0.25 --decay 0.3` +0.36% / +2.8, `--lr 3e-4` +0.45% / +0.4,
+  `--batch 256` +0.40% / +0.3.
+- **The charge candidate, fixed 2 January 01:10 UTC, before any exam game (`cnx`, `cnd`, `cnu`) was opened:** nine nets on every `cn-*` lesson with the settings of `training/nine-charge.txt` (a little of `--pick` keeps the whole win chance and agrees with the harder thinking more often),
+  job `charge-candidate-1`. How many ends go to the judge and who says who declares: from `ck-*`, by the rule of 16:50 UTC.
+- 01:20 UTC: the candidate is trained (36,273 decisions of 3,418 games, 28,180 to learn from, helper 17, 90fdf8572) and is `weights/general-charge-1.json`.
+- **The exam of the charge candidate, fixed 01:25 UTC, before any of its games was opened:** every `cnx-*`, `cnd-*`, `cnu-*` file handed in by 02:10 UTC (at 01:19: 6,761, 2,327 and 1,206 questions), once, with `general-charge-1`, dealt on ccd5441a0 + 419d68ab4. Questions whose answers all
+  came to the same are left out, for the model and for today's expert alike. Check 2 is passed when, on the mixed lists, the model's first pick is the same as the harder thinking's more often than that of today's expert with its nudges (95% range above 0); the win chance of the picks,
+  "declare or not" and the end of the move apart, and the two other groups are reported beside it. Exam games handed in later are kept unread, for a second try if one is needed.
+- **Trial matches `ck-*`, result (01:35 UTC; the first trial model `charge-trial-2` against the player version, mixed lists, every finished game, all games ended):**
+
+  | Ends to the judge, who declares | Games | Wins | Points a game |
+  |---|---|---|---|
+  | 3, the model alone | 1,464 | 52.4% (50.7 to 54.1) | +2.8 (2.0 to 3.6) |
+  | 1, the model alone | 1,176 | 54.1% (52.3 to 56.1) | +3.0 (2.1 to 3.9) |
+  | 6, the model alone | 1,396 | 51.7% (50.0 to 53.4) | +2.5 (1.7 to 3.2) |
+  | 3, the judge declares | 1,392 | 53.2% (51.5 to 54.8) | +1.6 (0.8 to 2.4) |
+
+  The best leads 3 ends / model alone by 0.2 points (on the same seeds 0.0, -0.9 to +1.0), less than 0.3, so by the rule of 16:50 UTC it stays at **3 ends, the model alone declares**: `+charge:weights/general-charge-1.json:3:1`.
+- **Check 3 of charge, fixed 01:40 UTC, before its first game:** that version against the player version, whole games, the same frozen code for both (the commit of this note), two runs of 90 minutes a machine:
+  `cm-*` mixed lists on helpers 3, 4, 6, 7, 10, 13, 15, 1, 9, 14, 28 (seeds 19,100,000 + 20,000 each in this order; second run + 500), aim 13,000 games; `cmd-*` the two default lists on 16 and 21 (19,400,000; 19,420,000); `cmu-*` unseen units and army (`--lists=exam`) on 18 and 17 (19,450,000; 19,470,000).
+  All finished games are counted, once all are in. Passed by rule D36: on the mixed lists the 95% range of wins above 50%, or the range of points above 0 with wins at least half; not clearly worse on the default lists; the unseen group is reported.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
