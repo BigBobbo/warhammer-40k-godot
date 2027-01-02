@@ -63,8 +63,8 @@ export interface ActCard {
   readonly kinds: readonly string[];
   /** Numbers about the move only this phase has. Never a worth of it: no bonus, no nudge, no judge. */
   readonly more: readonly ActNumber[];
-  /** Also show what the move changes about the battle card (Command Points, points, mission cards held). Off unless the user has said yes to it. */
-  readonly battle: boolean;
+  /** The numbers of the battle card whose change by the move is shown as well, by name; empty: none. Only what the user has said yes to. */
+  readonly battle: readonly string[];
   readonly actOf: (s: Sight, p: Plan) => Act;
 }
 
@@ -112,7 +112,7 @@ export const actNumbers = (c: ActCard): ActNumber[] => [
   ...c.kinds.map((k): ActNumber => ({ name: `act.kind.${k}`, group: 5, what: `it is of the kind "${k}"` })), ...OWN,
   ...moving().map((name): ActNumber => ({ name, group: 5, what: 'as for the movement model' })),
   ...c.more.map((m) => ({ ...m, name: `act.${m.name}` })),
-  ...(c.battle ? NAMES.battle.map((n): ActNumber => ({ name: `change.${n}`, group: 4, what: 'how much the move changes this number of the battle card' })) : []),
+  ...c.battle.map((n): ActNumber => ({ name: `change.${n}`, group: 4, what: 'how much the move changes this number of the battle card' })),
 ];
 
 const exactOf = new WeakMap<Body, Body>();
@@ -140,6 +140,8 @@ export class ActReader {
   private readonly units = new Map<string, UnitCard>();
   private readonly movers = new Map<string, GeneralReader>();
   private readonly still: number;
+  /** Where on the battle card the numbers of card.battle are. */
+  private readonly shown: readonly number[];
 
   /** `sight` must be read exactly (exactly()). */
   constructor(sight: Sight, card: ActCard) {
@@ -149,6 +151,11 @@ export class ActReader {
     this.now = dealer(w);
     this.sides = [this.now.side(sight.seat), this.now.side(other(sight.seat))];
     for (const s of this.sides) for (const u of s.units) this.units.set(u.body.id, u);
+    this.shown = card.battle.map((n) => {
+      const i = NAMES.battle.indexOf(n);
+      if (i < 0) throw new Error(`${card.phase}: no such number on the battle card: ${n}`);
+      return i;
+    });
     if (MOVE_NAMES.length === 0) { const b = w.bodies.values().next().value!; new GeneralReader(w, b, this.now).read(b, 'STAY', false, { guns: 'none', charge: false }); }
     this.still = moving().length;
     this.names = actNumbers(card).map((x) => x.name);
@@ -176,7 +183,7 @@ export class ActReader {
       ...(moved ? this.mover(before.body).read(after.body, 'NORMAL', false, { guns: 'none', charge: false }).move.slice(-this.still) : new Array<number>(this.still).fill(0)),
       ...card.more.map((m) => act.more?.[m.name] ?? 0),
     ];
-    if (card.battle) { const was = this.sides[0].battle; (same ? was : then.side(s).battle).forEach((x, i) => numbers.push(x - was[i]!)); }
+    if (this.shown.length > 0) { const was = this.sides[0].battle; const is = same ? was : then.side(s).battle; for (const i of this.shown) numbers.push(is[i]! - was[i]!); }
     return { unit: act.unit, before, after, targets, act: Float32Array.from(numbers, (x) => (Number.isFinite(x) ? x : 0)) };
   }
 
