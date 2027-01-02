@@ -627,6 +627,9 @@ and the start of every new net's position part). `general-judge-2` stays where i
 - **The charge candidate, fixed 2 January 01:10 UTC, before any exam game (`cnx`, `cnd`, `cnu`) was opened:** nine nets on every `cn-*` lesson with the settings of `training/nine-charge.txt` (a little of `--pick` keeps the whole win chance and agrees with the harder thinking more often),
   job `charge-candidate-1`. How many ends go to the judge and who says who declares: from `ck-*`, by the rule of 16:50 UTC.
 - 01:20 UTC: the candidate is trained (36,273 decisions of 3,418 games, 28,180 to learn from, helper 17, 90fdf8572) and is `weights/general-charge-1.json`.
+- **The exam of the charge candidate, fixed 01:25 UTC, before any of its games was opened:** every `cnx-*`, `cnd-*`, `cnu-*` file handed in by 02:10 UTC (at 01:19: 6,761, 2,327 and 1,206 questions), once, with `general-charge-1`, dealt on ccd5441a0 + 419d68ab4. Questions whose answers all
+  came to the same are left out, for the model and for today's expert alike. Check 2 is passed when, on the mixed lists, the model's first pick is the same as the harder thinking's more often than that of today's expert with its nudges (95% range above 0); the win chance of the picks,
+  "declare or not" and the end of the move apart, and the two other groups are reported beside it. Exam games handed in later are kept unread, for a second try if one is needed.
 - Trial matches `ck-*`, check 3 `cm-*`, `cmd-*`, `cmu-*`: seeds from 19,000,000 as planned (none has been played). This counts as the first try: the faulty one was thrown away before anybody looked at an exam.
 
 **Shooting, fight and command: what is played, written down before the first game (2027-01-01, 22:45 UTC).** The three reviewed parts are on the main branch.
